@@ -21,8 +21,8 @@ npm ci
 | `npm run build:rescript` | Type-check and compile ReScript to `lib/es6/` |
 | `npm run build` | Compile ReScript and produce the static browser artifact in `dist/` |
 | `npm run check:rescript` | Run the ReScript compiler as a local type/build check |
-| `npm run check:convex` | Type-check and bundle the Convex TypeScript boundary locally |
-| `npm test` | Compile ReScript and run deterministic local tests |
+| `npm run check:convex` | Compile the ReScript proof module, then type-check and bundle the Convex TypeScript boundary locally |
+| `npm test` | Compile and bundle the import proof, then run deterministic local tests |
 | `npm run check` | Run every applicable local check and inspect the production artifact |
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |
 
@@ -43,7 +43,20 @@ The checks do not run Convex codegen, create a Convex deployment, call a model o
 - `dist/` contains the static Vite production output and is ignored by Git.
 - `package-lock.json` is the sole dependency lockfile.
 
-The browser entry consumes the actual compiled `lib/es6/src/Rescript/App.res.mjs` output. No generated JavaScript is maintained under `src/`. The compiled-ReScript-to-Convex import proof is the next focused story after this foundation; no handwritten substitute is used.
+The browser entry consumes the actual compiled `lib/es6/src/Rescript/App.res.mjs` output. No generated JavaScript is maintained under `src/`.
+
+## Compiled ReScript-to-Convex import proof
+
+`src/Rescript/ImportProof.res` contains the pure deterministic proof value. The ReScript compiler emits the real module at `lib/es6/src/Rescript/ImportProof.res.mjs`, and `convex/foundation.ts` imports that generated module directly. There is no handwritten JavaScript substitute or ambient-module fallback.
+
+Run the proof locally with:
+
+```sh
+npm run check:convex
+npm test
+```
+
+The first command compiles ReScript, type-checks the TypeScript boundary, and bundles the Convex proof against the emitted module. The test suite invokes the bundled query handler and also proves that a deliberately broken generated-module import fails resolution instead of falling back to a stub. Neither command creates a Convex deployment or calls a live service.
 
 ## Configuration and safety
 

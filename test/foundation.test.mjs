@@ -41,7 +41,7 @@ test("provides the required local build and check commands", async () => {
 
 test("keeps the Convex foundation boundary read-only and local", async () => {
   const boundary = await read("convex/foundation.ts");
-  assert.match(boundary, /queryGeneric/);
+  assert.match(boundary, /QueryGeneric/);
   assert.doesNotMatch(boundary, /\b(?:mutation|action)\b/);
   assert.doesNotMatch(boundary, /https?:\/\//);
 });

@@ -14,8 +14,8 @@
     "build:rescript": "rescript clean && rescript build",
     "build": "npm run build:rescript && vite build",
     "check:rescript": "npm run build:rescript",
-    "check:convex": "tsc --noEmit -p convex/tsconfig.json && esbuild convex/foundation.ts --bundle --platform=neutral --format=esm --outfile=.artifacts/convex/foundation.mjs",
-    "test": "npm run build:rescript && node --test test/*.test.mjs",
+    "check:convex": "npm run build:rescript && tsc --noEmit -p convex/tsconfig.json && esbuild convex/foundation.ts --bundle --platform=neutral --format=esm --outfile=.artifacts/convex/foundation.mjs",
+    "test": "npm run check:convex && node --test test/*.test.mjs",
     "check": "npm run check:rescript && npm run check:convex && npm test && npm run build && npm run verify:artifacts",
     "verify:artifacts": "node scripts/verify-foundation.mjs"
   },

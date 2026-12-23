@@ -1,6 +1,7 @@
-import { queryGeneric } from "convex/server";
+import { internalQueryGeneric } from "convex/server";
+import { proofValue } from "../lib/es6/src/Rescript/ImportProof.res.mjs";
 
-export const foundation = queryGeneric({
+export const rescriptImportProof = internalQueryGeneric({
   args: {},
-  handler: async () => ({ boundary: "convex-typescript" }),
+  handler: async () => proofValue(),
 });
