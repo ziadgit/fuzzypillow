@@ -66,6 +66,16 @@ for (const file of productFiles) {
   }
 }
 
+const runnerSource = await readFile(path.join(root, "scripts/import-runner.mjs"), "utf8");
+if (forbiddenImport.test(runnerSource)) fail("local import runner imports a test double");
+if (
+  /\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(|from\s+["']node:https?/.test(
+    runnerSource,
+  )
+) {
+  fail("local import runner must not contain network primitives");
+}
+
 const artifactFiles = (await Promise.all(["dist", ".artifacts/convex"].map(filesBelow))).flat();
 for (const file of artifactFiles) {
   const contents = await readFile(path.join(root, file), "utf8");

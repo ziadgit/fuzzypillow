@@ -14,11 +14,12 @@
     "build:rescript": "rescript clean && rescript build",
     "build": "npm run build:rescript && vite build",
     "check:rescript": "npm run build:rescript",
-    "check:convex": "npm run build:rescript && tsc --noEmit -p convex/tsconfig.json && esbuild convex/foundation.ts convex/schema.ts convex/catalog.ts convex/reading-room.ts convex/wake-model.ts convex/community-model.ts convex/identity.ts convex/import-model.ts --bundle --platform=neutral --format=esm --outdir=.artifacts/convex --out-extension:.js=.mjs",
+    "check:convex": "npm run build:rescript && tsc --noEmit -p convex/tsconfig.json && esbuild convex/foundation.ts convex/schema.ts convex/catalog.ts convex/reading-room.ts convex/wake-model.ts convex/community-model.ts convex/identity.ts convex/import-model.ts convex/import-progress.ts --bundle --platform=neutral --format=esm --outdir=.artifacts/convex --out-extension:.js=.mjs",
     "check:doubles": "node scripts/check-double-registry.mjs",
     "test": "npm run check:convex && npm run check:doubles && node --test --experimental-test-isolation=none --test-concurrency=1 --import ./test/doubles/counter-guard.mjs test/*.test.mjs test/doubles/*.test.mjs",
     "check": "npm run check:rescript && npm run check:convex && npm test && npm run build && npm run check:doubles && npm run verify:artifacts",
-    "verify:artifacts": "node scripts/verify-foundation.mjs"
+    "verify:artifacts": "node scripts/verify-foundation.mjs",
+    "import:local": "npm run check:convex && node scripts/import-runner.mjs"
   },
   "dependencies": {
     "convex": "1.52.0",

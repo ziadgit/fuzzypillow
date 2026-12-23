@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -26,6 +26,7 @@ npm ci
 | `npm test` | Compile and bundle the import proof, verify the double registry, then run deterministic local tests |
 | `npm run check` | Run every applicable local check and inspect the production artifact |
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |
+| `npm run import:local -- validate <fixture.json>` | Validate a local fixture and derive its content-addressed batch key without importing it |
 
 Run the complete local verification after a clean install:
 
@@ -75,7 +76,21 @@ Fixture validation rejects a count other than 50, incomplete approval evidence, 
 
 `convex/import-model.ts` owns the local-admin import protocol without exposing an unauthenticated public mutation. An exact-50 claim persists the approved source manifest and digest immutably. Chunks apply at most ten rows, require the persisted continuation cursor, and commit article rows, row outcomes, counters, and the next cursor atomically. Failed or cancelled batches can be explicitly reclaimed/resumed without resetting committed progress. Existing active records can refresh only title and bounded metadata; attribution conflicts and withdrawn records are rejected, never overwritten. Single-record and bounded by-source withdrawal preserve source attribution and history.
 
-The chunk size is `importLimits.MAX_BATCH_CHUNK_RECORDS = 10`. One chunk writes at most ten candidate rows plus one batch bookkeeping update, far below Convex's documented per-transaction ceiling of 16,000 documents written and 16 MiB written data; the bounded fields also keep each chunk comfortably below the 1 MiB per-document limit. The source is Convex's [transaction limits documentation](https://docs.convex.dev/production/state/limits). Local tests exercise the exact 50-row import in five chunks, rollback after an injected write failure, stale/lost-response reconciliation, cancellation/resume, concurrent claims and chunks, authorization denial, zero model/source calls, and withdrawal scan bounds. The later runner/UI story owns local key derivation and the admin progress surface.
+The chunk size is `importLimits.MAX_BATCH_CHUNK_RECORDS = 10`. One chunk writes at most ten candidate rows plus one batch bookkeeping update, far below Convex's documented per-transaction ceiling of 16,000 documents written and 16 MiB written data; the bounded fields also keep each chunk comfortably below the 1 MiB per-document limit. The source is Convex's [transaction limits documentation](https://docs.convex.dev/production/state/limits). Local tests exercise the exact 50-row import in five chunks, rollback after an injected write failure, stale/lost-response reconciliation, cancellation/resume, concurrent claims and chunks, authorization denial, zero model/source calls, and withdrawal scan bounds.
+
+### Local import runner and admin progress
+
+`scripts/import-runner.mjs` is the local operator runner. It validates the complete fixture before any transport call, derives `fixture-v1-<first 12 SHA-256 hex chars>` from the exact file bytes, sends only bounded chunks, and always resumes from the server-persisted count and opaque cursor. After a chunk error it performs at most one persisted-state reconciliation/resend; a stale cursor stops instead of competing with another runner. Validation output contains only stable codes, paths, row indexes, and outcomes—never source notes, URLs, titles, excerpts, or rejected row payloads.
+
+The runner accepts an injected local transport so its protocol can be tested without a deployment. No live transport is included: `G-AUTH`/FP-008 must first choose how a real administrator identity reaches the Convex boundary. The local command can still validate a fixture now:
+
+```sh
+npm run import:local -- validate fixtures/<approved-fixture>.json
+```
+
+`convex/import-progress.ts` is the admin-only server projection. It reuses the existing admin authorization check and returns only state, committed counters, cursor, error code/summary, manifest digest, and timestamps; internal batch/article IDs, source-manifest notes, row outcomes, and article content never enter the frame. `src/Rescript/ImportProgress.res` provides the accessible live-region view and subscription adapter. It reads once and again on each invalidation, ignores stale asynchronous frames, and clears prior private data after denial, error, or unsubscribe. It is deliberately not mounted globally while authentication remains unconfigured; the provider-bound admin route will call the server projection on every reactive re-run after `G-AUTH`.
+
+Both runner and progress paths make zero source fetches and zero model calls.
 
 ## Identity and role boundary
 
