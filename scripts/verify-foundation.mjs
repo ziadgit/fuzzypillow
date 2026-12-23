@@ -38,8 +38,11 @@ assert(
 );
 
 const ignoreRules = await read(".gitignore");
+const inGitWorkTree =
+  spawnSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root }).status === 0;
 for (const generatedPath of ["lib/", "dist/", ".artifacts/", "convex/_generated/"]) {
   assert(ignoreRules.includes(generatedPath), `${generatedPath} must be ignored`);
+  if (!inGitWorkTree) continue;
   const checked = spawnSync("git", ["check-ignore", "-q", generatedPath], {
     cwd: root,
   });
@@ -80,13 +83,39 @@ for (const file of [...distFiles, path.join(root, ".artifacts/convex/foundation.
   }
 }
 
-const listed = spawnSync(
-  "git",
-  ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-  { cwd: root, encoding: "utf8" },
-);
-assert(listed.status === 0, "git must be able to list repository candidates");
-const repositoryFiles = listed.stdout.split("\0").filter(Boolean);
+let repositoryFiles = [];
+if (inGitWorkTree) {
+  const listed = spawnSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
+    { cwd: root, encoding: "utf8" },
+  );
+  assert(listed.status === 0, "git must be able to list repository candidates");
+  repositoryFiles = listed.stdout.split("\0").filter(Boolean);
+} else {
+  // Outside a git work tree (source export, zip download) nothing is "tracked",
+  // so every shipped file is scanned instead of the tracked-and-untracked set.
+  const excludedDirectories = new Set([
+    ".artifacts",
+    ".git",
+    "dist",
+    "lib",
+    "logs",
+    "node_modules",
+    "_generated",
+  ]);
+  const walk = async (directory) => {
+    for (const entry of await readdir(directory, { withFileTypes: true })) {
+      const absolute = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (!excludedDirectories.has(entry.name)) await walk(absolute);
+      } else {
+        repositoryFiles.push(path.relative(root, absolute));
+      }
+    }
+  };
+  await walk(root);
+}
 for (const relativePath of repositoryFiles) {
   const lowerPath = relativePath.toLowerCase();
   assert(
