@@ -515,6 +515,32 @@ const validateArticle = (
   };
 };
 
+export const validateFixtureArticle = (
+  value: unknown,
+  index: number,
+  approvedSourceManifest: ApprovedSourceManifestEntry[],
+  now = Date.now(),
+): {
+  issues: FixtureIssue[];
+  row?: Omit<ValidatedFixtureRow, "articlePublicId">;
+} => {
+  const sourceNames = new Map(
+    approvedSourceManifest.map((entry) => [entry.sourceKey, entry.sourceName]),
+  );
+  const knownSources = new Set(sourceNames.keys());
+  const issues: FixtureIssue[] = [];
+  const row = validateArticle(
+    value,
+    index,
+    sourceNames,
+    knownSources,
+    new Map(),
+    issues,
+    now,
+  );
+  return { issues, ...(row === null ? {} : { row }) };
+};
+
 export const validateFixture = async (
   value: unknown,
   now = Date.now(),

@@ -169,6 +169,7 @@ export default defineSchema({
     .index("by_canonicalUrl", ["canonicalUrl"])
     .index("by_articlePublicId", ["articlePublicId"])
     .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_status_and_sourceName", ["status", "sourceName"])
     .index("by_importBatchId", ["importBatchId"]),
   posts: defineTable(postDocument)
     .index("by_createdAt", ["createdAt"])

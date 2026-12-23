@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -70,6 +70,12 @@ The first command compiles ReScript, type-checks the TypeScript boundary, and bu
 `src/Rescript/CatalogDomain.res` contains the pure WHATWG-compatible URL canonicalizer. It trims input, rejects non-HTTP(S) or credential-bearing URLs, normalizes host/default port/dot segments/IDNA, removes fragments, preserves queries (including a lone `?`), and returns a canonical host. `convex/catalog.ts` consumes that actual compiler output, exposes the single `importLimits` table, derives the 16-character SHA-256 `articlePublicId`, and validates complete fixture-v1 source manifests and rows. Published dates may be any positive epoch millisecond but cannot be more than 24 hours in the future.
 
 Fixture validation rejects a count other than 50, incomplete approval evidence, unknown or unapproved sources, internal duplicate URLs, public-ID collisions, and invalid URL/title/excerpt/date/language fields with stable reason codes. It reports every offending row before import and performs no fetch or model call. The checked-in `fixtures/` directory intentionally has no approved real-world fixture; `G-FIXTURE` and FP-013 own that later decision.
+
+## Resumable shelf import
+
+`convex/import-model.ts` owns the local-admin import protocol without exposing an unauthenticated public mutation. An exact-50 claim persists the approved source manifest and digest immutably. Chunks apply at most ten rows, require the persisted continuation cursor, and commit article rows, row outcomes, counters, and the next cursor atomically. Failed or cancelled batches can be explicitly reclaimed/resumed without resetting committed progress. Existing active records can refresh only title and bounded metadata; attribution conflicts and withdrawn records are rejected, never overwritten. Single-record and bounded by-source withdrawal preserve source attribution and history.
+
+The chunk size is `importLimits.MAX_BATCH_CHUNK_RECORDS = 10`. One chunk writes at most ten candidate rows plus one batch bookkeeping update, far below Convex's documented per-transaction ceiling of 16,000 documents written and 16 MiB written data; the bounded fields also keep each chunk comfortably below the 1 MiB per-document limit. The source is Convex's [transaction limits documentation](https://docs.convex.dev/production/state/limits). Local tests exercise the exact 50-row import in five chunks, rollback after an injected write failure, stale/lost-response reconciliation, cancellation/resume, concurrent claims and chunks, authorization denial, zero model/source calls, and withdrawal scan bounds. The later runner/UI story owns local key derivation and the admin progress surface.
 
 ## Identity and role boundary
 
