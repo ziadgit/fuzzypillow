@@ -17,6 +17,8 @@ import {
   validateAbusePolicyDocument,
 } from "../.artifacts/convex/community-model.mjs";
 import {
+  insertOrderedCandidateArticle,
+  insertOrderedPost,
   prepareCandidateArticle,
   projectPublicArticle,
 } from "../.artifacts/convex/reading-room.mjs";
@@ -73,14 +75,14 @@ const insertReadingSurface = async (t) => {
     metadata: { excerpt: "A bounded excerpt." },
   });
   return t.run(async (ctx) => {
-    const articleId = await ctx.db.insert("candidateArticles", {
+    const articleId = await insertOrderedCandidateArticle(ctx, {
       ...prepared,
       status: "active",
       approvedAt: 1,
       createdAt: 1,
       updatedAt: 1,
     });
-    const postId = await ctx.db.insert("posts", {
+    const postId = await insertOrderedPost(ctx, {
       articleId,
       kind: "editor_curated",
       createdBySubjectId: "subject:admin",

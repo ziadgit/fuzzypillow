@@ -11,6 +11,8 @@ import {
   compareKeysetAscending,
   deriveArticlePublicId,
   insertCandidateArticle,
+  insertOrderedCandidateArticle,
+  insertOrderedPost,
   prepareCandidateArticle,
   projectPublicArticle,
   validateCandidateArticleInput,
@@ -67,11 +69,13 @@ test("defines the core reading-room tables and canonical indexes", () => {
     "by_canonicalUrl",
     "by_articlePublicId",
     "by_status_and_createdAt",
+    "by_status_and_orderKey",
     "by_status_and_sourceName",
     "by_importBatchId",
   ]);
   assert.deepEqual(indexNames("posts"), [
     "by_createdAt",
+    "by_deletedAt_and_orderKey",
     "by_articleId_and_kind",
     "by_agentId_and_createdAt",
   ]);
@@ -171,7 +175,7 @@ test("enforces document relationships at the Convex schema boundary", async () =
   const t = makeTest();
   const prepared = await prepareCandidateArticle(candidate());
   const articleId = await t.run(async (ctx) =>
-    ctx.db.insert("candidateArticles", {
+    insertOrderedCandidateArticle(ctx, {
       ...prepared,
       status: "active",
       approvedAt: 1,
@@ -180,7 +184,7 @@ test("enforces document relationships at the Convex schema boundary", async () =
     }),
   );
   const postId = await t.run(async (ctx) =>
-    ctx.db.insert("posts", editorPost(articleId, 1)),
+    insertOrderedPost(ctx, editorPost(articleId, 1)),
   );
 
   await assert.rejects(
@@ -188,6 +192,7 @@ test("enforces document relationships at the Convex schema boundary", async () =
       t.run(async (ctx) =>
         ctx.db.insert("candidateArticles", {
           ...prepared,
+          orderKey: "invalid-fixture",
           status: "active",
           approvedAt: 1,
           createdAt: 1,
@@ -202,6 +207,7 @@ test("enforces document relationships at the Convex schema boundary", async () =
       t.run(async (ctx) =>
         ctx.db.insert("posts", {
           ...editorPost(articleId, 1),
+          orderKey: "invalid-fixture",
           agentId: "agents|forged",
         }),
       ),
@@ -361,7 +367,7 @@ test("keeps feed and thread pagination deterministic with tie breakers", async (
   const t = makeTest();
   const prepared = await prepareCandidateArticle(candidate());
   const articleId = await t.run(async (ctx) =>
-    ctx.db.insert("candidateArticles", {
+    insertOrderedCandidateArticle(ctx, {
       ...prepared,
       status: "active",
       approvedAt: 1,
@@ -372,7 +378,7 @@ test("keeps feed and thread pagination deterministic with tie breakers", async (
   const postIds = await t.run(async (ctx) => {
     const ids = [];
     for (let index = 0; index < 3; index += 1) {
-      ids.push(await ctx.db.insert("posts", editorPost(articleId, 100)));
+      ids.push(await insertOrderedPost(ctx, editorPost(articleId, 100)));
     }
     return ids;
   });

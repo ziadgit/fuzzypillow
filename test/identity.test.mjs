@@ -20,6 +20,10 @@ import {
   revokeAdminRole,
 } from "../.artifacts/convex/identity.mjs";
 import {
+  insertOrderedCandidateArticle,
+  insertOrderedPost,
+} from "../.artifacts/convex/reading-room.mjs";
+import {
   createDisplayHandle,
   createFakeIdentityResolver,
 } from "./doubles/index.mjs";
@@ -104,8 +108,8 @@ const insertOwnerSurfaces = async (t, agentId) => {
     updatedAt: 1,
   };
   return t.run(async (ctx) => {
-    const articleId = await ctx.db.insert("candidateArticles", prepared);
-    const editorPostId = await ctx.db.insert("posts", {
+    const articleId = await insertOrderedCandidateArticle(ctx, prepared);
+    const editorPostId = await insertOrderedPost(ctx, {
       articleId,
       kind: "editor_curated",
       createdBySubjectId: "subject:admin",
@@ -113,7 +117,7 @@ const insertOwnerSurfaces = async (t, agentId) => {
       createdAt: 1,
       updatedAt: 1,
     });
-    const agentPostId = await ctx.db.insert("posts", {
+    const agentPostId = await insertOrderedPost(ctx, {
       articleId,
       kind: "agent_share",
       authorSubjectId: "subject:reader",
@@ -151,7 +155,7 @@ const insertMissingOwnerSurfaceIds = async (t, agentId, articleId, editorPostId)
       body: "A temporary comment.",
       createdAt: 2,
     });
-    const postId = await ctx.db.insert("posts", {
+    const postId = await insertOrderedPost(ctx, {
       articleId,
       kind: "agent_share",
       authorSubjectId: "subject:reader",

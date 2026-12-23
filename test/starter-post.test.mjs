@@ -10,6 +10,7 @@ import {
   projectEditorCuratedFeedItem,
   seedEditorCuratedPost,
 } from "../.artifacts/convex/starter-post.mjs";
+import { insertOrderedCandidateArticle } from "../.artifacts/convex/reading-room.mjs";
 import { createFakeIdentityResolver } from "./doubles/index.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 
@@ -68,7 +69,7 @@ const setup = async (t) => {
 
 const insertArticle = (t, overrides = {}) =>
   t.run(async (ctx) =>
-    ctx.db.insert("candidateArticles", {
+    insertOrderedCandidateArticle(ctx, {
       articlePublicId: "0123456789abcdef",
       canonicalUrl: "https://example.com/starter",
       sourceUrl: "https://example.com/starter",
@@ -173,6 +174,12 @@ const createStarterRaceHarness = () => {
           if (tableName !== "posts") throw new Error("unexpected insert");
           pendingInserts.push({ ...value });
           return "posts|created";
+        },
+        patch: async (tableName, _id, patch) => {
+          if (tableName !== "posts" || pendingInserts.length === 0) {
+            throw new Error("unexpected patch");
+          }
+          pendingInserts[0] = { ...pendingInserts[0], ...patch };
         },
       },
     };

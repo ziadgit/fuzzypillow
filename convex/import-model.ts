@@ -19,6 +19,7 @@ import {
   requireAdmin,
   type IdentityResolver,
 } from "./identity";
+import { insertOrderedCandidateArticle } from "./public-order";
 
 export type ImportDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ImportMutationCtx = GenericMutationCtx<ImportDataModel>;
@@ -524,7 +525,7 @@ export const importChunk = async (
       continue;
     }
 
-    const articleId = await ctx.db.insert("candidateArticles", {
+    const articleId = await insertOrderedCandidateArticle(ctx, {
       articlePublicId,
       canonicalUrl: row.canonicalUrl,
       sourceUrl: row.sourceUrl,

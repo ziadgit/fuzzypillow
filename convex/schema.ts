@@ -53,6 +53,7 @@ const candidateMetadata = v.object({
 });
 
 const candidateFields = {
+  orderKey: v.string(),
   articlePublicId: v.string(),
   canonicalUrl: v.string(),
   sourceUrl: v.string(),
@@ -67,6 +68,7 @@ const candidateFields = {
 };
 
 const editorPostFields = {
+  orderKey: v.string(),
   articleId: v.id("candidateArticles"),
   kind: v.literal("editor_curated"),
   createdBySubjectId: v.string(),
@@ -76,6 +78,7 @@ const editorPostFields = {
 };
 
 const agentPostFields = {
+  orderKey: v.string(),
   articleId: v.id("candidateArticles"),
   kind: v.literal("agent_share"),
   authorSubjectId: v.string(),
@@ -169,10 +172,12 @@ export default defineSchema({
     .index("by_canonicalUrl", ["canonicalUrl"])
     .index("by_articlePublicId", ["articlePublicId"])
     .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_status_and_orderKey", ["status", "orderKey"])
     .index("by_status_and_sourceName", ["status", "sourceName"])
     .index("by_importBatchId", ["importBatchId"]),
   posts: defineTable(postDocument)
     .index("by_createdAt", ["createdAt"])
+    .index("by_deletedAt_and_orderKey", ["deletedAt", "orderKey"])
     .index("by_articleId_and_kind", ["articleId", "kind"])
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"]),
   comments: defineTable(commentDocument)

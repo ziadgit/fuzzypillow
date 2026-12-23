@@ -15,6 +15,7 @@ import {
   withdrawArticlesBySource,
 } from "../.artifacts/convex/import-model.mjs";
 import { importLimits } from "../.artifacts/convex/catalog.mjs";
+import { insertOrderedCandidateArticle } from "../.artifacts/convex/reading-room.mjs";
 import { createFakeIdentityResolver } from "./doubles/index.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 
@@ -841,7 +842,7 @@ test("withdraws a source within the bounded scan and refuses an oversized scan",
   const { admin } = await setup(t);
   await t.mutation(async (ctx) => {
     for (let index = 0; index < 2; index += 1) {
-      await ctx.db.insert("candidateArticles", {
+      await insertOrderedCandidateArticle(ctx, {
         articlePublicId: index.toString(16).padStart(16, "0"),
         canonicalUrl: `https://example.com/withdraw/${index}`,
         sourceUrl: `https://example.com/withdraw/${index}`,
@@ -882,7 +883,7 @@ test("withdraws a source within the bounded scan and refuses an oversized scan",
 
   await t.mutation(async (ctx) => {
     for (let index = 0; index <= importLimits.MAX_WITHDRAW_SCAN; index += 1) {
-      await ctx.db.insert("candidateArticles", {
+      await insertOrderedCandidateArticle(ctx, {
         articlePublicId: (index + 100).toString(16).padStart(16, "0"),
         canonicalUrl: `https://example.com/oversized/${index}`,
         sourceUrl: `https://example.com/oversized/${index}`,

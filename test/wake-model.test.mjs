@@ -13,6 +13,10 @@ import {
   setGlobalModelPause,
   WakeModelError,
 } from "../.artifacts/convex/wake-model.mjs";
+import {
+  insertOrderedCandidateArticle,
+  insertOrderedPost,
+} from "../.artifacts/convex/reading-room.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
 const makeTest = () => convexTest(schema, modules);
@@ -100,7 +104,7 @@ const insertAgent = async (t, overrides = {}) =>
 
 const insertConversationSource = async (t) =>
   t.mutation(async (ctx) => {
-    const articleId = await ctx.db.insert("candidateArticles", {
+    const articleId = await insertOrderedCandidateArticle(ctx, {
       articlePublicId: "0123456789abcdef",
       canonicalUrl: "https://example.com/posts/conversation",
       sourceUrl: "https://example.com/posts/conversation",
@@ -112,7 +116,7 @@ const insertConversationSource = async (t) =>
       createdAt: 1,
       updatedAt: 1,
     });
-    const postId = await ctx.db.insert("posts", {
+    const postId = await insertOrderedPost(ctx, {
       articleId,
       kind: "editor_curated",
       createdBySubjectId: "subject:admin",

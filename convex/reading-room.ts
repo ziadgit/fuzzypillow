@@ -9,8 +9,14 @@ import {
   deriveArticlePublicId,
   importLimits,
 } from "./catalog";
+import { insertOrderedCandidateArticle } from "./public-order";
 
 export { deriveArticlePublicId };
+export {
+  insertOrderedCandidateArticle,
+  insertOrderedPost,
+  makePublicOrderKey,
+} from "./public-order";
 
 export type ReadingRoomDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ReadingRoomMutationCtx = GenericMutationCtx<ReadingRoomDataModel>;
@@ -81,6 +87,7 @@ const clientOwnedFields = new Set([
   "withdrawalReason",
   "importBatchId",
   "label",
+  "orderKey",
 ]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -543,7 +550,7 @@ export const insertCandidateArticle = async (
     );
   }
 
-  const articleId = await ctx.db.insert("candidateArticles", {
+  const articleId = await insertOrderedCandidateArticle(ctx, {
     articlePublicId: prepared.articlePublicId,
     canonicalUrl: prepared.canonicalUrl,
     sourceUrl: prepared.sourceUrl,

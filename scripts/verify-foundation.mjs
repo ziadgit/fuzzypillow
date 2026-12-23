@@ -84,6 +84,8 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/schema.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/catalog.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/reading-room.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/public-order.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/public-feed.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/wake-model.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/identity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/import-model.mjs")) &&

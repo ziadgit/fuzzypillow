@@ -5,6 +5,7 @@ import type {
 import schema from "./schema";
 import { projectPublicArticle, type PublicArticleProjection } from "./reading-room";
 import { requireAdmin, type IdentityResolver } from "./identity";
+import { insertOrderedPost } from "./public-order";
 
 export type StarterPostDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type StarterPostMutationCtx = GenericMutationCtx<StarterPostDataModel>;
@@ -117,7 +118,7 @@ export const seedEditorCuratedPost = async (
     return { state: "existing", postId: existing._id };
   }
 
-  const postId = await ctx.db.insert("posts", {
+  const postId = await insertOrderedPost(ctx, {
     articleId,
     kind: "editor_curated",
     createdBySubjectId: decision.subjectId,
