@@ -79,6 +79,10 @@ test("verifies the foundation outside a git work tree", async () => {
     "export default {};\n",
   );
   await writeFile(
+    path.join(workspace, ".artifacts/convex/catalog.mjs"),
+    "export const catalog = {};\n",
+  );
+  await writeFile(
     path.join(workspace, ".artifacts/convex/reading-room.mjs"),
     "export const readingRoom = {};\n",
   );

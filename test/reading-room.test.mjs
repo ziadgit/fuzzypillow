@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { convexTest } from "convex-test";
 import schema from "../.artifacts/convex/schema.mjs";
+import { canonicalizeUrl } from "../.artifacts/convex/catalog.mjs";
 import {
   ReadingRoomError,
   assertCommentPostReference,
@@ -89,6 +90,13 @@ test("rejects malformed, unbounded, client-owned, and mismatched inputs", () => 
     candidate({ canonicalUrl: "ftp://example.com/post" }),
   );
   assert(malformedUrl.some((entry) => entry.code === "invalid_canonical_url"));
+
+  const nonCanonicalUrl = validateCandidateArticleInput(
+    candidate({ canonicalUrl: "https://EXAMPLE.com/posts/one" }),
+  );
+  assert(
+    nonCanonicalUrl.some((entry) => entry.code === "invalid_canonical_url"),
+  );
 
   const oversizedTitle = validateCandidateArticleInput(
     candidate({ title: "x".repeat(301) }),
@@ -307,6 +315,45 @@ test("serializes concurrent canonical inserts without creating a duplicate", asy
     ctx.db.query("candidateArticles").take(10),
   );
   assert.equal(stored.length, 1);
+});
+
+test("deduplicates canonical-equivalent URL variants concurrently", async () => {
+  const uppercase = canonicalizeUrl("https://EXAMPLE.com:443#fragment");
+  const explicitPath = canonicalizeUrl("https://example.com:443/");
+  assert.equal(uppercase.ok, true);
+  assert.equal(explicitPath.ok, true);
+  assert.equal(uppercase.canonicalUrl, explicitPath.canonicalUrl);
+
+  const t = makeTest();
+  const attempts = await Promise.allSettled([
+    t.mutation(async (ctx) =>
+      insertCandidateArticle(
+        ctx,
+        candidate({
+          canonicalUrl: uppercase.canonicalUrl,
+          sourceUrl: uppercase.canonicalUrl,
+        }),
+        1,
+      ),
+    ),
+    t.mutation(async (ctx) =>
+      insertCandidateArticle(
+        ctx,
+        candidate({
+          canonicalUrl: explicitPath.canonicalUrl,
+          sourceUrl: explicitPath.canonicalUrl,
+        }),
+        1,
+      ),
+    ),
+  ]);
+  assert.ok(attempts.some((attempt) => attempt.status === "fulfilled"));
+
+  const stored = await t.run(async (ctx) =>
+    ctx.db.query("candidateArticles").take(10),
+  );
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0].canonicalUrl, "https://example.com/");
 });
 
 test("keeps feed and thread pagination deterministic with tie breakers", async () => {

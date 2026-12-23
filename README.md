@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -63,7 +63,13 @@ The first command compiles ReScript, type-checks the TypeScript boundary, and bu
 
 `convex/schema.ts` defines the link-only `candidateArticles` shelf, attributed `posts`, and bounded `comments` tables. Their discriminated document variants reject article/comment field mismatches at write time, while the indexes encode canonical URL/public-ID lookups and `(createdAt, _id)` feed/thread ordering.
 
-`convex/reading-room.ts` owns the thin boundary helpers: bounded input validation, deterministic `articlePublicId` derivation, transactional canonical/public-ID deduplication, active reference checks, public article projection, and deterministic keyset comparison. The helpers do not accept server timestamps or lifecycle state from callers, do not fetch article URLs, and do not make model calls. Local `convex-test` coverage exercises malformed and duplicate inputs, a concurrent canonical insert, a forced public-ID collision, relationship rejection, and two-page feed/thread pagination without a Convex deployment.
+`convex/reading-room.ts` owns the thin boundary helpers: bounded input validation, transactional canonical/public-ID deduplication, active reference checks, public article projection, and deterministic keyset comparison. The helpers do not accept server timestamps or lifecycle state from callers, do not fetch article URLs, and do not make model calls. Local `convex-test` coverage exercises malformed and duplicate inputs, a concurrent canonical insert, a forced public-ID collision, relationship rejection, and two-page feed/thread pagination without a Convex deployment.
+
+## Canonical shelf domain and fixture validation
+
+`src/Rescript/CatalogDomain.res` contains the pure WHATWG-compatible URL canonicalizer. It trims input, rejects non-HTTP(S) or credential-bearing URLs, normalizes host/default port/dot segments/IDNA, removes fragments, preserves queries (including a lone `?`), and returns a canonical host. `convex/catalog.ts` consumes that actual compiler output, exposes the single `importLimits` table, derives the 16-character SHA-256 `articlePublicId`, and validates complete fixture-v1 source manifests and rows. Published dates may be any positive epoch millisecond but cannot be more than 24 hours in the future.
+
+Fixture validation rejects a count other than 50, incomplete approval evidence, unknown or unapproved sources, internal duplicate URLs, public-ID collisions, and invalid URL/title/excerpt/date/language fields with stable reason codes. It reports every offending row before import and performs no fetch or model call. The checked-in `fixtures/` directory intentionally has no approved real-world fixture; `G-FIXTURE` and FP-013 own that later decision.
 
 ## Identity and role boundary
 

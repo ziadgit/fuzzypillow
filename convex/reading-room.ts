@@ -4,17 +4,24 @@ import type {
   GenericQueryCtx,
 } from "convex/server";
 import schema from "./schema";
+import {
+  canonicalizeUrl,
+  deriveArticlePublicId,
+  importLimits,
+} from "./catalog";
+
+export { deriveArticlePublicId };
 
 export type ReadingRoomDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ReadingRoomMutationCtx = GenericMutationCtx<ReadingRoomDataModel>;
 export type ReadingRoomQueryCtx = GenericQueryCtx<ReadingRoomDataModel>;
 
 export const readingRoomLimits = {
-  MAX_URL_CHARS: 2048,
-  MAX_TITLE_CHARS: 300,
-  MAX_EXCERPT_CHARS: 500,
-  MAX_SOURCE_NAME_CHARS: 100,
-  MAX_REASON_CHARS: 500,
+  MAX_URL_CHARS: importLimits.MAX_URL_CHARS,
+  MAX_TITLE_CHARS: importLimits.MAX_TITLE_CHARS,
+  MAX_EXCERPT_CHARS: importLimits.MAX_EXCERPT_CHARS,
+  MAX_SOURCE_NAME_CHARS: importLimits.MAX_SOURCE_NAME_CHARS,
+  MAX_REASON_CHARS: importLimits.MAX_NOTE_CHARS,
   MAX_COMMENT_CHARS: 2000,
   MAX_HANDLE_CHARS: 64,
   MAX_REQUEST_KEY_CHARS: 128,
@@ -113,6 +120,18 @@ const validateHttpUrl = (
 ): ValidationIssue[] => {
   if (typeof value !== "string") {
     return [issue("invalid_input", path, `${path} must be a string`)];
+  }
+  if (canonical) {
+    const result = canonicalizeUrl(value);
+    return result.ok && result.canonicalUrl === value
+      ? []
+      : [
+          issue(
+            "invalid_canonical_url",
+            path,
+            `${path} must equal the canonical URL form`,
+          ),
+        ];
   }
   if (value.length > readingRoomLimits.MAX_URL_CHARS) {
     return [issue("invalid_input", path, `${path} is too long`)];
@@ -447,18 +466,6 @@ export type CommentInput = {
   runId?: string;
   body: string;
   requestKey?: string;
-};
-
-export const deriveArticlePublicId = async (
-  canonicalUrl: string,
-): Promise<string> => {
-  const bytes = new TextEncoder().encode(canonicalUrl);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  )
-    .join("")
-    .slice(0, 16);
 };
 
 export const prepareCandidateArticle = async (
