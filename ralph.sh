@@ -4,7 +4,13 @@
 # PROMPT_FILE=PROMPT.spec.md FIX_PLAN=specs/PLAN.md DONE_FILE=SPEC_READY ./ralph.sh
 # Build phase after specs are approved:
 # PROMPT_FILE=PROMPT.md FIX_PLAN=fix_plan.md DONE_FILE=RALPH_DONE ./ralph.sh
-# No commits, pushes, deployments, publications, or submissions are performed.
+# Run several stories per launch — still one story per iteration, with a y/N
+# confirmation between iterations on the terminal:
+# MAX_ITERATIONS=5 PROMPT_FILE=PROMPT.md FIX_PLAN=fix_plan.md DONE_FILE=RALPH_DONE ./ralph.sh
+# An iteration that completes no story (the backlog checklist does not change)
+# stops the loop instead of repeating a blocked iteration.
+# The build loop makes one local commit per verified story. No push, deployment,
+# publication, or submission is performed.
 # OpenCode tool approvals remain interactive; this runner never uses --auto.
 
 set -Eeuo pipefail
@@ -105,9 +111,14 @@ while [[ "$MAX_ITERATIONS" == 0 ]] || (( ITER < MAX_ITERATIONS )); do
   ARGS=(run --archived --model "$MODEL")
   SPEC_HASH_BEFORE=""
   COMPLETED_BEFORE=""
+  BACKLOG_HASH_BEFORE=""
+  CHECKED_STORIES_BEFORE=""
   if [[ "$PROMPT_FILE" == "PROMPT.spec.md" ]]; then
     SPEC_HASH_BEFORE="$(spec_state_hash)"
     COMPLETED_BEFORE="$(completed_specs)"
+  else
+    BACKLOG_HASH_BEFORE="$(shasum -a 256 "$FIX_PLAN" | awk '{print $1}')"
+    CHECKED_STORIES_BEFORE="$(grep -cE '^- \[x\] ' "$FIX_PLAN" || true)"
   fi
 
   if ! PROMPT_CONTENT="$(cat "$PROMPT_FILE")"; then
@@ -144,6 +155,13 @@ while [[ "$MAX_ITERATIONS" == 0 ]] || (( ITER < MAX_ITERATIONS )); do
     COMPLETED_AFTER="$(completed_specs)"
     if [[ "$SPEC_HASH_BEFORE" == "$SPEC_HASH_AFTER" && "$COMPLETED_BEFORE" == "$COMPLETED_AFTER" ]]; then
       echo "No spec files changed. Stopping to avoid repeating a blocked or no-progress iteration; review the log and answer any builder decision." >&2
+      exit 3
+    fi
+  else
+    BACKLOG_HASH_AFTER="$(shasum -a 256 "$FIX_PLAN" | awk '{print $1}')"
+    CHECKED_STORIES_AFTER="$(grep -cE '^- \[x\] ' "$FIX_PLAN" || true)"
+    if [[ "$BACKLOG_HASH_BEFORE" == "$BACKLOG_HASH_AFTER" && "$CHECKED_STORIES_BEFORE" == "$CHECKED_STORIES_AFTER" ]]; then
+      echo "No story was completed (the backlog checklist did not change). Stopping to avoid repeating a blocked or no-progress iteration; read the log and answer the builder decision it recorded." >&2
       exit 3
     fi
   fi
