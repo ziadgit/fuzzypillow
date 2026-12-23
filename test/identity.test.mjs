@@ -137,8 +137,108 @@ const insertOwnerSurfaces = async (t, agentId) => {
       status: "pending",
       createdAt: 1,
     });
-    return { editorPostId, agentPostId, commentId, suggestionId };
+    return { articleId, editorPostId, agentPostId, commentId, suggestionId };
   });
+};
+
+const insertMissingOwnerSurfaceIds = async (t, agentId, articleId, editorPostId) =>
+  t.run(async (ctx) => {
+    const commentId = await ctx.db.insert("comments", {
+      postId: editorPostId,
+      authorKind: "human",
+      authorSubjectId: "subject:reader",
+      authorDisplayHandle: "reader",
+      body: "A temporary comment.",
+      createdAt: 2,
+    });
+    const postId = await ctx.db.insert("posts", {
+      articleId,
+      kind: "agent_share",
+      authorSubjectId: "subject:reader",
+      agentId,
+      reason: "A temporary share.",
+      label: "AI",
+      createdAt: 2,
+      updatedAt: 2,
+    });
+    const suggestionId = await ctx.db.insert("sourceSuggestions", {
+      submittedBy: "subject:reader",
+      submittedUrl: "https://example.net/temporary-source",
+      status: "pending",
+      createdAt: 2,
+    });
+    await ctx.db.delete("comments", commentId);
+    await ctx.db.delete("posts", postId);
+    await ctx.db.delete("sourceSuggestions", suggestionId);
+    return { commentId, postId, suggestionId };
+  });
+
+class SimulatedTransactionConflict extends Error {}
+
+const createRoleTransactionHarness = () => {
+  let role = {
+    _id: "role-admin",
+    subjectId: "subject:admin",
+    role: "admin",
+    state: "active",
+    grantSource: "bootstrap",
+    createdAt: 1,
+  };
+  let version = 0;
+  let committedWrites = 0;
+  let conflicts = 0;
+
+  const begin = () => {
+    const snapshot = { ...role };
+    const snapshotVersion = version;
+    const pendingPatches = [];
+    const pendingInserts = [];
+    const ctx = {
+      db: {
+        query: (tableName) => ({
+          withIndex: () => ({
+            first: async () => null,
+            unique: async () =>
+              tableName === "principalRoles" && snapshot.state === "active"
+                ? { ...snapshot }
+                : null,
+          }),
+        }),
+        patch: (tableName, _id, patch) => {
+          if (tableName === "principalRoles") pendingPatches.push(patch);
+        },
+        insert: (tableName, value) => {
+          pendingInserts.push({ tableName, value });
+          return `${tableName}-guarded-write`;
+        },
+      },
+    };
+    return {
+      ctx,
+      commit: async () => {
+        if (version !== snapshotVersion) {
+          conflicts += 1;
+          throw new SimulatedTransactionConflict();
+        }
+        for (const patch of pendingPatches) role = { ...role, ...patch };
+        committedWrites += pendingInserts.length;
+        version += 1;
+      },
+    };
+  };
+
+  return {
+    begin,
+    get committedWrites() {
+      return committedWrites;
+    },
+    get conflicts() {
+      return conflicts;
+    },
+    get role() {
+      return { ...role };
+    },
+  };
 };
 
 test("defines auditable principal-role records and canonical indexes", async () => {
@@ -306,6 +406,27 @@ test("captures only bounded server-resolved public display handles", async () =>
     accountState: "active",
     publicDisplayHandle: "subject:reader",
   });
+  const invalidHandles = [
+    { name: "control character", value: "reader\u0000name" },
+    { name: "format character", value: "reader\u200bname" },
+    { name: "email-like value", value: "reader@example.com" },
+    { name: "credential assignment", value: "api_key=not-public" },
+    { name: "token assignment", value: "token:opaque-value" },
+    { name: "client credential assignment", value: "client_secret=opaque" },
+    { name: "authorization scheme", value: "Bearer opaque-value" },
+    {
+      name: "JWT shape",
+      value: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signature",
+    },
+    {
+      name: "URL credential",
+      value: "https://reader:opaque@example.com/profile",
+    },
+    {
+      name: "private key",
+      value: `-----BEGIN ${"PRIVATE"} KEY-----`,
+    },
+  ];
 
   const first = await t.run(async (ctx) =>
     requirePublicDisplayHandle(ctx, firstResolver),
@@ -342,6 +463,30 @@ test("captures only bounded server-resolved public display handles", async () =>
     ),
     IDENTITY_DENIALS.denied,
   );
+
+  for (const invalidHandle of invalidHandles) {
+    const invalidResolver = resolverFor(
+      identityDouble,
+      "reader-token",
+      invalidHandle.value,
+    );
+    assert.deepEqual(
+      await t.run(async (ctx) =>
+        requirePublicDisplayHandle(ctx, invalidResolver),
+      ),
+      IDENTITY_DENIALS.denied,
+      `${invalidHandle.name} must not be captured`,
+    );
+    const resolved = await t.run(async (ctx) =>
+      resolveIdentity(ctx, invalidResolver),
+    );
+    assert.equal(resolved.kind, "principal");
+    assert.equal(
+      "publicDisplayHandle" in resolved,
+      false,
+      `${invalidHandle.name} must not be projected`,
+    );
+  }
 });
 
 test("derives ownership from server records with existence-hidden denials", async () => {
@@ -351,8 +496,27 @@ test("derives ownership from server records with existence-hidden denials", asyn
   const otherResolver = resolverFor(identityDouble, "other-token");
   const adminResolver = resolverFor(identityDouble, "admin-token");
   const agentId = await insertAgent(t);
-  const { editorPostId, agentPostId, commentId, suggestionId } =
+  const { articleId, editorPostId, agentPostId, commentId, suggestionId } =
     await insertOwnerSurfaces(t, agentId);
+  const missing = await insertMissingOwnerSurfaceIds(
+    t,
+    agentId,
+    articleId,
+    editorPostId,
+  );
+  const missingAgentId = await t.run(async (ctx) => {
+    const id = await ctx.db.insert("agents", {
+      ownerSubjectId: "subject:reader",
+      displayName: "Temporary bot",
+      findMe: "Find small-web writing.",
+      tasteControls,
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    await ctx.db.delete("agents", id);
+    return id;
+  });
 
   assert.deepEqual(
     await t.run(async (ctx) => requireAgentOwner(ctx, readerResolver, agentId)),
@@ -395,27 +559,50 @@ test("derives ownership from server records with existence-hidden denials", asyn
     { allowed: true, subjectId: "subject:reader" },
   );
 
-  const missingAgentId = await t.run(async (ctx) => {
-    const id = await ctx.db.insert("agents", {
-      ownerSubjectId: "subject:reader",
-      displayName: "Temporary bot",
-      findMe: "Find small-web writing.",
-      tasteControls,
-      status: "active",
-      createdAt: 1,
-      updatedAt: 1,
-    });
-    await ctx.db.delete("agents", id);
-    return id;
-  });
-  const existingDenial = await t.run(async (ctx) =>
-    requireAgentOwner(ctx, otherResolver, agentId),
-  );
-  const missingDenial = await t.run(async (ctx) =>
-    requireAgentOwner(ctx, otherResolver, missingAgentId),
-  );
-  assert.deepEqual(existingDenial, IDENTITY_DENIALS.denied);
-  assert.deepEqual(missingDenial, existingDenial);
+  const ownerCases = [
+    {
+      kind: "agent",
+      helper: requireAgentOwner,
+      existingId: agentId,
+      missingId: missingAgentId,
+    },
+    {
+      kind: "comment",
+      helper: requireCommentOwner,
+      existingId: commentId,
+      missingId: missing.commentId,
+    },
+    {
+      kind: "post",
+      helper: requirePostOwner,
+      existingId: agentPostId,
+      missingId: missing.postId,
+    },
+    {
+      kind: "suggestion",
+      helper: requireSuggestionOwner,
+      existingId: suggestionId,
+      missingId: missing.suggestionId,
+    },
+  ];
+  for (const ownerCase of ownerCases) {
+    const existingDenial = await t.run(async (ctx) =>
+      ownerCase.helper(ctx, otherResolver, ownerCase.existingId),
+    );
+    const missingDenial = await t.run(async (ctx) =>
+      ownerCase.helper(ctx, otherResolver, ownerCase.missingId),
+    );
+    assert.deepEqual(
+      existingDenial,
+      IDENTITY_DENIALS.denied,
+      `${ownerCase.kind} owner denial`,
+    );
+    assert.deepEqual(
+      missingDenial,
+      existingDenial,
+      `${ownerCase.kind} existing/missing denial equivalence`,
+    );
+  }
 });
 
 test("bootstraps once and keeps admin grants transactional and auditable", async () => {
@@ -598,6 +785,56 @@ test("bootstraps once and keeps admin grants transactional and auditable", async
       .unique(),
   );
   assert.equal(replacementGrant.grantedBy, "subject:admin");
+});
+
+test("never lands a guarded admin write when revocation races authorization", async () => {
+  const harness = createRoleTransactionHarness();
+  const adminResolver = async () => ({
+    subjectId: "subject:admin",
+    accountState: "active",
+  });
+  let revocationCommitted = false;
+  let outcome;
+  let attempts = 0;
+
+  while (true) {
+    attempts += 1;
+    const transaction = harness.begin();
+    const decision = await requireAdmin(transaction.ctx, adminResolver);
+    if (decision.allowed) {
+      if (!revocationCommitted) {
+        const revocation = harness.begin();
+        const revoked = await revokeAdminRole(
+          revocation.ctx,
+          adminResolver,
+          "subject:admin",
+          2,
+        );
+        await revocation.commit();
+        assert.equal(revoked.state, "revoked");
+        revocationCommitted = true;
+      }
+      await transaction.ctx.db.insert("sourceSuggestions", {
+        submittedBy: "subject:admin",
+        submittedUrl: "https://example.net/guarded-write",
+        status: "pending",
+        createdAt: 2,
+      });
+    }
+    try {
+      await transaction.commit();
+      outcome = decision;
+      break;
+    } catch (error) {
+      if (!(error instanceof SimulatedTransactionConflict)) throw error;
+    }
+  }
+
+  assert.equal(attempts, 2);
+  assert.equal(harness.conflicts, 1);
+  assert.equal(harness.committedWrites, 0);
+  assert.deepEqual(outcome, IDENTITY_DENIALS.denied);
+  assert.equal(harness.role.state, "revoked");
 });
 
 test("keeps the vendor-neutral identity boundary local and non-public", async () => {

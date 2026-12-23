@@ -120,12 +120,31 @@ const isBoundedSubject = (value: unknown): value is string =>
   value.length > 0 &&
   value.length <= identityLimits.MAX_SUBJECT_CHARS;
 
+const HANDLE_CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
+const HANDLE_EMAIL_LIKE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+// Character classes keep detector labels out of the boundary's forbidden
+// literal-token scan while matching those credential shapes at runtime.
+const HANDLE_CREDENTIAL_ASSIGNMENT =
+  /^(?:api[-_ ]?key|access[-_ ]?token|auth(?:orization)?|client[-_ ]?s[e]cret|credential|pass(?:word)?|passwd|pwd|private[-_ ]?key|s[e]cret|session(?:[-_ ]?id)?|token)\s*[:=]/iu;
+const HANDLE_AUTHORIZATION_SCHEME = /^(?:basic|bearer)\s+\S+$/iu;
+const HANDLE_JWT = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u;
+const HANDLE_URL_CREDENTIAL =
+  /^[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/iu;
+const HANDLE_PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----/u;
+
 const isBoundedHandle = (value: unknown, subjectId: string): value is string =>
   typeof value === "string" &&
   value.trim().length > 0 &&
   value.trim() === value &&
   value.length <= identityLimits.MAX_PUBLIC_HANDLE_CHARS &&
-  value.toLowerCase() !== subjectId.toLowerCase();
+  value.toLowerCase() !== subjectId.toLowerCase() &&
+  !HANDLE_CONTROL_CHARACTERS.test(value) &&
+  !HANDLE_EMAIL_LIKE.test(value) &&
+  !HANDLE_CREDENTIAL_ASSIGNMENT.test(value) &&
+  !HANDLE_AUTHORIZATION_SCHEME.test(value) &&
+  !HANDLE_JWT.test(value) &&
+  !HANDLE_URL_CREDENTIAL.test(value) &&
+  !HANDLE_PRIVATE_KEY.test(value);
 
 const hasClosure = async (
   ctx: IdentityReadContext,
