@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build output / generated code
+dist/
+build/
+convex/_generated/
+.vex/
+*.tsbuildinfo
+
+# Local Convex state
+.convex/
+
+# Secrets and local environment (never commit)
+.env
+.env.*
+!.env.example
+
+# Logs and scratch output
+logs/
+*.log
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
