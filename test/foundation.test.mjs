@@ -102,6 +102,10 @@ test("verifies the foundation outside a git work tree", async () => {
     path.join(workspace, ".artifacts/convex/import-progress.mjs"),
     "export const importProgress = {};\n",
   );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/starter-post.mjs"),
+    "export const starterPost = {};\n",
+  );
 
   const verified = spawnSync("node", ["scripts/verify-foundation.mjs"], {
     cwd: workspace,

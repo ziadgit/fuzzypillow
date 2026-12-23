@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -27,6 +27,7 @@ npm ci
 | `npm run check` | Run every applicable local check and inspect the production artifact |
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |
 | `npm run import:local -- validate <fixture.json>` | Validate a local fixture and derive its content-addressed batch key without importing it |
+| `npm run seed:local -- <article-id> --driver <module>` | Invoke the admin-gated starter-post seed through an injected local driver |
 
 Run the complete local verification after a clean install:
 
@@ -91,6 +92,12 @@ npm run import:local -- validate fixtures/<approved-fixture>.json
 `convex/import-progress.ts` is the admin-only server projection. It reuses the existing admin authorization check and returns only state, committed counters, cursor, error code/summary, manifest digest, and timestamps; internal batch/article IDs, source-manifest notes, row outcomes, and article content never enter the frame. `src/Rescript/ImportProgress.res` provides the accessible live-region view and subscription adapter. It reads once and again on each invalidation, ignores stale asynchronous frames, and clears prior private data after denial, error, or unsubscribe. It is deliberately not mounted globally while authentication remains unconfigured; the provider-bound admin route will call the server projection on every reactive re-run after `G-AUTH`.
 
 Both runner and progress paths make zero source fetches and zero model calls.
+
+## Editor-curated starter post
+
+`convex/starter-post.ts` owns the admin-gated `seedEditorCuratedPost` boundary. It accepts only `articleId`, requires the selected candidate to remain on the active shelf, and derives the creator and `Editor-curated` label from the server-resolved admin identity. The active article is the complete idempotency key: a repeated article returns the existing post without changing either timestamp. The boundary has no request-key field and writes no run, comment, suggestion, usage account, or reservation. Import remains separate and never calls the seed.
+
+`scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. No live transport is included because `G-AUTH`/FP-008 must first choose how a real administrator reaches the Convex boundary. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The full live Feed and Library list remain FP-014's scope.
 
 ## Identity and role boundary
 

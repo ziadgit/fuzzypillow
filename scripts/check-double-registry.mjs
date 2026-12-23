@@ -66,14 +66,21 @@ for (const file of productFiles) {
   }
 }
 
-const runnerSource = await readFile(path.join(root, "scripts/import-runner.mjs"), "utf8");
-if (forbiddenImport.test(runnerSource)) fail("local import runner imports a test double");
-if (
-  /\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(|from\s+["']node:https?/.test(
-    runnerSource,
-  )
-) {
-  fail("local import runner must not contain network primitives");
+for (const runnerPath of [
+  "scripts/import-runner.mjs",
+  "scripts/starter-runner.mjs",
+]) {
+  const runnerSource = await readFile(path.join(root, runnerPath), "utf8");
+  if (forbiddenImport.test(runnerSource)) {
+    fail(`local runner imports a test double: ${runnerPath}`);
+  }
+  if (
+    /\b(?:fetch|XMLHttpRequest|WebSocket)\s*\(|from\s+["']node:https?/.test(
+      runnerSource,
+    )
+  ) {
+    fail(`local runner must not contain network primitives: ${runnerPath}`);
+  }
 }
 
 const artifactFiles = (await Promise.all(["dist", ".artifacts/convex"].map(filesBelow))).flat();
