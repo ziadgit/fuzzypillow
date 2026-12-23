@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository currently contains the local project scaffold only; it does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation and the core candidate-article, post, and comment Convex schema. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -21,7 +21,7 @@ npm ci
 | `npm run build:rescript` | Type-check and compile ReScript to `lib/es6/` |
 | `npm run build` | Compile ReScript and produce the static browser artifact in `dist/` |
 | `npm run check:rescript` | Run the ReScript compiler as a local type/build check |
-| `npm run check:convex` | Compile the ReScript proof module, then type-check and bundle the Convex TypeScript boundary locally |
+| `npm run check:convex` | Compile the ReScript proof module, then type-check and bundle the Convex boundary, schema, and reading-room contracts locally |
 | `npm run check:doubles` | Verify the canonical test-double registry, product-source boundary, injected-policy discipline, and built-artifact exclusion |
 | `npm test` | Compile and bundle the import proof, verify the double registry, then run deterministic local tests |
 | `npm run check` | Run every applicable local check and inspect the production artifact |
@@ -58,6 +58,12 @@ npm test
 ```
 
 The first command compiles ReScript, type-checks the TypeScript boundary, and bundles the Convex proof against the emitted module. The test suite invokes the bundled query handler and also proves that a deliberately broken generated-module import fails resolution instead of falling back to a stub. Neither command creates a Convex deployment or calls a live service.
+
+## Core reading-room schema
+
+`convex/schema.ts` defines the link-only `candidateArticles` shelf, attributed `posts`, and bounded `comments` tables. Their discriminated document variants reject article/comment field mismatches at write time, while the indexes encode canonical URL/public-ID lookups and `(createdAt, _id)` feed/thread ordering.
+
+`convex/reading-room.ts` owns the thin boundary helpers: bounded input validation, deterministic `articlePublicId` derivation, transactional canonical/public-ID deduplication, active reference checks, public article projection, and deterministic keyset comparison. The helpers do not accept server timestamps or lifecycle state from callers, do not fetch article URLs, and do not make model calls. Local `convex-test` coverage exercises malformed and duplicate inputs, a concurrent canonical insert, a forced public-ID collision, relationship rejection, and two-page feed/thread pagination without a Convex deployment.
 
 ## Shared test doubles
 

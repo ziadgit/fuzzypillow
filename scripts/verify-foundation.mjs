@@ -76,7 +76,16 @@ const forbiddenArtifacts = [
   /CONVEX_DEPLOY(?:MENT|_KEY)/,
   /https?:\/\/(?:api\.openai\.com|api\.anthropic\.com)/,
 ];
-for (const file of [...distFiles, path.join(root, ".artifacts/convex/foundation.mjs")]) {
+const convexArtifactFiles = (await readdir(path.join(root, ".artifacts/convex")))
+  .filter((file) => file.endsWith(".mjs"))
+  .map((file) => path.join(root, ".artifacts/convex", file));
+assert(
+  convexArtifactFiles.some((file) => file.endsWith("/foundation.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/schema.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/reading-room.mjs")),
+  "the Convex boundary, schema, and reading-room artifacts must exist",
+);
+for (const file of [...distFiles, ...convexArtifactFiles]) {
   const contents = await readFile(file, "utf8");
   for (const pattern of forbiddenArtifacts) {
     assert(!pattern.test(contents), `forbidden credential or endpoint in ${file}`);

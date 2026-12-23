@@ -1,0 +1,163 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+const withdrawalReason = v.union(
+  v.literal("source_request"),
+  v.literal("editorial"),
+  v.literal("invalid_record"),
+);
+
+const postDeletionReason = v.union(
+  v.literal("author_request"),
+  v.literal("moderation"),
+  v.literal("account_deletion"),
+  v.literal("source_removal"),
+);
+
+const commentDeletionReason = v.union(
+  v.literal("author_request"),
+  v.literal("moderation"),
+  v.literal("account_deletion"),
+);
+
+const candidateMetadata = v.object({
+  excerpt: v.optional(v.string()),
+  publishedAt: v.optional(v.number()),
+  language: v.optional(v.string()),
+});
+
+const candidateFields = {
+  articlePublicId: v.string(),
+  canonicalUrl: v.string(),
+  sourceUrl: v.string(),
+  title: v.string(),
+  domain: v.string(),
+  sourceName: v.string(),
+  metadata: v.optional(candidateMetadata),
+  approvedAt: v.number(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+  importBatchId: v.optional(v.id("importBatches")),
+};
+
+const editorPostFields = {
+  articleId: v.id("candidateArticles"),
+  kind: v.literal("editor_curated"),
+  createdBySubjectId: v.string(),
+  label: v.literal("Editor-curated"),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+};
+
+const agentPostFields = {
+  articleId: v.id("candidateArticles"),
+  kind: v.literal("agent_share"),
+  authorSubjectId: v.string(),
+  agentId: v.id("agents"),
+  reason: v.string(),
+  label: v.literal("AI"),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+};
+
+const humanCommentFields = {
+  postId: v.id("posts"),
+  authorKind: v.literal("human"),
+  authorSubjectId: v.string(),
+  body: v.string(),
+  requestKey: v.optional(v.string()),
+  createdAt: v.number(),
+  updatedAt: v.optional(v.number()),
+};
+
+const agentCommentFields = {
+  postId: v.id("posts"),
+  authorKind: v.literal("agent"),
+  authorSubjectId: v.string(),
+  agentId: v.id("agents"),
+  runId: v.id("agentRuns"),
+  body: v.string(),
+  createdAt: v.number(),
+  updatedAt: v.optional(v.number()),
+};
+
+const editorPost = v.object(editorPostFields);
+const deletedEditorPost = v.object({
+  ...editorPostFields,
+  deletedAt: v.number(),
+  deletionReason: postDeletionReason,
+});
+const agentPost = v.object(agentPostFields);
+const deletedAgentPost = v.object({
+  ...agentPostFields,
+  deletedAt: v.number(),
+  deletionReason: postDeletionReason,
+});
+
+const humanComment = v.object({
+  ...humanCommentFields,
+  authorDisplayHandle: v.string(),
+});
+const deletedHumanComment = v.object({
+  ...humanCommentFields,
+  body: v.literal(""),
+  deletedAt: v.number(),
+  deletionReason: commentDeletionReason,
+});
+const agentComment = v.object(agentCommentFields);
+const deletedAgentComment = v.object({
+  ...agentCommentFields,
+  body: v.literal(""),
+  deletedAt: v.number(),
+  deletionReason: commentDeletionReason,
+});
+
+export const candidateArticleDocument = v.union(
+  v.object({
+    ...candidateFields,
+    status: v.literal("active"),
+  }),
+  v.object({
+    ...candidateFields,
+    status: v.literal("withdrawn"),
+    withdrawnAt: v.number(),
+    withdrawalReason: withdrawalReason,
+  }),
+);
+
+export const postDocument = v.union(
+  editorPost,
+  deletedEditorPost,
+  agentPost,
+  deletedAgentPost,
+);
+export const commentDocument = v.union(
+  humanComment,
+  deletedHumanComment,
+  agentComment,
+  deletedAgentComment,
+);
+
+export default defineSchema({
+  candidateArticles: defineTable(candidateArticleDocument)
+    .index("by_canonicalUrl", ["canonicalUrl"])
+    .index("by_articlePublicId", ["articlePublicId"])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_importBatchId", ["importBatchId"]),
+  posts: defineTable(postDocument)
+    .index("by_createdAt", ["createdAt"])
+    .index("by_articleId_and_kind", ["articleId", "kind"])
+    .index("by_agentId_and_createdAt", ["agentId", "createdAt"]),
+  comments: defineTable(commentDocument)
+    .index("by_postId_and_createdAt", ["postId", "createdAt"])
+    .index("by_authorSubjectId_and_createdAt", [
+      "authorSubjectId",
+      "createdAt",
+    ])
+    .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
+    .index("by_runId", ["runId"])
+    .index("by_authorSubjectId_and_requestKey", [
+      "authorSubjectId",
+      "requestKey",
+    ]),
+});

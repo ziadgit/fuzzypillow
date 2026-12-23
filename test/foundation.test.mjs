@@ -70,7 +70,18 @@ test("verifies the foundation outside a git work tree", async () => {
   );
   await writeFile(path.join(workspace, "dist/index.html"), "<!doctype html><title>Ballast</title>");
   await writeFile(path.join(workspace, "dist/assets/index-test.js"), "export const value = 1;\n");
-  await writeFile(path.join(workspace, ".artifacts/convex/foundation.mjs"), "export const boundary = 1;\n");
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/foundation.mjs"),
+    "export const boundary = 1;\n",
+  );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/schema.mjs"),
+    "export default {};\n",
+  );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/reading-room.mjs"),
+    "export const readingRoom = {};\n",
+  );
 
   const verified = spawnSync("node", ["scripts/verify-foundation.mjs"], {
     cwd: workspace,
