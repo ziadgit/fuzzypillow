@@ -22,7 +22,8 @@ npm ci
 | `npm run build` | Compile ReScript and produce the static browser artifact in `dist/` |
 | `npm run check:rescript` | Run the ReScript compiler as a local type/build check |
 | `npm run check:convex` | Compile the ReScript proof module, then type-check and bundle the Convex TypeScript boundary locally |
-| `npm test` | Compile and bundle the import proof, then run deterministic local tests |
+| `npm run check:doubles` | Verify the canonical test-double registry, product-source boundary, injected-policy discipline, and built-artifact exclusion |
+| `npm test` | Compile and bundle the import proof, verify the double registry, then run deterministic local tests |
 | `npm run check` | Run every applicable local check and inspect the production artifact |
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |
 
@@ -57,6 +58,10 @@ npm test
 ```
 
 The first command compiles ReScript, type-checks the TypeScript boundary, and bundles the Convex proof against the emitted module. The test suite invokes the bundled query handler and also proves that a deliberately broken generated-module import fails resolution instead of falling back to a stub. Neither command creates a Convex deployment or calls a live service.
+
+## Shared test doubles
+
+`test/doubles/` is the canonical registry for the deterministic identity, model-provider, clock, counter, tick, ledger, display-handle, injected-policy, and synthetic-fixture doubles. Product source and built artifacts are checked for accidental imports. The aggregate test guard resets counters between tests and rejects an unexpected model, source-fetch, or metered-request count. Policy values must be explicitly injected by a test; the doubles contain no product defaults. The optional local endpoint double (`D-END`) is intentionally absent until its separate builder approval and remains owned by FP-041.
 
 ## Configuration and safety
 
