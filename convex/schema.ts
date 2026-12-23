@@ -10,6 +10,7 @@ import {
   themeVersionDocument,
   viewerMuteDocument,
 } from "./community-schema";
+import { principalRoleDocument } from "./identity-schema";
 import {
   agentDocument,
   agentRunConversationSourceDocument,
@@ -246,4 +247,9 @@ export default defineSchema({
   viewerMutes: defineTable(viewerMuteDocument)
     .index("by_viewer_and_target", ["viewerSubjectId", "targetAgentId"])
     .index("by_viewer_and_createdAt", ["viewerSubjectId", "createdAt"]),
+  principalRoles: defineTable(principalRoleDocument)
+    .index("by_subjectId_and_role", ["subjectId", "role"])
+    .index("by_state_and_createdAt", ["state", "createdAt"])
+    .index("by_subjectId_and_role_and_state", ["subjectId", "role", "state"])
+    .index("by_grantSource_and_createdAt", ["grantSource", "createdAt"]),
 });

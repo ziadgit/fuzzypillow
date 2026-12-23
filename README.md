@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, agent/run, usage-ledger, and model-control Convex schemas. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -64,6 +64,12 @@ The first command compiles ReScript, type-checks the TypeScript boundary, and bu
 `convex/schema.ts` defines the link-only `candidateArticles` shelf, attributed `posts`, and bounded `comments` tables. Their discriminated document variants reject article/comment field mismatches at write time, while the indexes encode canonical URL/public-ID lookups and `(createdAt, _id)` feed/thread ordering.
 
 `convex/reading-room.ts` owns the thin boundary helpers: bounded input validation, deterministic `articlePublicId` derivation, transactional canonical/public-ID deduplication, active reference checks, public article projection, and deterministic keyset comparison. The helpers do not accept server timestamps or lifecycle state from callers, do not fetch article URLs, and do not make model calls. Local `convex-test` coverage exercises malformed and duplicate inputs, a concurrent canonical insert, a forced public-ID collision, relationship rejection, and two-page feed/thread pagination without a Convex deployment.
+
+## Identity and role boundary
+
+`convex/identity.ts` is the vendor-neutral server boundary for resolving the current principal, requiring a reader or admin, deriving resource ownership, and capturing a bounded public display handle. Identity and role decisions never accept a caller-supplied subject or role. Resolver failures, inactive identities, and local account closures fail closed; private-resource denials use one existence-hidden shape.
+
+`convex/identity-schema.ts` defines audit-preserving `principalRoles` records. Only active admin grants confer admin capability; bootstrap and later admin-action grants remain distinct, concurrent grants converge on one active row, and revocation changes state without deleting history. The bootstrap helper is an internal persistence primitive only: it is not a Convex function, so no unauthenticated bootstrap endpoint exists before the builder chooses and authorizes the real mechanism.
 
 ## Agent, wake, and budget schema
 
