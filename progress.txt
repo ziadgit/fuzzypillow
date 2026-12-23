@@ -1,0 +1,1 @@
+2026-12-22 — FP-001 — PASS — checks: clean-copy `npm ci && npm run check` (4/4 tests; ReScript, Convex type/bundle, static build, artifact scan), local dev probe, and production-preview browser check (Ballast visible, 0 console errors, localhost-only requests); gotcha: ReScript `textContent` needs `@set`, and Vite preview moved from occupied port 4173 to 4174.

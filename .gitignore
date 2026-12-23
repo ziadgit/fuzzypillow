@@ -6,6 +6,8 @@ node_modules/
 # Build output / generated code
 dist/
 build/
+lib/
+.artifacts/
 convex/_generated/
 .vex/
 *.tsbuildinfo
@@ -25,3 +27,4 @@ logs/
 # OS / editor noise
 .DS_Store
 Thumbs.db
+.gstack/

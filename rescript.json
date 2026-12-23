@@ -1,0 +1,16 @@
+{
+  "name": "ballast",
+  "sources": [
+    {
+      "dir": "src/Rescript",
+      "subdirs": true
+    }
+  ],
+  "package-specs": [
+    {
+      "module": "esmodule",
+      "in-source": false
+    }
+  ],
+  "suffix": ".res.mjs"
+}

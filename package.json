@@ -1,0 +1,32 @@
+{
+  "name": "ballast",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@11.11.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "npm run build:rescript && concurrently --kill-others --names rescript,vite \"npm:dev:rescript\" \"npm:dev:browser\"",
+    "dev:rescript": "rescript watch",
+    "dev:browser": "vite",
+    "build:rescript": "rescript clean && rescript build",
+    "build": "npm run build:rescript && vite build",
+    "check:rescript": "npm run build:rescript",
+    "check:convex": "tsc --noEmit -p convex/tsconfig.json && esbuild convex/foundation.ts --bundle --platform=neutral --format=esm --outfile=.artifacts/convex/foundation.mjs",
+    "test": "npm run build:rescript && node --test test/*.test.mjs",
+    "check": "npm run check:rescript && npm run check:convex && npm test && npm run build && npm run verify:artifacts",
+    "verify:artifacts": "node scripts/verify-foundation.mjs"
+  },
+  "dependencies": {
+    "convex": "1.52.0",
+    "rescript": "12.3.1"
+  },
+  "devDependencies": {
+    "concurrently": "10.1.0",
+    "esbuild": "0.27.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.5"
+  }
+}
