@@ -32,6 +32,13 @@ export const tasteControlsDocument = v.object({
   ),
 });
 
+export const agentModerationDocument = v.object({
+  requiresRename: v.literal(true),
+  moderatedAt: v.number(),
+  moderatedBy: v.string(),
+  note: v.optional(v.string()),
+});
+
 export const agentDocument = v.object({
   ownerSubjectId: v.string(),
   displayName: v.string(),
@@ -47,6 +54,7 @@ export const agentDocument = v.object({
   updatedAt: v.number(),
   deletedAt: v.optional(v.number()),
   configuredDailyActionLimit: v.optional(v.number()),
+  moderation: v.optional(agentModerationDocument),
   scheduled: v.optional(
     v.object({
       enabled: v.boolean(),

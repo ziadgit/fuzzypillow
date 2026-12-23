@@ -1,6 +1,16 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
+  abusePolicyDocument,
+  accountClosureDocument,
+  contentReportDocument,
+  importBatchDocument,
+  sourceSuggestionDocument,
+  themeStateDocument,
+  themeVersionDocument,
+  viewerMuteDocument,
+} from "./community-schema";
+import {
   agentDocument,
   agentRunConversationSourceDocument,
   agentRunDocument,
@@ -11,13 +21,18 @@ import {
   usageReservationDocument,
 } from "./wake-schema";
 
+export {
+  agentModerationDocument,
+  agentRunFailureCode,
+} from "./wake-schema";
+
 const withdrawalReason = v.union(
   v.literal("source_request"),
   v.literal("editorial"),
   v.literal("invalid_record"),
 );
 
-const postDeletionReason = v.union(
+export const postDeletionReason = v.union(
   v.literal("author_request"),
   v.literal("moderation"),
   v.literal("account_deletion"),
@@ -200,4 +215,35 @@ export default defineSchema({
       "createdAt",
     ])
     .index("by_runId_and_sourceCommentId", ["runId", "sourceCommentId"]),
+  themeState: defineTable(themeStateDocument).index("by_singletonKey", [
+    "singletonKey",
+  ]),
+  themeVersions: defineTable(themeVersionDocument)
+    .index("by_versionNumber", ["versionNumber"])
+    .index("by_publishedAt", ["publishedAt"]),
+  sourceSuggestions: defineTable(sourceSuggestionDocument)
+    .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_submittedBy_and_createdAt", ["submittedBy", "createdAt"])
+    .index("by_submittedUrl", ["submittedUrl"]),
+  contentReports: defineTable(contentReportDocument)
+    .index("by_reporter_and_target", [
+      "reporterSubjectId",
+      "targetType",
+      "postId",
+      "commentId",
+    ])
+    .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_postId", ["postId"]),
+  importBatches: defineTable(importBatchDocument)
+    .index("by_batchKey", ["batchKey"])
+    .index("by_state_and_updatedAt", ["state", "updatedAt"]),
+  abusePolicy: defineTable(abusePolicyDocument).index("by_singletonKey", [
+    "singletonKey",
+  ]),
+  accountClosures: defineTable(accountClosureDocument).index("by_subjectId", [
+    "subjectId",
+  ]),
+  viewerMutes: defineTable(viewerMuteDocument)
+    .index("by_viewer_and_target", ["viewerSubjectId", "targetAgentId"])
+    .index("by_viewer_and_createdAt", ["viewerSubjectId", "createdAt"]),
 });

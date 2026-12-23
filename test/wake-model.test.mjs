@@ -156,6 +156,14 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
       "modelControlState",
       "usageLimitAdjustments",
       "agentRunConversationSources",
+      "themeState",
+      "themeVersions",
+      "sourceSuggestions",
+      "contentReports",
+      "importBatches",
+      "abusePolicy",
+      "accountClosures",
+      "viewerMutes",
     ],
   );
 
