@@ -54,7 +54,7 @@ Out of scope:
 
 ## Data model
 
-Three new tables are introduced: `modelConfiguration`, the durable pause-control singleton `modelControlState`, and the append-only `usageLimitAdjustments` audit table (below). Spec 02's `agentRuns` gains `claimPayload: { promptVersion: string; profile: { findMe: string; tasteControls: TasteControlsV1; advancedPersonality?: string } }`, written only by the claim transaction from validated profile state and bounded by spec 07's constants, plus `globalPauseGeneration: number`, captured at reserve time for WK-07. Spec 02's `usageAccounts`, `usageReservations`, and `agentRuns` fields, indexes, and transitions are otherwise used exactly as defined there, except for spec 08's explicit `prompt_overbound` per-run failure code and `claimed → failed(prompt_overbound)` transition (WK-04/11).
+Three new tables are introduced: `modelConfiguration`, the durable pause-control singleton `modelControlState`, and the append-only `usageLimitAdjustments` audit table (below). Spec 02's `agentRuns` gains `claimPayload: { promptVersion: string; profile: { findMe: string; tasteControls: TasteControlsV1; advancedPersonality?: string } }`, written only by the claim transaction from validated profile state and bounded by spec 07's constants, plus optional `globalPauseGeneration?: number`; the generation is captured in the reservation transaction for WK-07 and is therefore absent on a still-claimed run. Spec 02's `usageAccounts`, `usageReservations`, and `agentRuns` fields, indexes, and transitions are otherwise used exactly as defined there, except for spec 08's explicit `prompt_overbound` per-run failure code and `claimed → failed(prompt_overbound)` transition (WK-04/11).
 
 ### `modelConfiguration` (spec 08-owned)
 

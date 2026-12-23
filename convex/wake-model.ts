@@ -1,0 +1,603 @@
+import type {
+  DataModelFromSchemaDefinition,
+  GenericMutationCtx,
+  GenericQueryCtx,
+} from "convex/server";
+import schema from "./schema";
+
+export type WakeDataModel = DataModelFromSchemaDefinition<typeof schema>;
+export type WakeMutationCtx = GenericMutationCtx<WakeDataModel>;
+export type WakeQueryCtx = GenericQueryCtx<WakeDataModel>;
+
+type AgentId = WakeDataModel["agents"]["document"]["_id"];
+type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
+type ArticleId = WakeDataModel["candidateArticles"]["document"]["_id"];
+type CommentId = WakeDataModel["comments"]["document"]["_id"];
+type UsageAccountId = WakeDataModel["usageAccounts"]["document"]["_id"];
+type TasteControls = WakeDataModel["agents"]["document"]["tasteControls"];
+
+export const wakeLimits = {
+  MAX_CANDIDATES_PER_WAKE: 10,
+  MAX_REQUEST_KEY_CHARS: 128,
+  MAX_PERIOD_KEY_CHARS: 64,
+  MAX_CURRENCY_CHARS: 16,
+  MAX_CONVERSATION_SOURCE_LOOKUP: 100,
+} as const;
+
+export class WakeModelError extends Error {
+  readonly code: string;
+  readonly details?: unknown;
+
+  constructor(code: string, message: string, details?: unknown) {
+    super(message);
+    this.name = "WakeModelError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const requireSafeInteger = (
+  value: unknown,
+  field: string,
+  minimum = 0,
+): number => {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < minimum
+  ) {
+    throw new WakeModelError(
+      "invalid_wake_model_field",
+      `${field} must be a safe integer greater than or equal to ${minimum}`,
+    );
+  }
+  return value;
+};
+
+/** Every ledger account or reservation mutation must validate units before writing. */
+export const assertLedgerUnits = (
+  units: Readonly<Record<string, number>>,
+): void => {
+  for (const [field, value] of Object.entries(units)) {
+    requireSafeInteger(value, field);
+  }
+};
+
+const requireText = (value: unknown, field: string, maxChars: number): string => {
+  if (
+    typeof value !== "string" ||
+    value.trim().length === 0 ||
+    value.length > maxChars
+  ) {
+    throw new WakeModelError(
+      "invalid_wake_model_field",
+      `${field} must be non-empty bounded text`,
+    );
+  }
+  return value;
+};
+
+const requireAgentScope = (
+  scope: "global" | "agent",
+  agentId: AgentId | undefined,
+): void => {
+  if (scope === "global" && agentId !== undefined) {
+    throw new WakeModelError(
+      "invalid_usage_account_scope",
+      "a global usage account cannot have an agentId",
+    );
+  }
+  if (scope === "agent" && agentId === undefined) {
+    throw new WakeModelError(
+      "invalid_usage_account_scope",
+      "an agent usage account requires an agentId",
+    );
+  }
+};
+
+export type ConversationCommentInput = {
+  sourceCommentId: CommentId;
+  authorKind: "human" | "agent";
+  displayName?: string;
+  body: string;
+};
+
+export type ConversationThreadInput = {
+  threadRef: string;
+  postId: WakeDataModel["posts"]["document"]["_id"];
+  post: {
+    title: string;
+    domain: string;
+    sourceName: string;
+    reason?: string;
+  };
+  recentComments: ConversationCommentInput[];
+};
+
+export type ConversationPayloadInput = {
+  promptVersion: string;
+  threads: ConversationThreadInput[];
+};
+
+export type ClaimPayloadInput = {
+  promptVersion: string;
+  profile: {
+    findMe: string;
+    tasteControls: TasteControls;
+    advancedPersonality?: string;
+  };
+};
+
+export type ClaimedAgentRunInput = {
+  agentId: AgentId;
+  ownerSubjectId: string;
+  requestKey: string;
+  trigger: "owner" | "scheduled";
+  wakeKind: "owner_shelf" | "scheduled_mixed";
+  candidateArticleIds: ArticleId[];
+  claimPayload: ClaimPayloadInput;
+  conversationPayload?: ConversationPayloadInput;
+};
+
+export type ClaimedAgentRunResult =
+  | { state: "inserted"; runId: AgentRunId }
+  | { state: "existing"; runId: AgentRunId };
+
+export const deriveConversationCopyId = (
+  runId: string,
+  sourceCommentId: string,
+): string => `${runId}:${sourceCommentId}`;
+
+const materializeConversationPayload = (
+  runId: string,
+  payload: ConversationPayloadInput,
+) => {
+  const sourceCommentIds: CommentId[] = [];
+  const seen = new Set<string>();
+  const threads = payload.threads.map((thread) => ({
+    ...thread,
+    recentComments: thread.recentComments.map((comment) => {
+      if (seen.has(comment.sourceCommentId)) {
+        throw new WakeModelError(
+          "duplicate_conversation_source",
+          "a source comment may be copied only once per run",
+        );
+      }
+      seen.add(comment.sourceCommentId);
+      sourceCommentIds.push(comment.sourceCommentId);
+      return {
+        ...comment,
+        copyId: deriveConversationCopyId(runId, comment.sourceCommentId),
+      };
+    }),
+  }));
+  return {
+    payload: { promptVersion: payload.promptVersion, threads },
+    sourceCommentIds,
+  };
+};
+
+export const insertClaimedAgentRun = async (
+  ctx: WakeMutationCtx,
+  input: ClaimedAgentRunInput,
+  now: number,
+): Promise<ClaimedAgentRunResult> => {
+  requireText(input.ownerSubjectId, "ownerSubjectId", 256);
+  requireText(input.requestKey, "requestKey", wakeLimits.MAX_REQUEST_KEY_CHARS);
+  requireSafeInteger(now, "now");
+  if (
+    input.candidateArticleIds.length > wakeLimits.MAX_CANDIDATES_PER_WAKE ||
+    new Set(input.candidateArticleIds).size !== input.candidateArticleIds.length
+  ) {
+    throw new WakeModelError(
+      "invalid_candidate_snapshot",
+      "candidateArticleIds must be a unique bounded snapshot",
+    );
+  }
+  if (
+    (input.trigger === "owner" && input.wakeKind !== "owner_shelf") ||
+    (input.trigger === "scheduled" && input.wakeKind !== "scheduled_mixed")
+  ) {
+    throw new WakeModelError(
+      "invalid_run_trigger",
+      "trigger and wakeKind must use their canonical pair",
+    );
+  }
+  if (input.trigger === "owner" && input.conversationPayload !== undefined) {
+    throw new WakeModelError(
+      "invalid_run_trigger",
+      "owner_shelf runs cannot carry a conversation payload",
+    );
+  }
+
+  const existing = await ctx.db
+    .query("agentRuns")
+    .withIndex("by_agentId_and_requestKey", (query) =>
+      query
+        .eq("agentId", input.agentId)
+        .eq("requestKey", input.requestKey),
+    )
+    .unique();
+  if (existing !== null) {
+    return { state: "existing", runId: existing._id };
+  }
+
+  const base = {
+    agentId: input.agentId,
+    ownerSubjectId: input.ownerSubjectId,
+    requestKey: input.requestKey,
+    state: "claimed" as const,
+    candidateArticleIds: input.candidateArticleIds,
+    modelCallCount: 0,
+    actionCount: 0,
+    claimPayload: input.claimPayload,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (input.trigger === "owner") {
+    const runId = await ctx.db.insert("agentRuns", {
+      ...base,
+      trigger: "owner",
+      wakeKind: "owner_shelf",
+    });
+    return { state: "inserted", runId };
+  }
+
+  const runId = await ctx.db.insert("agentRuns", {
+    ...base,
+    trigger: "scheduled",
+    wakeKind: "scheduled_mixed",
+  });
+  if (input.conversationPayload !== undefined) {
+    const materialized = materializeConversationPayload(
+      runId,
+      input.conversationPayload,
+    );
+    await ctx.db.patch("agentRuns", runId, {
+      conversationPayload: materialized.payload,
+      conversationCommentSourceIds: materialized.sourceCommentIds,
+    });
+    for (const sourceCommentId of materialized.sourceCommentIds) {
+      const duplicate = await ctx.db
+        .query("agentRunConversationSources")
+        .withIndex("by_runId_and_sourceCommentId", (query) =>
+          query
+            .eq("runId", runId)
+            .eq("sourceCommentId", sourceCommentId),
+        )
+        .unique();
+      if (duplicate !== null) continue;
+      await ctx.db.insert("agentRunConversationSources", {
+        runId,
+        sourceCommentId,
+        copyId: deriveConversationCopyId(runId, sourceCommentId),
+        createdAt: now,
+      });
+    }
+  }
+  return { state: "inserted", runId };
+};
+
+export type UsageAccountInput = {
+  scope: "global" | "agent";
+  agentId?: AgentId;
+  periodKey: string;
+  currency: string;
+  minorUnitScale: number;
+  hardLimitUnits: number;
+  updatedBy: string;
+};
+
+export type UsageAccountResult =
+  | { state: "inserted"; accountId: UsageAccountId }
+  | { state: "existing"; accountId: UsageAccountId };
+
+export const ensureUsageAccount = async (
+  ctx: WakeMutationCtx,
+  input: UsageAccountInput,
+  now: number,
+): Promise<UsageAccountResult> => {
+  requireAgentScope(input.scope, input.agentId);
+  requireText(input.periodKey, "periodKey", wakeLimits.MAX_PERIOD_KEY_CHARS);
+  requireText(input.currency, "currency", wakeLimits.MAX_CURRENCY_CHARS);
+  requireText(input.updatedBy, "updatedBy", 256);
+  requireSafeInteger(input.minorUnitScale, "minorUnitScale", 1);
+  assertLedgerUnits({ hardLimitUnits: input.hardLimitUnits });
+  requireSafeInteger(now, "now");
+
+  const existing =
+    input.scope === "global"
+      ? await ctx.db
+          .query("usageAccounts")
+          .withIndex("by_scope_and_periodKey", (query) =>
+            query.eq("scope", "global").eq("periodKey", input.periodKey),
+          )
+          .unique()
+      : await ctx.db
+          .query("usageAccounts")
+          .withIndex("by_agentId_and_periodKey", (query) =>
+            query.eq("agentId", input.agentId!).eq("periodKey", input.periodKey),
+          )
+          .unique();
+  if (existing !== null) {
+    if (
+      existing.currency !== input.currency ||
+      existing.minorUnitScale !== input.minorUnitScale
+    ) {
+      throw new WakeModelError(
+        "usage_account_config_mismatch",
+        "an existing usage account cannot change currency or precision",
+      );
+    }
+    return { state: "existing", accountId: existing._id };
+  }
+
+  const fields = {
+    periodKey: input.periodKey,
+    currency: input.currency,
+    minorUnitScale: input.minorUnitScale,
+    hardLimitUnits: input.hardLimitUnits,
+    reservedUnits: 0,
+    settledUnits: 0,
+    breached: false,
+    hardLimitUpdatedAt: now,
+    hardLimitUpdatedBy: input.updatedBy,
+    updatedAt: now,
+  };
+  const accountId =
+    input.scope === "global"
+      ? await ctx.db.insert("usageAccounts", {
+          ...fields,
+          scope: "global",
+        })
+      : await ctx.db.insert("usageAccounts", {
+          ...fields,
+          scope: "agent",
+          agentId: input.agentId!,
+        });
+  return { state: "inserted", accountId };
+};
+
+export type ModelPriceSnapshot = {
+  providerPriceVersion: string;
+  inputPricePerMillionMinorUnits: number;
+  outputPricePerMillionMinorUnits: number;
+  modelCallTimeoutMs: number;
+};
+
+export type UsageReservationInput = {
+  runId: AgentRunId;
+  accountIds: UsageAccountId[];
+  reservedUnits: number;
+  currency: string;
+  minorUnitScale: number;
+  configuration: ModelPriceSnapshot;
+};
+
+export type UsageReservationResult =
+  | { state: "inserted"; reservationId: string }
+  | { state: "existing"; reservationId: string };
+
+export const insertUsageReservation = async (
+  ctx: WakeMutationCtx,
+  input: UsageReservationInput,
+  now: number,
+): Promise<UsageReservationResult> => {
+  assertLedgerUnits({ reservedUnits: input.reservedUnits });
+  requireText(input.currency, "currency", wakeLimits.MAX_CURRENCY_CHARS);
+  requireSafeInteger(input.minorUnitScale, "minorUnitScale", 1);
+  requireSafeInteger(now, "now");
+  if (
+    input.accountIds.length !== 2 ||
+    new Set(input.accountIds).size !== input.accountIds.length
+  ) {
+    throw new WakeModelError(
+      "invalid_reservation_accounts",
+      "a reservation must reference one global and one distinct agent account",
+    );
+  }
+  const run = await ctx.db.get("agentRuns", input.runId);
+  if (run === null) {
+    throw new WakeModelError(
+      "invalid_reservation_run",
+      "a reservation must reference an existing agent run",
+    );
+  }
+  const accounts = await Promise.all(
+    input.accountIds.map((accountId) =>
+      ctx.db.get("usageAccounts", accountId),
+    ),
+  );
+  const globalAccount = accounts.find(
+    (account) => account?.scope === "global",
+  );
+  const agentAccount = accounts.find(
+    (account) => account?.scope === "agent",
+  );
+  if (
+    accounts.some((account) => account === null) ||
+    globalAccount === undefined ||
+    agentAccount === undefined
+  ) {
+    throw new WakeModelError(
+      "invalid_reservation_accounts",
+      "a reservation must reference one global and one distinct agent account",
+    );
+  }
+  if (agentAccount.agentId !== run.agentId) {
+    throw new WakeModelError(
+      "invalid_reservation_agent_account",
+      "the agent usage account must belong to the run's agent",
+    );
+  }
+  if (
+    accounts.some(
+      (account) =>
+        account === null ||
+        account.currency !== input.currency ||
+        account.minorUnitScale !== input.minorUnitScale,
+    ) ||
+    new Set(accounts.map((account) => account?.periodKey)).size !== 1
+  ) {
+    throw new WakeModelError(
+      "reservation_account_config_mismatch",
+      "reservation accounts must share a period, currency, and precision",
+    );
+  }
+  requireText(
+    input.configuration.providerPriceVersion,
+    "providerPriceVersion",
+    128,
+  );
+  requireSafeInteger(
+    input.configuration.inputPricePerMillionMinorUnits,
+    "inputPricePerMillionMinorUnits",
+    1,
+  );
+  requireSafeInteger(
+    input.configuration.outputPricePerMillionMinorUnits,
+    "outputPricePerMillionMinorUnits",
+    1,
+  );
+  requireSafeInteger(
+    input.configuration.modelCallTimeoutMs,
+    "modelCallTimeoutMs",
+    1,
+  );
+
+  const existing = await ctx.db
+    .query("usageReservations")
+    .withIndex("by_runId", (query) => query.eq("runId", input.runId))
+    .unique();
+  if (existing !== null) {
+    return { state: "existing", reservationId: existing._id };
+  }
+
+  const reservationId = await ctx.db.insert("usageReservations", {
+    runId: input.runId,
+    accountIds: input.accountIds,
+    state: "held",
+    reservedUnits: input.reservedUnits,
+    currency: input.currency,
+    minorUnitScale: input.minorUnitScale,
+    providerPriceVersion: input.configuration.providerPriceVersion,
+    inputPricePerMillionMinorUnits:
+      input.configuration.inputPricePerMillionMinorUnits,
+    outputPricePerMillionMinorUnits:
+      input.configuration.outputPricePerMillionMinorUnits,
+    modelCallTimeoutMs: input.configuration.modelCallTimeoutMs,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return { state: "inserted", reservationId };
+};
+
+export type UsageLimitAdjustmentInput = {
+  scope: "global" | "agent";
+  agentId?: AgentId;
+  periodKey: string;
+  currency: string;
+  minorUnitScale: number;
+  previousHardLimitUnits: number;
+  newHardLimitUnits: number;
+  reason: "admin_adjustment" | "demo_budget_probe";
+  changedBy: string;
+};
+
+export const appendUsageLimitAdjustment = async (
+  ctx: WakeMutationCtx,
+  input: UsageLimitAdjustmentInput,
+  changedAt: number,
+): Promise<string> => {
+  requireAgentScope(input.scope, input.agentId);
+  requireText(input.periodKey, "periodKey", wakeLimits.MAX_PERIOD_KEY_CHARS);
+  requireText(input.currency, "currency", wakeLimits.MAX_CURRENCY_CHARS);
+  requireText(input.changedBy, "changedBy", 256);
+  requireSafeInteger(input.minorUnitScale, "minorUnitScale", 1);
+  assertLedgerUnits({
+    previousHardLimitUnits: input.previousHardLimitUnits,
+    newHardLimitUnits: input.newHardLimitUnits,
+  });
+  requireSafeInteger(changedAt, "changedAt");
+
+  const fields = {
+    periodKey: input.periodKey,
+    currency: input.currency,
+    minorUnitScale: input.minorUnitScale,
+    previousHardLimitUnits: input.previousHardLimitUnits,
+    newHardLimitUnits: input.newHardLimitUnits,
+    reason: input.reason,
+    changedAt,
+    changedBy: input.changedBy,
+  };
+  return input.scope === "global"
+    ? ctx.db.insert("usageLimitAdjustments", { ...fields, scope: "global" })
+    : ctx.db.insert("usageLimitAdjustments", {
+        ...fields,
+        scope: "agent",
+        agentId: input.agentId!,
+      });
+};
+
+export const setGlobalModelPause = async (
+  ctx: WakeMutationCtx,
+  paused: boolean,
+  updatedBy: string,
+  now: number,
+) => {
+  requireText(updatedBy, "updatedBy", 256);
+  requireSafeInteger(now, "now");
+  const existing = await ctx.db
+    .query("modelControlState")
+    .withIndex("by_singletonKey", (query) =>
+      query.eq("singletonKey", "modelControl"),
+    )
+    .unique();
+  if (existing === null) {
+    return ctx.db.insert("modelControlState", {
+      singletonKey: "modelControl",
+      globalPaused: paused,
+      globalPauseGeneration: paused ? 1 : 0,
+      updatedAt: now,
+      updatedBy,
+    });
+  }
+  const generation =
+    paused && !existing.globalPaused
+      ? requireSafeInteger(existing.globalPauseGeneration + 1, "globalPauseGeneration")
+      : existing.globalPauseGeneration;
+  await ctx.db.patch("modelControlState", existing._id, {
+    globalPaused: paused,
+    globalPauseGeneration: generation,
+    updatedAt: now,
+    updatedBy,
+  });
+  return existing._id;
+};
+
+export const locateConversationSourceMappings = async (
+  ctx: WakeQueryCtx,
+  sourceCommentId: CommentId,
+  cursor: string | null = null,
+  limit = wakeLimits.MAX_CONVERSATION_SOURCE_LOOKUP,
+) => {
+  requireSafeInteger(limit, "limit", 1);
+  if (limit > wakeLimits.MAX_CONVERSATION_SOURCE_LOOKUP) {
+    throw new WakeModelError(
+      "invalid_wake_model_field",
+      "conversation source lookup exceeds its bounded limit",
+    );
+  }
+  const page = await ctx.db
+    .query("agentRunConversationSources")
+    .withIndex("by_sourceCommentId_and_createdAt", (query) =>
+      query.eq("sourceCommentId", sourceCommentId),
+    )
+    .paginate({ cursor, numItems: limit });
+  return {
+    mappings: page.page,
+    isDone: page.isDone,
+    continueCursor: page.isDone ? null : page.continueCursor,
+  };
+};

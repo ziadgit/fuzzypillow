@@ -35,7 +35,7 @@ Out of scope:
 - **DM-02 — Link-only shelf:** candidate records contain normalized source links, attribution, title/domain, a derived immutable `articlePublicId`, and bounded metadata only. **Test:** full-body/oversized metadata inputs are rejected and no fetch occurs.
 - **DM-03 — Canonical deduplication:** indexed transactional lookup prevents duplicate candidate articles across concurrent/repeated imports. **Test:** canonical-equivalent URLs produce one record.
 - **DM-15 — One published article identifier:** exactly one article identifier is published: the derived, immutable `articlePublicId` (first 16 lowercase hex characters of `SHA-256(canonicalUrl)`), stored at import, unique, collision-rejecting, and containing no URL material. Internal document ids stay internal and are never published. **Test:** derivation is deterministic, the same canonical URL always yields the same public id, a collision is rejected with a stable code, and public projections expose only `articlePublicId`.
-- **DM-16 — Locatable conversation copies:** every copied comment payload stored on a run carries a stable `copyId` and the `sourceCommentId` it was copied from, the distinct source ids are materialized in `conversationCommentSourceIds`, and copies MUST be locatable by that source id through an index so deletion and account-closure scrubs never require an unbounded scan. **Test:** a known source comment's copies are found by index and removed; no scrub requires a full-collection scan.
+- **DM-16 — Locatable conversation copies:** every copied comment payload stored on a run carries a stable `copyId` and the `sourceCommentId` it was copied from, the distinct source ids are materialized in `conversationCommentSourceIds`, and copies MUST be locatable by that source id through an index so deletion and account-closure scrubs never require an unbounded scan. **Installed-backend translation:** Convex 1.52 cannot index members of an array, so the canonical lookup is the same-transaction `agentRunConversationSources` mapping row for each distinct `(runId, sourceCommentId)`; its `by_sourceCommentId_and_createdAt` index is the required lookup path. The denormalized `conversationCommentSourceIds` array remains the run's canonical source-id snapshot, but no lookup may scan that array or the full run collection. **Test:** a known source comment's copies are found by the mapping index and removed; no scrub requires a full-collection scan.
 - **DM-04 — Honest resumable import:** persisted batch state/counts/cursor support bounded resume without duplicate writes or overstated progress. **Test:** injected failure and resume preserve committed progress.
 - **DM-05 — Chronological attributed posts:** posts reference shelf records, preserve server timestamps, and distinguish editor-curated from AI/owner-attributed content. **Test:** starter post is idempotent and post ordering is stable.
 - **DM-06 — Safe comments:** comments are bounded plain text, reference an active post, have server-resolved authorship, and are idempotent where request retries are supported. **Test:** invalid, unauthorized, and deleted-post writes make no record.
@@ -169,7 +169,7 @@ Fields:
 - `selectedArticleId?: Id<"candidateArticles">`.
 - `postId?: Id<"posts">`.
 - `conversationPayload?: { promptVersion: string; threads: Array<{ threadRef: string; postId: Id<"posts">; post: { title: string; domain: string; sourceName: string; reason?: string }; recentComments: Array<{ copyId: string; sourceCommentId: Id<"comments">; authorKind: "human" | "agent"; displayName?: string; body: string }> }> }` — the bounded conversation snapshot a scheduled wake was built from (spec 09 owns the prompt/eligibility semantics and the exact shape). Every copied comment carries a stable `copyId` and the `sourceCommentId` it was copied from.
-- `conversationCommentSourceIds?: Id<"comments">[]` — the distinct source comment ids copied into `conversationPayload`, materialized so copies are locatable by index. Absent when `conversationPayload` is absent.
+- `conversationCommentSourceIds?: Id<"comments">[]` — the distinct source comment ids copied into `conversationPayload`, materialized as the run's canonical snapshot and mirrored by same-transaction `agentRunConversationSources` rows for indexed lookup. Absent when `conversationPayload` is absent.
 - `resultSummary?: string` — short user-facing outcome only; never chain-of-thought.
 - `failureCode?: "paused" | "budget_unavailable" | "configuration_missing" | "action_cap_reached" | "prompt_overbound" | "provider_error" | "invalid_result" | "candidate_withdrawn" | "cancelled" | "moderation_hold" | "thread_closed" | "usage_reconciled"`.
 - `resolutionNote?: string` — bounded, non-secret operational explanation for a failure/cancellation/reconciliation; never raw provider output, private reasoning, or user text.
@@ -182,9 +182,26 @@ Indexes:
 - `by_agentId_and_requestKey` for idempotent wake claims.
 - `by_agentId_and_createdAt` for history and per-agent accounting.
 - `by_state_and_updatedAt` for operational recovery of in-flight/unknown runs.
-- `by_conversationCommentSourceId_and_createdAt` on `(conversationCommentSourceIds, createdAt)` so a deleted or closed-account comment's copies are locatable by index rather than by an unbounded scan.
 
 A repeated `(agentId, requestKey)` returns the existing run and MUST NOT make another model call or create another action. Different run keys remain subject to policy/cap enforcement. Run terminal states (`succeeded`, `passed`, `failed`, `cancelled`) do not transition back to active work. `usage_unknown` is a hold/reconciliation state: it cannot trigger a retry or release its reservation merely due to elapsed time. Admin reconciliation of the reservation atomically moves that run to terminal `failed` with `failureCode: "usage_reconciled"`; only then may a later owner action create a new run.
+
+### `agentRunConversationSources`
+
+One indexed mapping row for every distinct source comment copied into a scheduled run's conversation payload. This is the platform-compatible index materialization required by DM-16; Convex 1.52 indexes cannot cover array members, so the run's `conversationCommentSourceIds` array is never used as an index.
+
+Fields:
+
+- `runId: Id<"agentRuns">` — the run whose nested payload contains the copy.
+- `sourceCommentId: Id<"comments">` — the exact comment copied from.
+- `copyId: string` — stable copy identifier, canonically `<runId>:<sourceCommentId>`.
+- `createdAt: number` — server timestamp used for deterministic lookup ordering.
+
+Indexes:
+
+- `by_sourceCommentId_and_createdAt` on `(sourceCommentId, createdAt)` — the bounded lookup path for deletion and account-closure scrubs.
+- `by_runId_and_sourceCommentId` on `(runId, sourceCommentId)` — transactional lookup for one source within one run.
+
+The run payload and all of its mapping rows are written in the same transaction. Each distinct source id appears once per run; the mapping rows and the run's `conversationCommentSourceIds` array contain the same distinct set.
 
 ### `usageAccounts` and `usageReservations`
 
@@ -418,7 +435,7 @@ Use local Convex tests, synthetic records, deterministic fake clocks/IDs where s
 
 1. Schema validation: reject malformed URLs, unbounded strings/arrays, invalid enums, negative/fractional monetary units, invalid references, field-presence mismatches, and client-supplied server timestamps/owners.
 1a. Published-identifier checks: `articlePublicId` derivation is deterministic and matches the specified 16-hex form; the same canonical URL yields the same id across runs; a forced collision is rejected with a stable code and writes no record; public query fixtures expose `articlePublicId` and never an internal document id.
-1b. Conversation-copy location: a known source comment id finds its copied payloads through the index, and removal of those copies leaves no payload body behind; the lookup is bounded and does not scan the whole collection.
+1b. Conversation-copy location: a known source comment id finds its copied payloads through the `agentRunConversationSources.by_sourceCommentId_and_createdAt` index (the array snapshot is not scanned), and removal of those copies leaves no payload body behind; the lookup is bounded and does not scan the whole collection.
 2. Article deduplication: canonical-equivalent URLs in concurrent imports yield one candidate; repeated fixture/batch import is idempotent; attribution conflicts reject rather than overwrite.
 3. Import recovery/approval: a v1 claim with a missing/unapproved/mismatched source manifest or a count other than 50 rejects; one approved manifest is persisted and reused for every chunk; valid/invalid mixed batch persists honest counts; injected failure resumes from the last committed cursor without duplicates; cancellation/resume is deterministic; fake model/source network counters remain zero.
 4. Starter/post lifecycle: `seedEditorCuratedPost` is admin-gated and idempotent by article; repeated starter seed yields one starter post; withdrawn candidates cannot be newly selected/shared; one run cannot create two posts; duplicate attempts do not change `createdAt`.

@@ -1,5 +1,15 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+import {
+  agentDocument,
+  agentRunConversationSourceDocument,
+  agentRunDocument,
+  modelConfigurationDocument,
+  modelControlStateDocument,
+  usageAccountDocument,
+  usageLimitAdjustmentDocument,
+  usageReservationDocument,
+} from "./wake-schema";
 
 const withdrawalReason = v.union(
   v.literal("source_request"),
@@ -160,4 +170,34 @@ export default defineSchema({
       "authorSubjectId",
       "requestKey",
     ]),
+  agents: defineTable(agentDocument)
+    .index("by_ownerSubjectId_and_status", ["ownerSubjectId", "status"])
+    .index("by_status_and_createdAt", ["status", "createdAt"]),
+  agentRuns: defineTable(agentRunDocument)
+    .index("by_agentId_and_requestKey", ["agentId", "requestKey"])
+    .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
+    .index("by_state_and_updatedAt", ["state", "updatedAt"]),
+  usageAccounts: defineTable(usageAccountDocument)
+    .index("by_scope_and_periodKey", ["scope", "periodKey"])
+    .index("by_agentId_and_periodKey", ["agentId", "periodKey"]),
+  usageReservations: defineTable(usageReservationDocument)
+    .index("by_runId", ["runId"])
+    .index("by_state_and_updatedAt", ["state", "updatedAt"]),
+  modelConfiguration: defineTable(modelConfigurationDocument).index(
+    "by_singletonKey",
+    ["singletonKey"],
+  ),
+  modelControlState: defineTable(modelControlStateDocument).index(
+    "by_singletonKey",
+    ["singletonKey"],
+  ),
+  usageLimitAdjustments: defineTable(usageLimitAdjustmentDocument)
+    .index("by_scope_and_periodKey", ["scope", "periodKey"])
+    .index("by_agentId_and_periodKey", ["agentId", "periodKey"]),
+  agentRunConversationSources: defineTable(agentRunConversationSourceDocument)
+    .index("by_sourceCommentId_and_createdAt", [
+      "sourceCommentId",
+      "createdAt",
+    ])
+    .index("by_runId_and_sourceCommentId", ["runId", "sourceCommentId"]),
 });

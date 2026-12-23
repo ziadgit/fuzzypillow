@@ -82,8 +82,9 @@ const convexArtifactFiles = (await readdir(path.join(root, ".artifacts/convex"))
 assert(
   convexArtifactFiles.some((file) => file.endsWith("/foundation.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/schema.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/reading-room.mjs")),
-  "the Convex boundary, schema, and reading-room artifacts must exist",
+    convexArtifactFiles.some((file) => file.endsWith("/reading-room.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/wake-model.mjs")),
+  "the Convex boundary, schema, reading-room, and wake-model artifacts must exist",
 );
 for (const file of [...distFiles, ...convexArtifactFiles]) {
   const contents = await readFile(file, "utf8");
