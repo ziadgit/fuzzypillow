@@ -48,6 +48,8 @@ The checks do not run Convex codegen, create a Convex deployment, call a model o
 
 The browser entry consumes the actual compiled `lib/es6/src/Rescript/App.res.mjs` output. No generated JavaScript is maintained under `src/`.
 
+`lib/` is gitignored, so a fresh clone must run `npm ci && npm run build:rescript` (or `npm run check`) before `npx convex dev` can bundle the Convex functions, which import the compiled ReScript modules.
+
 ## Compiled ReScript-to-Convex import proof
 
 `src/Rescript/ImportProof.res` contains the pure deterministic proof value. The ReScript compiler emits the real module at `lib/es6/src/Rescript/ImportProof.res.mjs`, and `convex/foundation.ts` imports that generated module directly. There is no handwritten JavaScript substitute or ambient-module fallback.

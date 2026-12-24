@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import test from "node:test";
@@ -60,22 +60,28 @@ test("fails clearly when the generated ReScript import cannot be resolved", asyn
   await writeFile(path.join(workspace, "convex/foundation.ts"), brokenSource);
 
   const esbuild = path.join(root, "node_modules/.bin/esbuild");
-  const result = spawnSync(
-    esbuild,
-    [
-      "convex/foundation.ts",
-      "--bundle",
-      "--platform=neutral",
-      "--format=esm",
-      "--outfile=foundation.mjs",
-    ],
-    { cwd: workspace, encoding: "utf8" },
-  );
+  try {
+    const result = spawnSync(
+      esbuild,
+      [
+        "convex/foundation.ts",
+        "--bundle",
+        "--platform=neutral",
+        "--format=esm",
+        "--outfile=foundation.mjs",
+      ],
+      { cwd: workspace, encoding: "utf8" },
+    );
 
-  assert.notEqual(result.status, 0);
-  assert.match(
-    `${result.stderr}\n${result.stdout}`,
-    /Could not resolve[\s\S]*MissingImportProof/,
-  );
-  assert.doesNotMatch(`${result.stderr}\n${result.stdout}`, /stub|fallback/i);
+    assert.notEqual(result.status, 0);
+    assert.match(
+      `${result.stderr}\n${result.stdout}`,
+      /Could not resolve[\s\S]*MissingImportProof/,
+    );
+    assert.doesNotMatch(`${result.stderr}\n${result.stdout}`, /stub|fallback/i);
+  } finally {
+    // The scratch workspace is disposable; leaving it behind would accumulate
+    // one directory per test run inside the gitignored .artifacts folder.
+    await rm(workspace, { recursive: true, force: true });
+  }
 });
