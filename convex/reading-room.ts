@@ -14,6 +14,7 @@ import { insertOrderedCandidateArticle } from "./public-order";
 export { deriveArticlePublicId };
 export {
   insertOrderedCandidateArticle,
+  insertOrderedComment,
   insertOrderedPost,
   makePublicOrderKey,
 } from "./public-order";

@@ -15,6 +15,7 @@ import {
 } from "../.artifacts/convex/wake-model.mjs";
 import {
   insertOrderedCandidateArticle,
+  insertOrderedComment,
   insertOrderedPost,
 } from "../.artifacts/convex/reading-room.mjs";
 
@@ -124,7 +125,7 @@ const insertConversationSource = async (t) =>
       createdAt: 1,
       updatedAt: 1,
     });
-    const sourceCommentId = await ctx.db.insert("comments", {
+    const sourceCommentId = await insertOrderedComment(ctx, {
       postId,
       authorKind: "human",
       authorSubjectId: "subject:reader",

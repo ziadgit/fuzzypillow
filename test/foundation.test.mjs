@@ -98,6 +98,10 @@ test("verifies the foundation outside a git work tree", async () => {
     "export const publicFeed = {};\n",
   );
   await writeFile(
+    path.join(workspace, ".artifacts/convex/public-thread.mjs"),
+    "export const publicThread = {};\n",
+  );
+  await writeFile(
     path.join(workspace, ".artifacts/convex/wake-model.mjs"),
     "export const wakeModel = {};\n",
   );

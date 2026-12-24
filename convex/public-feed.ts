@@ -11,11 +11,12 @@ import { makePublicOrderKey, type PostId } from "./public-order";
 export const surfaceLimits = Object.freeze({
   MAX_FEED_PAGE_ITEMS: 20,
   MAX_LIBRARY_PAGE_ITEMS: 50,
+  MAX_THREAD_PAGE_ITEMS: 50,
   MAX_CURSOR_CHARS: 1_024,
 });
 
 export type PublicQueryErrorCode = "cursor_invalid" | "limit_invalid";
-export type PublicCursorScope = "feed" | "library";
+export type PublicCursorScope = "feed" | "library" | "thread";
 export type PublicPageArgs = { cursor?: string; limit?: number };
 
 export type PublicFeedItem = {
@@ -44,6 +45,7 @@ type CursorPayload = {
   scope: PublicCursorScope;
   createdAt: number;
   anchor: string;
+  postId?: string;
 };
 type DecodedCursor = CursorPayload & { orderKey: string };
 
@@ -84,14 +86,23 @@ export const encodePublicCursor = async (
   scope: PublicCursorScope,
   createdAt: number,
   anchor: string,
+  postId?: string,
 ): Promise<string> => {
-  const payload: CursorPayload = { version: 1, scope, createdAt, anchor };
+  if (scope === "thread" && (typeof postId !== "string" || postId.length === 0)) {
+    throw new Error("thread cursors require a post id");
+  }
+  const payload: CursorPayload =
+    scope === "thread"
+      ? { version: 1, scope, createdAt, anchor, postId }
+      : { version: 1, scope, createdAt, anchor };
   const plaintext = new TextEncoder().encode(JSON.stringify(payload));
+  const binding = scope === "thread" ? `:${postId}` : "";
   const iv = new Uint8Array(
-    (await sha256(`ballast-public-cursor-iv:${scope}:${createdAt}:${anchor}`)).slice(
-      0,
-      12,
-    ),
+    (
+      await sha256(
+        `ballast-public-cursor-iv:${scope}:${createdAt}:${anchor}${binding}`,
+      )
+    ).slice(0, 12),
   );
   const ciphertext = new Uint8Array(
     await globalThis.crypto.subtle.encrypt(
@@ -111,6 +122,7 @@ export const decodePublicCursor = async (
   ctx: PublicQueryCtx,
   scope: PublicCursorScope,
   cursor: string,
+  expectedPostId?: string,
 ): Promise<DecodedCursor> => {
   if (
     cursor.length === 0 ||
@@ -153,12 +165,16 @@ export const decodePublicCursor = async (
   } catch {
     failQuery("cursor_invalid", "cursor is not a valid opaque page cursor");
   }
+  const expectedKeys =
+    scope === "thread"
+      ? ["anchor", "createdAt", "postId", "scope", "version"]
+      : ["anchor", "createdAt", "scope", "version"];
   if (
     typeof payload !== "object" ||
     payload === null ||
     Array.isArray(payload) ||
     Object.keys(payload).sort().join(",") !==
-      ["anchor", "createdAt", "scope", "version"].sort().join(",") ||
+      expectedKeys.sort().join(",") ||
     (payload as CursorPayload).version !== 1 ||
     (payload as CursorPayload).scope !== scope ||
     !Number.isSafeInteger((payload as CursorPayload).createdAt) ||
@@ -168,6 +184,27 @@ export const decodePublicCursor = async (
     failQuery("cursor_invalid", "cursor is not a valid opaque page cursor");
   }
   const decoded = payload as CursorPayload;
+  if (scope === "thread") {
+    if (typeof decoded.postId !== "string") {
+      failQuery("cursor_invalid", "cursor is not a valid opaque page cursor");
+    }
+    if (typeof expectedPostId !== "string" || expectedPostId.length === 0) {
+      failQuery("cursor_invalid", "cursor is not a valid opaque page cursor");
+    }
+    const normalizedPostId = ctx.db.normalizeId("posts", expectedPostId ?? "");
+    const normalizedCommentId = ctx.db.normalizeId("comments", decoded.anchor);
+    if (
+      normalizedPostId === null ||
+      normalizedCommentId === null ||
+      decoded.postId !== String(normalizedPostId)
+    ) {
+      failQuery("cursor_invalid", "cursor is not a valid opaque page cursor");
+    }
+    return {
+      ...decoded,
+      orderKey: makePublicOrderKey(decoded.createdAt, String(normalizedCommentId)),
+    };
+  }
   if (scope === "feed") {
     const normalizedId = ctx.db.normalizeId("posts", decoded.anchor);
     if (normalizedId === null) {
@@ -218,7 +255,7 @@ const publicArticleValidator = v.object({
   publishedAt: v.optional(v.number()),
 });
 
-const publicFeedItemValidator = v.object({
+export const publicFeedItemValidator = v.object({
   postId: v.id("posts"),
   label: v.union(v.literal("Editor-curated"), v.literal("AI")),
   kind: v.union(v.literal("editor_curated"), v.literal("agent_share")),

@@ -18,6 +18,7 @@ import {
 } from "../.artifacts/convex/community-model.mjs";
 import {
   insertOrderedCandidateArticle,
+  insertOrderedComment,
   insertOrderedPost,
   prepareCandidateArticle,
   projectPublicArticle,
@@ -90,7 +91,7 @@ const insertReadingSurface = async (t) => {
       createdAt: 1,
       updatedAt: 1,
     });
-    const commentId = await ctx.db.insert("comments", {
+    const commentId = await insertOrderedComment(ctx, {
       postId,
       authorKind: "human",
       authorSubjectId: "subject:reader",

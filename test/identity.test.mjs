@@ -21,6 +21,7 @@ import {
 } from "../.artifacts/convex/identity.mjs";
 import {
   insertOrderedCandidateArticle,
+  insertOrderedComment,
   insertOrderedPost,
 } from "../.artifacts/convex/reading-room.mjs";
 import {
@@ -127,7 +128,7 @@ const insertOwnerSurfaces = async (t, agentId) => {
       createdAt: 1,
       updatedAt: 1,
     });
-    const commentId = await ctx.db.insert("comments", {
+    const commentId = await insertOrderedComment(ctx, {
       postId: editorPostId,
       authorKind: "human",
       authorSubjectId: "subject:reader",
@@ -147,7 +148,7 @@ const insertOwnerSurfaces = async (t, agentId) => {
 
 const insertMissingOwnerSurfaceIds = async (t, agentId, articleId, editorPostId) =>
   t.run(async (ctx) => {
-    const commentId = await ctx.db.insert("comments", {
+    const commentId = await insertOrderedComment(ctx, {
       postId: editorPostId,
       authorKind: "human",
       authorSubjectId: "subject:reader",

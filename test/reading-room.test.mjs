@@ -12,6 +12,7 @@ import {
   deriveArticlePublicId,
   insertCandidateArticle,
   insertOrderedCandidateArticle,
+  insertOrderedComment,
   insertOrderedPost,
   prepareCandidateArticle,
   projectPublicArticle,
@@ -81,6 +82,7 @@ test("defines the core reading-room tables and canonical indexes", () => {
   ]);
   assert.deepEqual(indexNames("comments"), [
     "by_postId_and_createdAt",
+    "by_postId_and_orderKey",
     "by_authorSubjectId_and_createdAt",
     "by_agentId_and_createdAt",
     "by_runId",
@@ -216,7 +218,7 @@ test("enforces document relationships at the Convex schema boundary", async () =
   await assert.rejects(
     () =>
       t.run(async (ctx) =>
-        ctx.db.insert("comments", {
+        insertOrderedComment(ctx, {
           ...humanComment(postId, 1),
           runId: "agentRuns|forged",
         }),
@@ -418,13 +420,13 @@ test("keeps feed and thread pagination deterministic with tie breakers", async (
   const postId = postIds[0];
   await t.run(async (ctx) => {
     for (let index = 0; index < 3; index += 1) {
-      await ctx.db.insert("comments", humanComment(postId, 100));
+      await insertOrderedComment(ctx, humanComment(postId, 100));
     }
   });
   const thread = await t.run(async (ctx) =>
     ctx.db
       .query("comments")
-      .withIndex("by_postId_and_createdAt", (query) =>
+      .withIndex("by_postId_and_orderKey", (query) =>
         query.eq("postId", postId),
       )
       .order("asc")

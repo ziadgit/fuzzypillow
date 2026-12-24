@@ -9,6 +9,7 @@ export type PublicOrderMutationCtx = GenericMutationCtx<PublicOrderDataModel>;
 export type CandidateArticleId =
   PublicOrderDataModel["candidateArticles"]["document"]["_id"];
 export type PostId = PublicOrderDataModel["posts"]["document"]["_id"];
+export type CommentId = PublicOrderDataModel["comments"]["document"]["_id"];
 
 type WithoutOrderFields<Document> = Document extends unknown
   ? Omit<Document, "_id" | "_creationTime" | "orderKey">
@@ -19,6 +20,9 @@ export type CandidateArticleInsert = WithoutOrderFields<
 >;
 export type PostInsert = WithoutOrderFields<
   PublicOrderDataModel["posts"]["document"]
+>;
+export type CommentInsert = WithoutOrderFields<
+  PublicOrderDataModel["comments"]["document"]
 >;
 
 export class PublicOrderError extends Error {
@@ -82,4 +86,18 @@ export const insertOrderedPost = async (
     orderKey: makePublicOrderKey(document.createdAt, postId),
   });
   return postId;
+};
+
+export const insertOrderedComment = async (
+  ctx: PublicOrderMutationCtx,
+  document: CommentInsert,
+): Promise<CommentId> => {
+  const commentId = await ctx.db.insert("comments", {
+    ...document,
+    orderKey: "",
+  });
+  await ctx.db.patch("comments", commentId, {
+    orderKey: makePublicOrderKey(document.createdAt, commentId),
+  });
+  return commentId;
 };

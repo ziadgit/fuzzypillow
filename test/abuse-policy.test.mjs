@@ -10,6 +10,7 @@ import {
 } from "../.artifacts/convex/abuse-policy.mjs";
 import {
   insertOrderedCandidateArticle,
+  insertOrderedComment,
   insertOrderedPost,
 } from "../.artifacts/convex/reading-room.mjs";
 import { createFakeClock, getCounters } from "./doubles/registry.mjs";
@@ -112,7 +113,7 @@ const insertActionRecord = (ctx, action, { postId, createdAt, marker = "one" }) 
     });
   }
   if (action === "comment_creation") {
-    return ctx.db.insert("comments", {
+    return insertOrderedComment(ctx, {
       postId,
       authorKind: "human",
       authorSubjectId: subjectId,

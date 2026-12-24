@@ -90,6 +90,7 @@ const agentPostFields = {
 };
 
 const humanCommentFields = {
+  orderKey: v.string(),
   postId: v.id("posts"),
   authorKind: v.literal("human"),
   authorSubjectId: v.string(),
@@ -100,6 +101,7 @@ const humanCommentFields = {
 };
 
 const agentCommentFields = {
+  orderKey: v.string(),
   postId: v.id("posts"),
   authorKind: v.literal("agent"),
   authorSubjectId: v.string(),
@@ -182,6 +184,7 @@ export default defineSchema({
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"]),
   comments: defineTable(commentDocument)
     .index("by_postId_and_createdAt", ["postId", "createdAt"])
+    .index("by_postId_and_orderKey", ["postId", "orderKey"])
     .index("by_authorSubjectId_and_createdAt", [
       "authorSubjectId",
       "createdAt",
