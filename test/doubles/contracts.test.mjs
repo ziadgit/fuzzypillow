@@ -23,7 +23,7 @@ describe("D-ID fake identity", () => {
   it("resolves configured principals while ignoring forged identity fields", async () => {
     const resolver = createFakeIdentityResolver({
       principals: [
-        { token: "reader-token", principalId: "reader-1", roles: ["reader"], accountState: "active" },
+        { token: "reader-token", principalId: "reader-1", roles: ["reader"], accountState: "active", publicDisplayHandle: "reader_opaque" },
         { token: "inactive-token", principalId: "reader-2", roles: [], accountState: "inactive" },
         { token: "revoked-token", principalId: "reader-3", roles: ["reader"], accountState: "active", revoked: true },
       ],
@@ -33,7 +33,7 @@ describe("D-ID fake identity", () => {
       principalId: "forged-admin",
       roles: ["admin"],
     });
-    assert.deepEqual(resolved, { principalId: "reader-1", roles: ["reader"], accountState: "active" });
+    assert.deepEqual(resolved, { principalId: "reader-1", roles: ["reader"], accountState: "active", publicDisplayHandle: "reader_opaque" });
     assert.equal((await resolver.resolveIdentity({ token: "inactive-token" })).accountState, "inactive");
     assert.equal(await resolver.resolveIdentity({ token: "revoked-token" }), null);
     assert.equal(await resolver.resolveIdentity({ token: "missing-token" }), null);

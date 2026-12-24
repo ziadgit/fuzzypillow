@@ -238,6 +238,42 @@ export const requirePublicDisplayHandle = async (
   };
 };
 
+export type CommentAuthorDenialCode =
+  | DenialCode
+  | "author_handle_unavailable";
+
+export type CommentAuthorDecision =
+  | {
+      allowed: true;
+      subjectId: string;
+      publicDisplayHandle: string;
+    }
+  | { allowed: false; code: CommentAuthorDenialCode };
+
+/**
+ * Resolve a comment author once, including local closure denial and the
+ * server-captured public handle. A missing/invalid handle is distinct from an
+ * unauthorized principal so the write boundary can return the specified code.
+ */
+export const requireCommentAuthor = async (
+  ctx: IdentityReadContext,
+  resolver: IdentityResolver,
+): Promise<CommentAuthorDecision> => {
+  const { identity, decision } = await authorizeReader(ctx, resolver);
+  if (!decision.allowed) return decision;
+  if (
+    identity.kind !== "principal" ||
+    identity.publicDisplayHandle === undefined
+  ) {
+    return { allowed: false, code: "author_handle_unavailable" };
+  }
+  return {
+    allowed: true,
+    subjectId: identity.subjectId,
+    publicDisplayHandle: identity.publicDisplayHandle,
+  };
+};
+
 const findActiveAdminGrant = async (
   ctx: IdentityReadContext,
   subjectId: string,

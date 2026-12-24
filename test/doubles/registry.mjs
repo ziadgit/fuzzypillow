@@ -84,11 +84,18 @@ export function createFakeIdentityResolver({
     if (!["active", "inactive"].includes(principal.accountState)) {
       throw new TypeError("fake identity accountState must be active or inactive");
     }
+    if (
+      principal.publicDisplayHandle !== undefined &&
+      typeof principal.publicDisplayHandle !== "string"
+    ) {
+      throw new TypeError("fake identity publicDisplayHandle must be a string");
+    }
     records.set(principal.token, {
       principalId: principal.principalId,
       roles: [...(principal.roles ?? [])],
       accountState: principal.accountState,
       revoked: principal.revoked === true,
+      publicDisplayHandle: principal.publicDisplayHandle,
     });
   }
 
@@ -105,6 +112,9 @@ export function createFakeIdentityResolver({
         principalId: record.principalId,
         roles: [...record.roles],
         accountState: record.accountState,
+        ...(record.publicDisplayHandle === undefined
+          ? {}
+          : { publicDisplayHandle: record.publicDisplayHandle }),
       });
     },
   };
