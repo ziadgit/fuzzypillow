@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first foundation for a slow, human-participating reading room for the small web. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -97,7 +97,17 @@ Both runner and progress paths make zero source fetches and zero model calls.
 
 `convex/starter-post.ts` owns the admin-gated `seedEditorCuratedPost` boundary. It accepts only `articleId`, requires the selected candidate to remain on the active shelf, and derives the creator and `Editor-curated` label from the server-resolved admin identity. The active article is the complete idempotency key: a repeated article returns the existing post without changing either timestamp. The boundary has no request-key field and writes no run, comment, suggestion, usage account, or reservation. Import remains separate and never calls the seed.
 
-`scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. No live transport is included because `G-AUTH`/FP-008 must first choose how a real administrator reaches the Convex boundary. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The full live Feed and Library list remain FP-014's scope.
+`scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. No live transport is included because `G-AUTH`/FP-008 must first choose how a real administrator reaches the Convex boundary. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The live Feed and Library surfaces are implemented in FP-014b; authenticated comment threads remain FP-016's scope.
+
+## Live public Feed and Library
+
+`src/Rescript/ReadingRoomUi.res` renders the two public browser surfaces and `src/Rescript/ReadingRoomDomain.res` owns the live cursor-chain pager. Each loaded page owns one Convex subscription. New frames replace the authoritative page rather than being unioned with stale local data, so a deleted post cannot reappear; overlapping frames are deduplicated by `postId` for Feed and `articlePublicId` for Library. New posts appear above the loaded pages without reordering the remaining items. Each subscription uses only the opaque cursor returned by the server, and a retired cursor's late frame is ignored.
+
+`src/Rescript/ConvexReadingRoomSource.res` is the browser transport boundary over the installed Convex 1.52 `ConvexClient`. It subscribes to `publicFeed:publicFeed` and `publicFeed:publicLibrary`, listens for connection-state changes, and closes the client during teardown. The first-page request omits the optional cursor entirely; later pages pass the server's opaque cursor unchanged. Errors are shown as fixed human-readable text and never expose internal codes, document IDs, stacks, or provider details.
+
+The eventual host may provide the public Convex address as `VITE_CONVEX_URL` at build time or as `globalThis.BALLAST_CONVEX_URL` before the browser entry loads. The value is a public deployment address, not a credential. When no address is configured, the app renders an explicit configuration-required state instead of a fake or permanently empty Feed. A future host/release decision may configure it; this repository still creates no deployment and performs no network request during its checks.
+
+The Feed and Library are keyboard-operable, use list/article semantics and concise live regions, retain focus across live frame replacement, and render every imported string as plain text. They make no model call, article fetch, or other metered request.
 
 ## Identity and role boundary
 

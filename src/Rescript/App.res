@@ -1,18 +1,30 @@
-type element
-type document
-
-@val external document: document = "document"
-@send external querySelector: (document, string) => Nullable.t<element> = "querySelector"
-@send external createElement: (document, string) => element = "createElement"
-@set external setText: (element, string) => unit = "textContent"
-@send external appendChild: (element, element) => unit = "appendChild"
+@val external document: BrowserDom.document = "document"
+@send external querySelector: (BrowserDom.document, string) => Nullable.t<BrowserDom.element> = "querySelector"
+@send external createElement: (BrowserDom.document, string) => BrowserDom.element = "createElement"
+@set external setText: (BrowserDom.element, string) => unit = "textContent"
+@send external appendChild: (BrowserDom.element, BrowserDom.element) => unit = "appendChild"
+@send external setAttribute: (BrowserDom.element, string, string) => unit = "setAttribute"
 
 let mount = () => {
   switch document->querySelector("#root")->Nullable.toOption {
   | Some(root) =>
-    let heading = document->createElement("h1")
-    heading->setText("Ballast")
-    root->appendChild(heading)
+    root->setText("")
+    switch ConvexReadingRoomSource.runtimeReadingRoomSource() {
+    | Some(source) =>
+      let _ = ReadingRoomUi.mountReadingRoom(root, source)
+    | None =>
+      let section = document->createElement("section")
+      section->setAttribute("data-state", "configuration-required")
+      let heading = document->createElement("h1")
+      heading->setText("Ballast")
+      section->appendChild(heading)
+      let message = document->createElement("p")
+      message->setText(
+        "The reading room is not connected yet. A Convex deployment address must be supplied by the host configuration.",
+      )
+      section->appendChild(message)
+      root->appendChild(section)
+    }
   | None => ()
   }
 }

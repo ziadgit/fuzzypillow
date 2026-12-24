@@ -1,0 +1,361 @@
+@val external document: BrowserDom.document = "document"
+@send external querySelector: (BrowserDom.document, string) => Nullable.t<BrowserDom.element> = "querySelector"
+@send external createElement: (BrowserDom.document, string) => BrowserDom.element = "createElement"
+@set external setText: (BrowserDom.element, string) => unit = "textContent"
+@send external appendChild: (BrowserDom.element, BrowserDom.element) => unit = "appendChild"
+@send external setAttribute: (BrowserDom.element, string, string) => unit = "setAttribute"
+@send external removeAttribute: (BrowserDom.element, string) => unit = "removeAttribute"
+@send external addEventListener: (
+  BrowserDom.element,
+  string,
+  (unknown => unit),
+) => unit = "addEventListener"
+@get external activeElement: BrowserDom.document => option<BrowserDom.element> = "activeElement"
+@get external elementId: BrowserDom.element => option<string> = "id"
+@send external getElementById: (
+  BrowserDom.document,
+  string,
+) => Nullable.t<BrowserDom.element> = "getElementById"
+@send external focusElement: BrowserDom.element => unit = "focus"
+
+type readingRoomHandle = {
+  destroy: unit => unit,
+  retry: unit => unit,
+  getFeedItems: unit => array<ReadingRoomDomain.feedItem>,
+  getLibraryItems: unit => array<ReadingRoomDomain.publicArticle>,
+}
+
+let makeChild = (tag: string, value: string): BrowserDom.element => {
+  let child = document->createElement(tag)
+  child->setText(value)
+  child
+}
+
+let setHidden = (element: BrowserDom.element, hidden: bool) =>
+  if hidden {
+    element->setAttribute("hidden", "")
+  } else {
+    element->removeAttribute("hidden")
+  }
+
+let mountFeedItem = (item: ReadingRoomDomain.feedItem): BrowserDom.element => {
+  let row = document->createElement("li")
+  let article = document->createElement("article")
+  article->setAttribute("data-article-public-id", item.article.articlePublicId)
+  article->setAttribute("data-attribution", item.kind)
+  let label = makeChild("span", item.label)
+  label->setAttribute("data-attribution", item.kind)
+  let heading = document->createElement("h3")
+  let link = document->createElement("a")
+  link->setText(item.article.title)
+  link->setAttribute("href", item.article.sourceUrl)
+  link->setAttribute("id", `post-link-${item.postId}`)
+  heading->appendChild(link)
+  let attribution = makeChild(
+    "p",
+    `Source: ${item.article.sourceName} · ${item.article.domain}`,
+  )
+  let publicId = document->createElement("p")
+  let publicIdCode = makeChild("code", item.article.articlePublicId)
+  publicId->appendChild(publicIdCode)
+  article->appendChild(label)
+  article->appendChild(heading)
+  article->appendChild(attribution)
+  article->appendChild(publicId)
+  switch item.agentDisplayName {
+  | Some(name) => article->appendChild(makeChild("p", `Agent: ${name}`))
+  | None => ()
+  }
+  switch item.reason {
+  | Some(reason) => article->appendChild(makeChild("p", reason))
+  | None => ()
+  }
+  switch item.article.excerpt {
+  | Some(excerpt) => article->appendChild(makeChild("p", excerpt))
+  | None => ()
+  }
+  switch item.article.publishedAt {
+  | Some(publishedAt) =>
+    article->appendChild(makeChild("p", `Published: ${Float.toString(publishedAt)}`))
+  | None => ()
+  }
+  row->appendChild(article)
+  row
+}
+
+let mountLibraryItem = (item: ReadingRoomDomain.publicArticle): BrowserDom.element => {
+  let row = document->createElement("li")
+  let article = document->createElement("article")
+  article->setAttribute("data-article-public-id", item.articlePublicId)
+  let heading = document->createElement("h3")
+  let link = document->createElement("a")
+  link->setText(item.title)
+  link->setAttribute("href", item.sourceUrl)
+  link->setAttribute("id", `article-link-${item.articlePublicId}`)
+  heading->appendChild(link)
+  let attribution = makeChild("p", `Source: ${item.sourceName} · ${item.domain}`)
+  let publicId = document->createElement("p")
+  let publicIdCode = makeChild("code", item.articlePublicId)
+  publicId->appendChild(publicIdCode)
+  article->appendChild(heading)
+  article->appendChild(attribution)
+  article->appendChild(publicId)
+  switch item.excerpt {
+  | Some(excerpt) => article->appendChild(makeChild("p", excerpt))
+  | None => ()
+  }
+  switch item.publishedAt {
+  | Some(publishedAt) =>
+    article->appendChild(makeChild("p", `Published: ${Float.toString(publishedAt)}`))
+  | None => ()
+  }
+  row->appendChild(article)
+  row
+}
+
+/** Mount the live, public Feed and Library browser surface. */
+let mountReadingRoom = (
+  root: BrowserDom.element,
+  source: ReadingRoomDomain.readingRoomSource,
+): readingRoomHandle => {
+  root->setText("")
+  let header = document->createElement("header")
+  let title = makeChild("h1", "Ballast")
+  let tagline = makeChild("p", "A slow reading room for the small web.")
+  let connection = makeChild("p", "Connecting…")
+  connection->setAttribute("role", "status")
+  connection->setAttribute("aria-live", "polite")
+  header->appendChild(title)
+  header->appendChild(tagline)
+  header->appendChild(connection)
+
+  let feedSection = document->createElement("section")
+  feedSection->setAttribute("aria-labelledby", "feed-heading")
+  let feedHeading = makeChild("h2", "Feed")
+  feedHeading->setAttribute("id", "feed-heading")
+  let feedStatus = makeChild("p", "Loading the feed…")
+  feedStatus->setAttribute("role", "status")
+  feedStatus->setAttribute("aria-live", "polite")
+  let feedError = makeChild("p", "The feed could not be loaded. Try again.")
+  feedError->setAttribute("role", "alert")
+  setHidden(feedError, true)
+  let feedList = document->createElement("ol")
+  feedList->setAttribute("aria-label", "Chronological feed")
+  let feedMore = makeChild("button", "Load more posts")
+  feedMore->setAttribute("type", "button")
+  setHidden(feedMore, true)
+  feedSection->appendChild(feedHeading)
+  feedSection->appendChild(feedStatus)
+  feedSection->appendChild(feedError)
+  feedSection->appendChild(feedList)
+  feedSection->appendChild(feedMore)
+
+  let librarySection = document->createElement("section")
+  librarySection->setAttribute("aria-labelledby", "library-heading")
+  let libraryHeading = makeChild("h2", "Library")
+  libraryHeading->setAttribute("id", "library-heading")
+  let libraryStatus = makeChild("p", "Loading the shelf…")
+  libraryStatus->setAttribute("role", "status")
+  libraryStatus->setAttribute("aria-live", "polite")
+  let libraryError = makeChild("p", "The shelf could not be loaded. Try again.")
+  libraryError->setAttribute("role", "alert")
+  setHidden(libraryError, true)
+  let libraryList = document->createElement("ul")
+  libraryList->setAttribute("aria-label", "Curated article library")
+  librarySection->appendChild(libraryHeading)
+  librarySection->appendChild(libraryStatus)
+  librarySection->appendChild(libraryError)
+  librarySection->appendChild(libraryList)
+
+  let retry = makeChild("button", "Retry loading")
+  retry->setAttribute("type", "button")
+  setHidden(retry, true)
+  root->appendChild(header)
+  root->appendChild(feedSection)
+  root->appendChild(librarySection)
+  root->appendChild(retry)
+
+  let connectionStatus = ref("connecting")
+  let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)
+  let libraryPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicArticle>>> = ref(None)
+
+  let render = () => {
+    let focusedId = switch document->activeElement {
+    | Some(element) => element->elementId
+    | None => None
+    }
+    let feedItems = switch feedPager.contents {
+    | Some(pager) => pager.items()
+    | None => []
+    }
+    feedList->setText("")
+    feedItems->Array.forEach(item => feedList->appendChild(mountFeedItem(item)))
+    let feedFailed = switch feedPager.contents {
+    | Some(pager) => pager.hasFailed()
+    | None => false
+    }
+    let feedLoading = switch feedPager.contents {
+    | Some(pager) => pager.isLoading()
+    | None => true
+    }
+    if feedFailed {
+      feedStatus->setText("Feed unavailable")
+      setHidden(feedError, false)
+    } else if feedLoading && Array.length(feedItems) == 0 {
+      feedStatus->setText("Loading the feed…")
+      setHidden(feedError, true)
+    } else if Array.length(feedItems) == 0 {
+      feedStatus->setText("No posts yet. The shelf will fill slowly.")
+      setHidden(feedError, true)
+    } else {
+      feedStatus->setText(
+        `Feed · ${Int.toString(Array.length(feedItems))} ${
+          Array.length(feedItems) == 1 ? "post" : "posts"
+        }`,
+      )
+      setHidden(feedError, true)
+    }
+    feedSection->setAttribute("aria-busy", feedLoading ? "true" : "false")
+    let canLoadMore = switch feedPager.contents {
+    | Some(pager) => pager.canLoadMore()
+    | None => false
+    }
+    setHidden(feedMore, !canLoadMore)
+
+    let libraryItems = switch libraryPager.contents {
+    | Some(pager) => pager.items()
+    | None => []
+    }
+    libraryList->setText("")
+    libraryItems->Array.forEach(item => libraryList->appendChild(mountLibraryItem(item)))
+    let libraryFailed = switch libraryPager.contents {
+    | Some(pager) => pager.hasFailed()
+    | None => false
+    }
+    let libraryLoading = switch libraryPager.contents {
+    | Some(pager) => pager.isLoading()
+    | None => true
+    }
+    if libraryFailed {
+      libraryStatus->setText("Library unavailable")
+      setHidden(libraryError, false)
+    } else if libraryLoading && Array.length(libraryItems) == 0 {
+      libraryStatus->setText("Loading the shelf…")
+      setHidden(libraryError, true)
+    } else if Array.length(libraryItems) == 0 {
+      libraryStatus->setText("The shelf is empty for now.")
+      setHidden(libraryError, true)
+    } else {
+      libraryStatus->setText(
+        `Library · ${Int.toString(Array.length(libraryItems))} ${
+          Array.length(libraryItems) == 1 ? "article" : "articles"
+        }`,
+      )
+      setHidden(libraryError, true)
+    }
+    librarySection->setAttribute("aria-busy", libraryLoading ? "true" : "false")
+    setHidden(retry, !(feedFailed || libraryFailed))
+    switch focusedId {
+    | Some(id) =>
+      switch document->getElementById(id)->Nullable.toOption {
+      | Some(element) => element->focusElement
+      | None => ()
+      }
+    | None => ()
+    }
+
+    switch connectionStatus.contents {
+    | "connected" =>
+      connection->setText("Live")
+      root->removeAttribute("data-stale")
+    | "reconnecting" =>
+      connection->setText("Reconnecting — updates will resume automatically.")
+      root->setAttribute("data-stale", "true")
+    | "offline" =>
+      connection->setText("Offline — reconnect to refresh this view.")
+      root->setAttribute("data-stale", "true")
+    | _ =>
+      connection->setText("Connecting…")
+      root->setAttribute("data-stale", "true")
+    }
+    root->setAttribute("data-connection-status", connectionStatus.contents)
+  }
+
+  feedPager :=
+    Some(
+      ReadingRoomDomain.makePager(
+        ~subscribe=source.subscribeFeed,
+        ~key=(item: ReadingRoomDomain.feedItem) => item.postId,
+        ~onChange=() => render(),
+      ),
+    )
+  libraryPager :=
+    Some(
+      ReadingRoomDomain.makePager(
+        ~subscribe=source.subscribeLibrary,
+        ~key=(item: ReadingRoomDomain.publicArticle) => item.articlePublicId,
+        ~onChange=() => render(),
+      ),
+    )
+
+  feedMore->addEventListener("click", _ =>
+    switch feedPager.contents {
+    | Some(pager) => pager.loadMore()
+    | None => ()
+    }
+  )
+  retry->addEventListener("click", _ => {
+    let _ = switch feedPager.contents {
+    | Some(pager) => pager.restart()
+    | None => ()
+    }
+    let _ = switch libraryPager.contents {
+    | Some(pager) => pager.restart()
+    | None => ()
+    }
+  })
+  let stopStatus = source.subscribeStatus(status => {
+    connectionStatus := status
+    render()
+  })
+
+  render()
+  switch feedPager.contents {
+  | Some(pager) => pager.start()
+  | None => ()
+  }
+  switch libraryPager.contents {
+  | Some(pager) => pager.start()
+  | None => ()
+  }
+
+  {
+    destroy: () => {
+      switch feedPager.contents {
+      | Some(pager) => pager.destroy()
+      | None => ()
+      }
+      switch libraryPager.contents {
+      | Some(pager) => pager.destroy()
+      | None => ()
+      }
+      stopStatus()
+      source.close()
+    },
+    retry: () =>
+      switch feedPager.contents {
+      | Some(pager) => pager.restart()
+      | None => ()
+      },
+    getFeedItems: () =>
+      switch feedPager.contents {
+      | Some(pager) => pager.items()
+      | None => []
+      },
+    getLibraryItems: () =>
+      switch libraryPager.contents {
+      | Some(pager) => pager.items()
+      | None => []
+      },
+  }
+}

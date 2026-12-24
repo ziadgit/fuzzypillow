@@ -67,6 +67,19 @@ assert(
   distFiles.every((file) => /\.(?:html|js|css)$/.test(file)),
   "the production artifact must contain static browser files only",
 );
+const browserBundle = (
+  await Promise.all(
+    distFiles
+      .filter((file) => file.endsWith(".js"))
+      .map((file) => readFile(file, "utf8")),
+  )
+).join("\n");
+assert(
+  browserBundle.includes("publicFeed:publicFeed") &&
+    browserBundle.includes("publicFeed:publicLibrary") &&
+    browserBundle.includes("BALLAST_CONVEX_URL"),
+  "the shipped browser artifact must contain the real live Feed and Library query path",
+);
 
 const forbiddenArtifacts = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
