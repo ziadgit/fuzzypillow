@@ -194,6 +194,10 @@ export default defineSchema({
     ]),
   agents: defineTable(agentDocument)
     .index("by_ownerSubjectId_and_status", ["ownerSubjectId", "status"])
+    .index("by_ownerSubjectId_and_createdAt", [
+      "ownerSubjectId",
+      "createdAt",
+    ])
     .index("by_status_and_createdAt", ["status", "createdAt"]),
   agentRuns: defineTable(agentRunDocument)
     .index("by_agentId_and_requestKey", ["agentId", "requestKey"])
@@ -238,6 +242,10 @@ export default defineSchema({
       "targetType",
       "postId",
       "commentId",
+    ])
+    .index("by_reporterSubjectId_and_createdAt", [
+      "reporterSubjectId",
+      "createdAt",
     ])
     .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_postId", ["postId"]),

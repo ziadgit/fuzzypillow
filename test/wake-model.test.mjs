@@ -178,6 +178,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
     );
   assert.deepEqual(indexNames("agents"), [
     "by_ownerSubjectId_and_status",
+    "by_ownerSubjectId_and_createdAt",
     "by_status_and_createdAt",
   ]);
   assert.deepEqual(indexNames("agentRuns"), [
