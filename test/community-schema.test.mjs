@@ -128,6 +128,7 @@ test("defines the theme, source, report, import, and safety schema indexes", () 
     "by_status_and_createdAt",
     "by_submittedBy_and_createdAt",
     "by_submittedUrl",
+    "by_submittedBy_and_submittedUrl_and_status_and_createdAt",
   ]);
   assert.deepEqual(indexNames("contentReports"), [
     "by_reporter_and_target",

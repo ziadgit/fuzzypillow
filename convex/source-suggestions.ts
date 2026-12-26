@@ -1,0 +1,335 @@
+import type {
+  DataModelFromSchemaDefinition,
+  GenericMutationCtx,
+} from "convex/server";
+import schema from "./schema";
+import { canonicalizeUrl, importLimits } from "./catalog";
+import { withAbusePolicy } from "./abuse-policy";
+import {
+  requireAdmin,
+  requireReader,
+  type IdentityResolver,
+} from "./identity";
+
+export type SourceSuggestionDataModel =
+  DataModelFromSchemaDefinition<typeof schema>;
+export type SourceSuggestionMutationCtx =
+  GenericMutationCtx<SourceSuggestionDataModel>;
+export type SourceSuggestionId =
+  SourceSuggestionDataModel["sourceSuggestions"]["document"]["_id"];
+export type SourceSuggestionArticleId =
+  SourceSuggestionDataModel["candidateArticles"]["document"]["_id"];
+
+export const sourceSuggestionLimits = Object.freeze({
+  MAX_URL_CHARS: importLimits.MAX_URL_CHARS,
+  MAX_NOTE_CHARS: importLimits.MAX_NOTE_CHARS,
+  MAX_REVIEW_NOTE_CHARS: importLimits.MAX_NOTE_CHARS,
+});
+
+export type SubmitSourceSuggestionArgs = {
+  submittedUrl: string;
+  note?: string;
+};
+
+export type SubmitSourceSuggestionResult = {
+  suggestionId: SourceSuggestionId;
+  state: "created" | "existing";
+  status: "pending";
+};
+
+export type ReviewSourceSuggestionArgs = {
+  suggestionId: string;
+  decision: "approve" | "reject";
+  reviewNote?: string;
+  approvedArticleId?: string;
+};
+
+export type ReviewSourceSuggestionResult = {
+  suggestionId: SourceSuggestionId;
+  status: "approved" | "rejected";
+  approvedArticleId?: SourceSuggestionArticleId;
+};
+
+export type SourceSuggestionErrorCode =
+  | "unauthenticated"
+  | "denied"
+  | "account_inactive"
+  | "invalid_input"
+  | "url_invalid"
+  | "note_invalid"
+  | "suggestion_already_reviewed"
+  | "article_not_available";
+
+export class SourceSuggestionError extends Error {
+  readonly code: SourceSuggestionErrorCode;
+
+  constructor(code: SourceSuggestionErrorCode, message: string) {
+    super(message);
+    this.name = "SourceSuggestionError";
+    this.code = code;
+  }
+}
+
+function fail(code: SourceSuggestionErrorCode, message: string): never {
+  throw new SourceSuggestionError(code, message);
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}]/u;
+
+const requireNow = (now: number): void => {
+  if (!Number.isSafeInteger(now) || now < 0) {
+    fail("invalid_input", "now must be a non-negative safe integer");
+  }
+};
+
+const requireBoundedNote = (
+  value: unknown,
+  path: string,
+  maxChars: number,
+): string => {
+  if (typeof value !== "string") {
+    fail("note_invalid", `${path} must be a string`);
+  }
+  const note = value.trim();
+  if (
+    note.length === 0 ||
+    note.length > maxChars ||
+    CONTROL_CHARACTERS.test(note)
+  ) {
+    fail("note_invalid", `${path} must be non-empty bounded plain text`);
+  }
+  return note;
+};
+
+const validateSubmitArgs = (
+  rawArgs: unknown,
+): SubmitSourceSuggestionArgs => {
+  if (!isRecord(rawArgs)) {
+    fail("invalid_input", "suggestion input must be an object");
+  }
+  const allowed = new Set(["submittedUrl", "note"]);
+  if (Object.keys(rawArgs).some((key) => !allowed.has(key))) {
+    fail(
+      "invalid_input",
+      "suggestion input accepts only submittedUrl and optional note",
+    );
+  }
+  if (
+    !Object.hasOwn(rawArgs, "submittedUrl") ||
+    typeof rawArgs.submittedUrl !== "string"
+  ) {
+    fail("url_invalid", "submittedUrl must be a string");
+  }
+  const canonical = canonicalizeUrl(rawArgs.submittedUrl);
+  if (!canonical.ok) {
+    fail("url_invalid", "submittedUrl must be a valid HTTP(S) URL");
+  }
+  let note: string | undefined;
+  if (Object.hasOwn(rawArgs, "note")) {
+    note = requireBoundedNote(
+      rawArgs.note,
+      "note",
+      sourceSuggestionLimits.MAX_NOTE_CHARS,
+    );
+  }
+  return {
+    submittedUrl: canonical.canonicalUrl,
+    ...(note === undefined ? {} : { note }),
+  };
+};
+
+const validateReviewArgs = (
+  rawArgs: unknown,
+): ReviewSourceSuggestionArgs => {
+  if (!isRecord(rawArgs)) {
+    fail("invalid_input", "review input must be an object");
+  }
+  const allowed = new Set([
+    "suggestionId",
+    "decision",
+    "reviewNote",
+    "approvedArticleId",
+  ]);
+  if (Object.keys(rawArgs).some((key) => !allowed.has(key))) {
+    fail(
+      "invalid_input",
+      "review input accepts only suggestionId, decision, and optional review fields",
+    );
+  }
+  if (
+    !Object.hasOwn(rawArgs, "suggestionId") ||
+    typeof rawArgs.suggestionId !== "string" ||
+    rawArgs.suggestionId.length === 0 ||
+    rawArgs.suggestionId.length > 128
+  ) {
+    fail("denied", "suggestion is not available");
+  }
+  if (
+    !Object.hasOwn(rawArgs, "decision") ||
+    (rawArgs.decision !== "approve" && rawArgs.decision !== "reject")
+  ) {
+    fail("invalid_input", "decision must be approve or reject");
+  }
+  let reviewNote: string | undefined;
+  if (Object.hasOwn(rawArgs, "reviewNote")) {
+    reviewNote = requireBoundedNote(
+      rawArgs.reviewNote,
+      "reviewNote",
+      sourceSuggestionLimits.MAX_REVIEW_NOTE_CHARS,
+    );
+  }
+  let approvedArticleId: string | undefined;
+  if (Object.hasOwn(rawArgs, "approvedArticleId")) {
+    if (
+      typeof rawArgs.approvedArticleId !== "string" ||
+      rawArgs.approvedArticleId.length === 0 ||
+      rawArgs.approvedArticleId.length > 128
+    ) {
+      fail("article_not_available", "approved article is not available");
+    }
+    approvedArticleId = rawArgs.approvedArticleId;
+  }
+  if (rawArgs.decision === "reject" && approvedArticleId !== undefined) {
+    fail(
+      "invalid_input",
+      "approvedArticleId is forbidden when rejecting a suggestion",
+    );
+  }
+  return {
+    suggestionId: rawArgs.suggestionId,
+    decision: rawArgs.decision,
+    ...(reviewNote === undefined ? {} : { reviewNote }),
+    ...(approvedArticleId === undefined ? {} : { approvedArticleId }),
+  };
+};
+
+// Deduplication is deliberately scoped to the resolved submitter. Another
+// reader's pending row is never returned, so a duplicate cannot reveal another
+// principal's suggestion id, note, or review state.
+const findOwnPendingSuggestion = async (
+  ctx: SourceSuggestionMutationCtx,
+  submittedBy: string,
+  submittedUrl: string,
+): Promise<SourceSuggestionId | null> => {
+  const existing = await ctx.db
+    .query("sourceSuggestions")
+    .withIndex(
+      "by_submittedBy_and_submittedUrl_and_status_and_createdAt",
+      (query) =>
+        query
+          .eq("submittedBy", submittedBy)
+          .eq("submittedUrl", submittedUrl)
+          .eq("status", "pending"),
+    )
+    .first();
+  return existing?._id ?? null;
+};
+
+/**
+ * Submit an inert source suggestion. The resolved principal owns the record;
+ * identity, status, timestamps, and review fields cannot be supplied by the
+ * client. This boundary stays unpublished until FP-008 selects the identity
+ * adapter.
+ */
+export const submitSourceSuggestion = async (
+  ctx: SourceSuggestionMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<SubmitSourceSuggestionResult> => {
+  const reader = await requireReader(ctx, resolver);
+  if (!reader.allowed) {
+    fail(reader.code, "suggestion submission is not authorized");
+  }
+  requireNow(now);
+  const args = validateSubmitArgs(rawArgs);
+
+  const existing = await findOwnPendingSuggestion(
+    ctx,
+    reader.subjectId,
+    args.submittedUrl,
+  );
+  if (existing !== null) {
+    return { suggestionId: existing, state: "existing", status: "pending" };
+  }
+
+  return withAbusePolicy(
+    ctx,
+    "suggestion_submission",
+    reader.subjectId,
+    now,
+    async () => {
+      const suggestionId = await ctx.db.insert("sourceSuggestions", {
+        submittedBy: reader.subjectId,
+        submittedUrl: args.submittedUrl,
+        ...(args.note === undefined ? {} : { note: args.note }),
+        status: "pending",
+        createdAt: now,
+      });
+      return { suggestionId, state: "created", status: "pending" };
+    },
+  );
+};
+
+/**
+ * Admin-only terminal review. Approval records review state and an optional
+ * reference to an already-imported active article; it never creates, imports,
+ * crawls, or fetches an article.
+ */
+export const reviewSourceSuggestion = async (
+  ctx: SourceSuggestionMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<ReviewSourceSuggestionResult> => {
+  const admin = await requireAdmin(ctx, resolver);
+  if (!admin.allowed) {
+    fail(admin.code, "administrator authorization is required");
+  }
+  requireNow(now);
+  const args = validateReviewArgs(rawArgs);
+  const suggestionId = ctx.db.normalizeId("sourceSuggestions", args.suggestionId);
+  if (suggestionId === null) {
+    fail("denied", "suggestion is not available");
+  }
+  const suggestion = await ctx.db.get("sourceSuggestions", suggestionId);
+  if (suggestion === null) {
+    fail("denied", "suggestion is not available");
+  }
+  if (suggestion.status !== "pending") {
+    fail("suggestion_already_reviewed", "suggestion has already been reviewed");
+  }
+
+  let approvedArticleId: SourceSuggestionArticleId | undefined;
+  if (args.approvedArticleId !== undefined) {
+    const articleId = ctx.db.normalizeId(
+      "candidateArticles",
+      args.approvedArticleId,
+    );
+    if (articleId === null) {
+      fail("article_not_available", "approved article is not available");
+    }
+    const article = await ctx.db.get("candidateArticles", articleId);
+    if (article === null || article.status !== "active") {
+      fail("article_not_available", "approved article is not available");
+    }
+    approvedArticleId = articleId;
+  }
+
+  const status = args.decision === "approve" ? "approved" : "rejected";
+  await ctx.db.patch("sourceSuggestions", suggestionId, {
+    status,
+    reviewedAt: now,
+    reviewedBy: admin.subjectId,
+    ...(args.reviewNote === undefined ? {} : { reviewNote: args.reviewNote }),
+    ...(approvedArticleId === undefined ? {} : { approvedArticleId }),
+  });
+  return {
+    suggestionId,
+    status,
+    ...(approvedArticleId === undefined ? {} : { approvedArticleId }),
+  };
+};
