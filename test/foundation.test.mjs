@@ -130,6 +130,10 @@ test("verifies the foundation outside a git work tree", async () => {
     "export const comments = {};\n",
   );
   await writeFile(
+    path.join(workspace, ".artifacts/convex/reports.mjs"),
+    "export const reports = {};\n",
+  );
+  await writeFile(
     path.join(workspace, ".artifacts/convex/source-suggestions.mjs"),
     "export const sourceSuggestions = {};\n",
   );

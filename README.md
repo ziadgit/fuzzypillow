@@ -111,6 +111,10 @@ The eventual host may provide the public Convex address as `VITE_CONVEX_URL` at 
 
 The Feed and Library are keyboard-operable, use list/article semantics and concise live regions, retain focus across live frame replacement, and render every imported string as plain text. They make no model call, article fetch, or other metered request.
 
+## Reader report submission
+
+`convex/reports.ts` owns the vendor-neutral reader-report boundary. It resolves the reporter server-side, validates the closed reason enum and bounded note, verifies the post/comment relationship, and creates one private pending report per reporter and target. A pending retry returns the existing report, different reporters remain isolated, deleted targets are rejected, and reporting never changes public visibility or ordering. The boundary remains unpublished until FP-008 integrates the builder-selected identity adapter; it makes zero model calls, source fetches, or metered requests.
+
 ## Identity and role boundary
 
 `convex/identity.ts` is the vendor-neutral server boundary for resolving the current principal, requiring a reader or admin, deriving resource ownership, and capturing a bounded public display handle. Identity and role decisions never accept a caller-supplied subject or role. Resolver failures, inactive identities, and local account closures fail closed; private-resource denials use one existence-hidden shape.

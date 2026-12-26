@@ -107,8 +107,9 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/starter-post.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/abuse-policy.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/comments.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/reports.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/source-suggestions.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, and source-suggestion artifacts must exist",
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, and source-suggestion artifacts must exist",
 );
 for (const file of [...distFiles, ...convexArtifactFiles]) {
   const contents = await readFile(file, "utf8");
