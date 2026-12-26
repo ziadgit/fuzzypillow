@@ -1,0 +1,25 @@
+[data-ballast-theme] {
+  color: var(--b-ink);
+  background-color: var(--b-background);
+  font-family: var(--b-font-body);
+  font-size: var(--b-step-2);
+}
+
+[data-ballast-theme] a {
+  color: var(--b-accent);
+}
+
+[data-ballast-theme] :focus-visible {
+  outline: 2px solid var(--b-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-ballast-theme],
+  [data-ballast-theme] * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

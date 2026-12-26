@@ -4,10 +4,20 @@
 @set external setText: (BrowserDom.element, string) => unit = "textContent"
 @send external appendChild: (BrowserDom.element, BrowserDom.element) => unit = "appendChild"
 @send external setAttribute: (BrowserDom.element, string, string) => unit = "setAttribute"
+@get external elementStyle: BrowserDom.element => BrowserDom.styleDeclaration = "style"
+@send external setCssProperty: (BrowserDom.styleDeclaration, string, string) => unit = "setProperty"
+
+let applyPresetTheme = (root: BrowserDom.element) => {
+  root->setAttribute("data-ballast-theme", "preset")
+  ThemeDomain.presetThemeToCssVariables()
+  ->Dict.toArray
+  ->Array.forEach(((name, value)) => root->elementStyle->setCssProperty(name, value))
+}
 
 let mount = () => {
   switch document->querySelector("#root")->Nullable.toOption {
   | Some(root) =>
+    applyPresetTheme(root)
     root->setText("")
     switch ConvexReadingRoomSource.runtimeReadingRoomSource() {
     | Some(source) =>

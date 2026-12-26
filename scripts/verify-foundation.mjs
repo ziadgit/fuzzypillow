@@ -80,6 +80,61 @@ assert(
     browserBundle.includes("BALLAST_CONVEX_URL"),
   "the shipped browser artifact must contain the real live Feed and Library query path",
 );
+const browserCss = (
+  await Promise.all(
+    distFiles
+      .filter((file) => file.endsWith(".css"))
+      .map((file) => readFile(file, "utf8")),
+  )
+).join("\n");
+assert(browserCss.length > 0, "the production artifact must contain the theme stylesheet");
+assert(
+  /outline:\s*2px solid var\(--b-focus\)/.test(browserCss) &&
+    /outline-offset:\s*2px/.test(browserCss) &&
+    /prefers-reduced-motion:\s*reduce/.test(browserCss),
+  "the production theme stylesheet must enforce visible focus and reduced motion",
+);
+assert(
+  !/@import|@font-face|url\s*\(/i.test(browserCss),
+  "the production theme stylesheet must not load remote or embedded fonts",
+);
+const browserHtml = (
+  await Promise.all(
+    distFiles
+      .filter((file) => file.endsWith(".html"))
+      .map((file) => readFile(file, "utf8")),
+  )
+).join("\n");
+assert(
+  !/<link\b[^>]*\bhref\s*=\s*["'](?:https?:)?\/\//i.test(browserHtml),
+  "the production HTML must not reference a remote stylesheet",
+);
+assert(
+  !/@import|@font-face/i.test(browserHtml) &&
+    !/@import|@font-face/i.test(browserBundle) &&
+    !/\bimport\s*(?:\(\s*)?["'](?:https?:)?\/\/[^"']+["']/i.test(
+      browserBundle,
+    ) &&
+    !/\bfrom\s*["'](?:https?:)?\/\/[^"']+["']/i.test(browserBundle) &&
+    !/\bnew\s+(?:window\.)?FontFace\b/i.test(browserBundle) &&
+    !/\bdocument\.fonts\.add\b/i.test(browserBundle) &&
+    !/https?:\/\/[^"'`\s]+\.(?:woff2?|ttf|otf|eot)(?:[?#][^"'`\s]*)?/i.test(
+      browserBundle,
+    ),
+  "the production browser artifacts must not import remote stylesheets or fonts",
+);
+assert(
+  !/\b(?:insertRule|deleteRule|cssText)\b|new\s+CSSStyleSheet|adoptedStyleSheets|createElement\s*\(\s*["'](?:style|link)["']|setAttribute\s*\(\s*["']style["']|\.style\.(?:textContent|innerHTML)\b/i.test(
+    browserBundle,
+  ),
+  "the production browser artifact must not construct or inject dynamic CSS",
+);
+assert(
+  browserBundle.includes("data-ballast-theme") &&
+    browserBundle.includes("--b-background") &&
+    browserBundle.includes("setProperty"),
+  "the shipped browser artifact must activate the fixed preset theme variables",
+);
 
 const forbiddenArtifacts = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
@@ -108,8 +163,9 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/abuse-policy.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/comments.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/reports.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/source-suggestions.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, and source-suggestion artifacts must exist",
+    convexArtifactFiles.some((file) => file.endsWith("/source-suggestions.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/theme-model.mjs")),
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, source-suggestion, and theme-model artifacts must exist",
 );
 for (const file of [...distFiles, ...convexArtifactFiles]) {
   const contents = await readFile(file, "utf8");

@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -74,6 +74,12 @@ The first command compiles ReScript, type-checks the TypeScript boundary, and bu
 `src/Rescript/CatalogDomain.res` contains the pure WHATWG-compatible URL canonicalizer. It trims input, rejects non-HTTP(S) or credential-bearing URLs, normalizes host/default port/dot segments/IDNA, removes fragments, preserves queries (including a lone `?`), and returns a canonical host. `convex/catalog.ts` consumes that actual compiler output, exposes the single `importLimits` table, derives the 16-character SHA-256 `articlePublicId`, and validates complete fixture-v1 source manifests and rows. Published dates may be any positive epoch millisecond but cannot be more than 24 hours in the future.
 
 Fixture validation rejects a count other than 50, incomplete approval evidence, unknown or unapproved sources, internal duplicate URLs, public-ID collisions, and invalid URL/title/excerpt/date/language fields with stable reason codes. It reports every offending row before import and performs no fetch or model call. The checked-in `fixtures/` directory intentionally has no approved real-world fixture; `G-FIXTURE` and FP-013 own that later decision.
+
+## Closed theme domain and application engine
+
+`src/Rescript/ThemeDomain.res` is the pure shared theme-domain module. It defines the exact `ThemeTokensV1` key sets, enum and numeric domains, uppercase `#RRGGBB` normalization, the normative Bauhaus/late-1990s preset, and the pinned WCAG 2.1 contrast calculation. Structural failures reject the whole token object; the separate publish check blocks hard contrast-floor failures while under-AAA and low-rule findings remain warnings. `convex/theme-model.ts` is a thin TypeScript adapter over the compiled module, so Node-side and Convex-bundle validation use the same implementation.
+
+The application engine emits exactly the 21 fixed `--b-*` custom properties from spec 06, including only `--b-step-0` through `--b-step-6`. The browser entry activates the compiled preset on the theme root before any published frame exists; invalid input falls back to that preset through the same engine. `src/theme.css` contains the checked-in variable-based rules, a fixed 2px focus outline with 2px offset, and reduced-motion suppression; it contains no remote font, `@import`, arbitrary CSS, or model/source call path. Draft persistence, preview, publishing, and revert remain owned by FP-020/FP-021.
 
 ## Resumable shelf import
 
