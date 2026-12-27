@@ -46,6 +46,22 @@ test("keeps the Convex foundation boundary read-only and local", async () => {
   assert.doesNotMatch(boundary, /https?:\/\//);
 });
 
+test("keeps a placeholder env template while ignoring real environment files", async () => {
+  const template = await read(".env.example");
+  // Every tracked env value must be empty: the template carries names, never secrets.
+  for (const line of template.split("\n")) {
+    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+    if (!match) continue;
+    assert.equal(match[2].trim(), "", `${match[1]} must ship as an empty placeholder`);
+  }
+  const ignoreRules = await read(".gitignore");
+  assert.match(ignoreRules, /^\.env$/m);
+  assert.match(ignoreRules, /^\.env\.\*$/m);
+  assert.match(ignoreRules, /^!\.env\.example$/m);
+  const tracked = await read(".gitignore");
+  assert.ok(tracked.includes(".env.example"));
+});
+
 test("verifies the foundation outside a git work tree", async () => {
   // A source export (zip download, `git archive`) has no .git directory. The
   // verifier must still classify generated paths and scan shipped files

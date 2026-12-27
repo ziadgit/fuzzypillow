@@ -210,8 +210,12 @@ if (inGitWorkTree) {
 }
 for (const relativePath of repositoryFiles) {
   const lowerPath = relativePath.toLowerCase();
+  // The tracked placeholder template is allowed; every other .env* file is not.
+  const isPlaceholderEnvExample = lowerPath.endsWith(".env.example");
+  const looksLikeEnvFile =
+    /(?:^|\/)\.env(?:\.|$)/.test(lowerPath) && !isPlaceholderEnvExample;
   assert(
-    !/(?:^|\/)\.env(?:\.|$)/.test(lowerPath) &&
+    !looksLikeEnvFile &&
       !/\.(?:pem|key|p12|pfx)$/.test(lowerPath) &&
       !/(?:^|\/)(?:credentials?|secrets?)(?:\.|$)/.test(lowerPath),
     `credential-like file must not be tracked: ${relativePath}`,
