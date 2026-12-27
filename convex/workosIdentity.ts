@@ -1,17 +1,11 @@
 import type { IdentityResolver } from "./identity";
+import { isWorkOsIssuer, isWorkOsUserId } from "./workosProtocol";
+import { readRuntimeWorkOsClientId } from "./workosRuntime";
 
 export const workOsIdentityLimits = {
   MAX_SUBJECT_CHARS: 128,
   MAX_PUBLIC_HANDLE_CHARS: 64,
 } as const;
-
-const WORK_OS_USER_ID = /^user_[A-Za-z0-9_-]{1,120}$/;
-const WORK_OS_ISSUER = "https://api.workos.com/";
-
-export const isWorkOsUserId = (value: unknown): value is string =>
-  typeof value === "string" &&
-  value.length <= workOsIdentityLimits.MAX_SUBJECT_CHARS &&
-  WORK_OS_USER_ID.test(value);
 
 /**
  * WorkOS user ids are opaque profile identifiers. Hashing that identifier
@@ -29,7 +23,22 @@ export const deriveWorkOsPublicHandle = async (
   const hex = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-  return `reader_${hex.slice(0, 12)}`;
+  return `reader_${hex.slice(0, 16)}`;
+};
+
+const resolveWorkOsIdentity = async (
+  ctx: Parameters<IdentityResolver>[0],
+  clientId: string | undefined,
+) => {
+  const identity = await ctx.auth.getUserIdentity();
+  if (identity === null) return null;
+  if (!isWorkOsIssuer(identity.issuer, clientId)) return null;
+  if (!isWorkOsUserId(identity.subject)) return null;
+  return {
+    subjectId: identity.subject,
+    accountState: "active" as const,
+    publicDisplayHandle: await deriveWorkOsPublicHandle(identity.subject),
+  };
 };
 
 /**
@@ -37,17 +46,10 @@ export const deriveWorkOsPublicHandle = async (
  * validated against the checked-in custom-JWT configuration. No client-supplied
  * subject, role, handle, or account state is accepted.
  */
-export const createWorkOsIdentityResolver = (): IdentityResolver =>
-  async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (identity === null) return null;
-    if (!identity.issuer.startsWith(WORK_OS_ISSUER)) return null;
-    if (!isWorkOsUserId(identity.subject)) return null;
-    return {
-      subjectId: identity.subject,
-      accountState: "active",
-      publicDisplayHandle: await deriveWorkOsPublicHandle(identity.subject),
-    };
-  };
+export const createWorkOsIdentityResolver = (
+  clientId?: string,
+): IdentityResolver =>
+  async (ctx) => resolveWorkOsIdentity(ctx, clientId);
 
-export const workOsIdentityResolver = createWorkOsIdentityResolver();
+export const workOsIdentityResolver: IdentityResolver = (ctx) =>
+  resolveWorkOsIdentity(ctx, readRuntimeWorkOsClientId());

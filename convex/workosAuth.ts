@@ -2,41 +2,45 @@ import {
   actionGeneric,
   internalActionGeneric,
   internalMutationGeneric,
+  internalQueryGeneric,
+  makeFunctionReference,
   mutationGeneric,
-  type DataModelFromSchemaDefinition,
-  type GenericMutationCtx,
 } from "convex/server";
 import { v } from "convex/values";
 import { AbusePolicyError } from "./abusePolicy";
 import {
   CommentCreationError,
   type CommentMutationCtx,
+  type CreateCommentResult,
   createHumanComment as createHumanCommentBoundary,
 } from "./comments";
 import {
+  bootstrapAvailability,
   ensureBootstrapAdminGrant,
   grantAdminRole,
   type IdentityMutationContext,
+  type IdentityReadContext,
+  requireAdmin,
+  replaceAdminRole,
   revokeAdminRole,
+  type AdminReplacementResult,
   type RoleStoreResult,
 } from "./identity";
 import {
-  deleteWorkOsAccount,
+  createWorkOsGateway,
   createWorkOsSignupUrl,
+  deleteWorkOsAccount,
   exchangeWorkOsCode,
   readRuntimeWorkOsConfig,
-  createWorkOsGateway,
   refreshWorkOsSession,
   type WorkOsClosureResult,
+  workOsUserExists,
 } from "./workosProvider";
 import {
   deriveWorkOsPublicHandle,
-  isWorkOsUserId,
   workOsIdentityResolver,
 } from "./workosIdentity";
-import schema from "./schema";
-
-type WorkOsDataModel = DataModelFromSchemaDefinition<typeof schema>;
+import { isWorkOsUserId } from "./workosProtocol";
 
 const denialCode = v.union(
   v.literal("unauthenticated"),
@@ -58,6 +62,18 @@ const roleStoreResult = v.union(
   v.object({ allowed: v.literal(false), code: denialCode }),
 );
 
+const adminReplacementResult = v.union(
+  v.object({
+    allowed: v.literal(true),
+    state: v.literal("replaced"),
+    oldSubjectId: v.string(),
+    newSubjectId: v.string(),
+    oldGrantId: v.string(),
+    newGrantId: v.string(),
+  }),
+  v.object({ allowed: v.literal(false), code: denialCode }),
+);
+
 const commentErrorCode = v.union(
   v.literal("unauthenticated"),
   v.literal("denied"),
@@ -75,6 +91,48 @@ const workOsSession = v.object({
   refreshToken: v.string(),
   publicDisplayHandle: v.string(),
 });
+
+type CommentMutationErrorCode =
+  | CommentCreationError["code"]
+  | "abuse_policy_unconfigured"
+  | "abuse_limit";
+
+type CommentMutationResult =
+  | { ok: true; commentId: CreateCommentResult["commentId"] }
+  | { ok: false; code: CommentMutationErrorCode };
+
+type WorkOsBootstrapStatus = "available" | "taken";
+
+const isWorkOsAdminReference = makeFunctionReference<
+  "query",
+  {},
+  boolean
+>("workosAuth:isWorkOsAdmin");
+const bootstrapStatusReference = makeFunctionReference<
+  "query",
+  {},
+  WorkOsBootstrapStatus
+>("workosAuth:bootstrapStatus");
+const grantWorkOsAdminReference = makeFunctionReference<
+  "mutation",
+  { subjectId: string; now: number },
+  RoleStoreResult
+>("workosAuth:grantWorkOsAdminInternal");
+const bootstrapWorkOsAdminReference = makeFunctionReference<
+  "mutation",
+  { subjectId: string; now: number },
+  RoleStoreResult
+>("workosAuth:bootstrapFirstWorkOsAdminInternal");
+const replaceWorkOsAdminReference = makeFunctionReference<
+  "mutation",
+  { oldSubjectId: string; newSubjectId: string; now: number },
+  AdminReplacementResult
+>("workosAuth:replaceWorkOsAdminInternal");
+const workOsClosureTargetReference = makeFunctionReference<
+  "query",
+  { closureId: string; subjectId: string },
+  boolean
+>("workosAuth:workOsClosureTarget");
 
 const denied = { allowed: false, code: "denied" } as const;
 
@@ -137,7 +195,7 @@ export const createHumanComment = mutationGeneric({
     v.object({ ok: v.literal(true), commentId: v.id("comments") }),
     v.object({ ok: v.literal(false), code: commentErrorCode }),
   ),
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<CommentMutationResult> => {
     try {
       const result = await createHumanCommentBoundary(
         ctx as CommentMutationCtx,
@@ -150,7 +208,11 @@ export const createHumanComment = mutationGeneric({
       if (error instanceof CommentCreationError) {
         return { ok: false, code: error.code };
       }
-      if (error instanceof AbusePolicyError) {
+      if (
+        error instanceof AbusePolicyError &&
+        (error.code === "abuse_policy_unconfigured" ||
+          error.code === "abuse_limit")
+      ) {
         return { ok: false, code: error.code };
       }
       throw error;
@@ -158,20 +220,78 @@ export const createHumanComment = mutationGeneric({
   },
 });
 
+/** Internal authorization preflight; the guarded mutation repeats the check. */
+export const isWorkOsAdmin = internalQueryGeneric({
+  args: {},
+  returns: v.boolean(),
+  handler: async (ctx) =>
+    (await requireAdmin(ctx as unknown as IdentityReadContext, workOsIdentityResolver))
+      .allowed,
+});
+
+/** Internal bootstrap preflight; the guarded mutation remains authoritative. */
+export const bootstrapStatus = internalQueryGeneric({
+  args: {},
+  returns: v.union(v.literal("available"), v.literal("taken")),
+  handler: async (ctx): Promise<WorkOsBootstrapStatus> =>
+    bootstrapAvailability(ctx as unknown as IdentityReadContext),
+});
+
+export const workOsClosureTarget = internalQueryGeneric({
+  args: { closureId: v.id("accountClosures"), subjectId: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const closure = await ctx.db.get("accountClosures", args.closureId);
+    return closure?.subjectId === args.subjectId;
+  },
+});
+
 export const grantWorkOsAdmin = actionGeneric({
   args: { subjectId: v.string() },
   returns: roleStoreResult,
   handler: async (ctx, args) => {
+    if (!(await ctx.runQuery(isWorkOsAdminReference, {}))) return denied;
     if (!isWorkOsUserId(args.subjectId)) return denied;
     try {
       const config = readRuntimeWorkOsConfig();
-      const user = await createWorkOsGateway(config).getUser(args.subjectId);
-      if (user.id !== args.subjectId) return denied;
+      if (!(await workOsUserExists(createWorkOsGateway(config), args.subjectId))) {
+        return denied;
+      }
     } catch {
       return denied;
     }
-    return ctx.runMutation(grantWorkOsAdminInternal, {
+    return ctx.runMutation(grantWorkOsAdminReference, {
       subjectId: args.subjectId,
+      now: Date.now(),
+    });
+  },
+});
+
+export const replaceWorkOsAdmin = actionGeneric({
+  args: { oldSubjectId: v.string(), newSubjectId: v.string() },
+  returns: adminReplacementResult,
+  handler: async (ctx, args) => {
+    if (!(await ctx.runQuery(isWorkOsAdminReference, {}))) return denied;
+    if (
+      !isWorkOsUserId(args.oldSubjectId) ||
+      !isWorkOsUserId(args.newSubjectId) ||
+      args.oldSubjectId === args.newSubjectId
+    ) {
+      return denied;
+    }
+    try {
+      const config = readRuntimeWorkOsConfig();
+      if (
+        !(await workOsUserExists(createWorkOsGateway(config), args.newSubjectId))
+      ) {
+        return denied;
+      }
+    } catch {
+      return denied;
+    }
+    return ctx.runMutation(replaceWorkOsAdminReference, {
+      oldSubjectId: args.oldSubjectId,
+      newSubjectId: args.newSubjectId,
       now: Date.now(),
     });
   },
@@ -182,7 +302,7 @@ export const revokeWorkOsAdmin = mutationGeneric({
   returns: roleStoreResult,
   handler: async (ctx, args) =>
     revokeAdminRole(
-      ctx as IdentityMutationContext,
+      ctx as unknown as IdentityMutationContext,
       workOsIdentityResolver,
       args.subjectId,
       Date.now(),
@@ -193,15 +313,19 @@ export const bootstrapFirstWorkOsAdmin = internalActionGeneric({
   args: { subjectId: v.string() },
   returns: roleStoreResult,
   handler: async (ctx, args) => {
+    if ((await ctx.runQuery(bootstrapStatusReference, {})) !== "available") {
+      return denied;
+    }
     if (!isWorkOsUserId(args.subjectId)) return denied;
     try {
       const config = readRuntimeWorkOsConfig();
-      const user = await createWorkOsGateway(config).getUser(args.subjectId);
-      if (user.id !== args.subjectId) return denied;
-    } catch (error) {
-      return isWorkOsNotFound(error) ? denied : denied;
+      if (!(await workOsUserExists(createWorkOsGateway(config), args.subjectId))) {
+        return denied;
+      }
+    } catch {
+      return denied;
     }
-    return ctx.runMutation(bootstrapFirstWorkOsAdminInternal, {
+    return ctx.runMutation(bootstrapWorkOsAdminReference, {
       subjectId: args.subjectId,
       now: Date.now(),
     });
@@ -209,7 +333,7 @@ export const bootstrapFirstWorkOsAdmin = internalActionGeneric({
 });
 
 export const deleteWorkOsAccountForClosure = internalActionGeneric({
-  args: { subjectId: v.string() },
+  args: { closureId: v.id("accountClosures"), subjectId: v.string() },
   returns: v.object({
     status: v.union(
       v.literal("completed"),
@@ -217,8 +341,13 @@ export const deleteWorkOsAccountForClosure = internalActionGeneric({
       v.literal("failed"),
     ),
   }),
-  handler: async (_ctx, args): Promise<WorkOsClosureResult> => {
+  handler: async (ctx, args): Promise<WorkOsClosureResult> => {
     if (!isWorkOsUserId(args.subjectId)) return { status: "failed" };
+    const matchesClosure = await ctx.runQuery(workOsClosureTargetReference, {
+      closureId: args.closureId,
+      subjectId: args.subjectId,
+    });
+    if (!matchesClosure) return { status: "failed" };
     const config = readRuntimeWorkOsConfig();
     return deleteWorkOsAccount(createWorkOsGateway(config), args.subjectId);
   },
@@ -229,9 +358,26 @@ export const grantWorkOsAdminInternal = internalMutationGeneric({
   returns: roleStoreResult,
   handler: async (ctx, args): Promise<RoleStoreResult> =>
     grantAdminRole(
-      ctx as IdentityMutationContext,
+      ctx as unknown as IdentityMutationContext,
       workOsIdentityResolver,
       args.subjectId,
+      args.now,
+    ),
+});
+
+export const replaceWorkOsAdminInternal = internalMutationGeneric({
+  args: {
+    oldSubjectId: v.string(),
+    newSubjectId: v.string(),
+    now: v.number(),
+  },
+  returns: adminReplacementResult,
+  handler: async (ctx, args): Promise<AdminReplacementResult> =>
+    replaceAdminRole(
+      ctx as unknown as IdentityMutationContext,
+      workOsIdentityResolver,
+      args.oldSubjectId,
+      args.newSubjectId,
       args.now,
     ),
 });
@@ -241,7 +387,7 @@ export const bootstrapFirstWorkOsAdminInternal = internalMutationGeneric({
   returns: roleStoreResult,
   handler: async (ctx, args): Promise<RoleStoreResult> =>
     ensureBootstrapAdminGrant(
-      ctx as IdentityMutationContext,
+      ctx as unknown as IdentityMutationContext,
       args.subjectId,
       args.now,
     ),

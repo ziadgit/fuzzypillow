@@ -386,6 +386,20 @@ const findAnyActiveAdminGrant = async (
     )
     .first();
 
+export type BootstrapAvailability = "available" | "taken";
+
+/**
+ * Shared read-only preflight for the first-admin bootstrap operation. The
+ * mutation below remains authoritative for the concurrent insert.
+ */
+export const bootstrapAvailability = async (
+  ctx: IdentityReadContext,
+): Promise<BootstrapAvailability> => {
+  if ((await findBootstrapGrant(ctx)) !== null) return "taken";
+  if ((await findAnyActiveAdminGrant(ctx)) !== null) return "taken";
+  return "available";
+};
+
 /**
  * Internal persistence primitive for the builder-selected bootstrap adapter.
  * It is not a Convex function and must never be exposed as an unauthenticated

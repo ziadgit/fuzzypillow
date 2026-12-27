@@ -120,6 +120,68 @@ export function createFakeIdentityResolver({
   };
 }
 
+export function createFakeWorkOsGateway({
+  subjectId = "user_01fixture",
+  failureMode = "none",
+} = {}) {
+  if (!["none", "request_failure", "not_found"].includes(failureMode)) {
+    throw new TypeError("WorkOS gateway failureMode is invalid");
+  }
+  if (!/^user_[A-Za-z0-9_-]{1,120}$/.test(subjectId)) {
+    throw new TypeError("WorkOS gateway subjectId is invalid");
+  }
+  const requests = [];
+  const failIfRequested = () => {
+    if (failureMode === "request_failure") {
+      throw new Error("synthetic WorkOS request failure");
+    }
+  };
+  const notFound = () => {
+    const error = new Error("synthetic WorkOS user not found");
+    error.status = 404;
+    return error;
+  };
+  return {
+    get requests() {
+      return clone(requests);
+    },
+    async getUser(userId) {
+      requests.push({ method: "get_user", userId });
+      failIfRequested();
+      if (failureMode === "not_found" || userId !== subjectId) throw notFound();
+      return { id: subjectId };
+    },
+    async deleteUser(userId) {
+      requests.push({ method: "delete_user", userId });
+      failIfRequested();
+      if (failureMode === "not_found" || userId !== subjectId) throw notFound();
+    },
+    getAuthorizationUrl(input) {
+      requests.push({ method: "authorization_url", input: { ...input } });
+      failIfRequested();
+      return "https://authkit.fixture.invalid/authorize";
+    },
+    async authenticateWithCode(input) {
+      requests.push({ method: "authenticate_code", input: { ...input } });
+      failIfRequested();
+      return {
+        user: { id: subjectId },
+        accessToken: "fixture_access_token",
+        refreshToken: "fixture_refresh_token",
+      };
+    },
+    async authenticateWithRefreshToken(input) {
+      requests.push({ method: "refresh_token", input: { ...input } });
+      failIfRequested();
+      return {
+        user: { id: subjectId },
+        accessToken: "fixture_access_token",
+        refreshToken: "fixture_refresh_token",
+      };
+    },
+  };
+}
+
 const providerOutcome = (outcome) => {
   if (!outcome || !["ok", "definitive_failure", "unknown"].includes(outcome.kind)) {
     throw new TypeError("fake provider outcome kind is invalid");

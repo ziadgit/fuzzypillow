@@ -1,4 +1,6 @@
 import { NotFoundException, WorkOS } from "@workos-inc/node";
+import { isWorkOsClientId, isWorkOsUserId } from "./workosProtocol";
+import { readRuntimeWorkOsEnv } from "./workosRuntime";
 
 export type WorkOsRuntimeEnv = {
   WORKOS_API_KEY?: string;
@@ -56,7 +58,7 @@ export class WorkOsConfigurationError extends Error {
 }
 
 export class WorkOsRequestError extends Error {
-  readonly code: "workos_request_invalid";
+  readonly code = "workos_request_invalid";
 
   constructor(message: string) {
     super(message);
@@ -67,18 +69,14 @@ export class WorkOsRequestError extends Error {
 export const readWorkOsConfig = (env: WorkOsRuntimeEnv): WorkOsConfig => {
   const apiKey = env.WORKOS_API_KEY?.trim();
   const clientId = env.WORKOS_CLIENT_ID?.trim();
-  if (!apiKey || !clientId) throw new WorkOsConfigurationError();
+  if (!apiKey || !clientId || !isWorkOsClientId(clientId)) {
+    throw new WorkOsConfigurationError();
+  }
   return { apiKey, clientId };
 };
 
-export const readRuntimeWorkOsConfig = (): WorkOsConfig => {
-  const runtime = (
-    globalThis as typeof globalThis & {
-      process?: { env?: WorkOsRuntimeEnv };
-    }
-  ).process;
-  return readWorkOsConfig(runtime?.env ?? {});
-};
+export const readRuntimeWorkOsConfig = (): WorkOsConfig =>
+  readWorkOsConfig(readRuntimeWorkOsEnv() ?? {});
 
 export const createWorkOsGateway = (
   config: WorkOsConfig,
@@ -96,6 +94,8 @@ export const createWorkOsGateway = (
     getAuthorizationUrl: (input) =>
       client.userManagement.getAuthorizationUrl({
         clientId: config.clientId,
+        // The builder selected AuthKit with email magic link only. Selecting
+        // the AuthKit provider here never requests a social/Google provider.
         provider: "authkit",
         screenHint: "sign-up",
         redirectUri: input.redirectUri,
@@ -108,6 +108,19 @@ export const createWorkOsGateway = (
     authenticateWithRefreshToken: (input) =>
       client.userManagement.authenticateWithRefreshToken(input),
   };
+};
+
+export const workOsUserExists = async (
+  gateway: WorkOsGateway,
+  userId: string,
+): Promise<boolean> => {
+  if (!isWorkOsUserId(userId)) return false;
+  try {
+    const user = await gateway.getUser(userId);
+    return user.id === userId;
+  } catch {
+    return false;
+  }
 };
 
 const isPrintableToken = (value: string): boolean =>
@@ -170,12 +183,21 @@ export const exchangeWorkOsCode = async (
   if (!isPkceValue(input.codeVerifier)) {
     throw new WorkOsRequestError("PKCE verifier is invalid");
   }
-  const result = await gateway.authenticateWithCode({
-    clientId: config.clientId,
-    code: input.code,
-    codeVerifier: input.codeVerifier,
-  });
-  if (!result.user.id || !result.accessToken || !result.refreshToken) {
+  let result: Awaited<ReturnType<WorkOsGateway["authenticateWithCode"]>>;
+  try {
+    result = await gateway.authenticateWithCode({
+      clientId: config.clientId,
+      code: input.code,
+      codeVerifier: input.codeVerifier,
+    });
+  } catch {
+    throw new WorkOsRequestError("WorkOS authentication failed");
+  }
+  if (
+    !isWorkOsUserId(result.user.id) ||
+    !result.accessToken ||
+    !result.refreshToken
+  ) {
     throw new WorkOsRequestError("WorkOS session response is invalid");
   }
   return {
@@ -193,11 +215,20 @@ export const refreshWorkOsSession = async (
   if (!isPrintableToken(refreshToken)) {
     throw new WorkOsRequestError("refresh token is invalid");
   }
-  const result = await gateway.authenticateWithRefreshToken({
-    clientId: config.clientId,
-    refreshToken,
-  });
-  if (!result.user.id || !result.accessToken || !result.refreshToken) {
+  let result: Awaited<ReturnType<WorkOsGateway["authenticateWithRefreshToken"]>>;
+  try {
+    result = await gateway.authenticateWithRefreshToken({
+      clientId: config.clientId,
+      refreshToken,
+    });
+  } catch {
+    throw new WorkOsRequestError("WorkOS session refresh failed");
+  }
+  if (
+    !isWorkOsUserId(result.user.id) ||
+    !result.accessToken ||
+    !result.refreshToken
+  ) {
     throw new WorkOsRequestError("WorkOS session response is invalid");
   }
   return {

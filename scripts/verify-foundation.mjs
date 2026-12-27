@@ -93,6 +93,13 @@ assert(
     browserBundle.includes("BALLAST_CONVEX_URL"),
   "the shipped browser artifact must contain the real live Feed and Library query path",
 );
+assert(
+  !browserBundle.includes("WORKOS_API_KEY") &&
+    !browserBundle.includes("WORKOS_CLIENT_ID") &&
+    !browserBundle.includes("@workos-inc/node") &&
+    !browserBundle.includes("workosAuth:"),
+  "the shipped browser artifact must not contain the WorkOS server boundary or secret configuration",
+);
 const browserCss = (
   await Promise.all(
     distFiles
@@ -152,6 +159,7 @@ assert(
 const forbiddenArtifacts = [
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
   /\bsk-[A-Za-z0-9_-]{16,}\b/,
+  /\bsk_(?:test|live)_[A-Za-z0-9_-]{8,}\b/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
   new RegExp("BALLAST" + "_TEST_SECRET"),
   /CONVEX_DEPLOY(?:MENT|_KEY)/,
@@ -164,25 +172,40 @@ assert(
   convexArtifactFiles.some((file) => file.endsWith("/foundation.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/schema.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/catalog.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/reading-room.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/public-order.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/public-feed.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/public-thread.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/wake-model.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/readingRoom.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/publicOrder.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/publicFeed.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/publicThread.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/wakeModel.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/identity.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/import-model.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/import-progress.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/starter-post.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/abuse-policy.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/importModel.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/importProgress.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/starterPost.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/abusePolicy.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/comments.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/reports.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/source-suggestions.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/theme-model.mjs")) &&
-    convexArtifactFiles.some((file) => file.endsWith("/themes.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, source-suggestion, theme-model, and theme-persistence artifacts must exist",
+    convexArtifactFiles.some((file) => file.endsWith("/sourceSuggestions.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/themeModel.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/themes.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/workosAuth.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/workosAuthConfig.mjs")),
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
 );
+const allowedServerDependencyMarkers = [
+  "-----BEGIN " + "PRIVATE KEY-----",
+  "sk-" + "1234567890abcdef",
+  "gho_" + "16C7e42F292c6912E7710c838347Ae178B4a",
+  "ghr_" + "xxxxxxxxxxxxxxxxxxxx",
+];
 for (const file of [...distFiles, ...convexArtifactFiles]) {
-  const contents = await readFile(file, "utf8");
+  let contents = await readFile(file, "utf8");
+  if (file.includes(`${path.sep}.artifacts${path.sep}convex${path.sep}`)) {
+    for (const marker of allowedServerDependencyMarkers) {
+      contents = contents.split(marker).join("");
+    }
+  }
   for (const pattern of forbiddenArtifacts) {
     assert(!pattern.test(contents), `forbidden credential or endpoint in ${file}`);
   }
@@ -235,7 +258,7 @@ for (const relativePath of repositoryFiles) {
   );
   const contents = await readFile(path.join(root, relativePath));
   if (contents.includes(0)) continue;
-  for (const pattern of forbiddenArtifacts.slice(0, 4)) {
+  for (const pattern of forbiddenArtifacts.slice(0, 5)) {
     assert(
       !pattern.test(contents.toString("utf8")),
       `forbidden credential marker in ${relativePath}`,

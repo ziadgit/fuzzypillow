@@ -6,6 +6,7 @@ import {
   createDisplayHandle,
   createFakeClock,
   createFakeIdentityResolver,
+  createFakeWorkOsGateway,
   createFakeTickDriver,
   createInjectedPolicy,
   createLedgerSpy,
@@ -44,6 +45,31 @@ describe("D-ID fake identity", () => {
     await assert.rejects(
       () => resolver.resolveIdentity({ token: "sensitive-token" }),
       (error) => error.code === "identity_resolver_failed" && !error.message.includes("sensitive-token"),
+    );
+  });
+});
+
+describe("D-WORKOS fake gateway", () => {
+  it("scripts identity calls without network access or secrets", async () => {
+    const gateway = createFakeWorkOsGateway({ subjectId: "user_01fixture" });
+    assert.deepEqual(await gateway.getUser("user_01fixture"), {
+      id: "user_01fixture",
+    });
+    assert.deepEqual(
+      await gateway.authenticateWithCode({
+        code: "fixture-code",
+        codeVerifier: "a".repeat(43),
+      }),
+      {
+        user: { id: "user_01fixture" },
+        accessToken: "fixture_access_token",
+        refreshToken: "fixture_refresh_token",
+      },
+    );
+    assert.equal(gateway.requests.length, 2);
+    assert.throws(
+      () => createFakeWorkOsGateway({ failureMode: "unknown" }),
+      /failureMode is invalid/,
     );
   });
 });

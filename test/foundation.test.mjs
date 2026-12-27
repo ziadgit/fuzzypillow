@@ -68,6 +68,7 @@ test("verifies the foundation outside a git work tree", async () => {
   // instead of failing on a git-only assumption.
   const workspace = await mkdtemp(path.join(tmpdir(), "ballast-export-"));
   await mkdir(path.join(workspace, "scripts"), { recursive: true });
+  await mkdir(path.join(workspace, "convex"), { recursive: true });
   await mkdir(path.join(workspace, "src/Rescript"), { recursive: true });
   await mkdir(path.join(workspace, "lib/es6/src/Rescript"), { recursive: true });
   await mkdir(path.join(workspace, "dist/assets"), { recursive: true });
@@ -166,6 +167,22 @@ test("verifies the foundation outside a git work tree", async () => {
   await writeFile(
     path.join(workspace, ".artifacts/convex/themes.mjs"),
     "export const themes = {};\n",
+  );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/workosAuth.mjs"),
+    "export const workosAuth = {};\n",
+  );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/workosIdentity.mjs"),
+    "export const workosIdentity = {};\n",
+  );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/workosProvider.mjs"),
+    "export const workosProvider = {};\n",
+  );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/workosAuthConfig.mjs"),
+    "export const workosAuthConfig = {};\n",
   );
 
   const verified = spawnSync("node", ["scripts/verify-foundation.mjs"], {

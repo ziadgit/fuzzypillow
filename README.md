@@ -1,6 +1,6 @@
 # Ballast
 
-Ballast is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, and vendor-neutral identity/role Convex boundaries. It does not select authentication, a model provider, article sources, a deployment, or other later builder gates.
+Ballast is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, vendor-neutral identity/role boundaries, and the WorkOS AuthKit adapter. It does not select a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -36,7 +36,7 @@ npm ci
 npm run check
 ```
 
-The checks do not run Convex codegen, create a Convex deployment, call a model or article source, push Git state, publish, or deploy. `check:convex` uses TypeScript and esbuild directly so its result is available without a deployment or credential.
+The checks do not run Convex codegen, create a Convex deployment, contact WorkOS, call a model or article source, push Git state, publish, or deploy. `check:convex` uses TypeScript and esbuild directly so its result is available without a deployment or credential.
 
 ## Repository boundary
 
@@ -121,11 +121,15 @@ The Feed and Library are keyboard-operable, use list/article semantics and conci
 
 `convex/reports.ts` owns the vendor-neutral reader-report boundary. It resolves the reporter server-side, validates the closed reason enum and bounded note, verifies the post/comment relationship, and creates one private pending report per reporter and target. A pending retry returns the existing report, different reporters remain isolated, deleted targets are rejected, and reporting never changes public visibility or ordering. The boundary remains unpublished until FP-008 integrates the builder-selected identity adapter; it makes zero model calls, source fetches, or metered requests.
 
-## Identity and role boundary
+## Identity, WorkOS AuthKit, and role boundary
 
 `convex/identity.ts` is the vendor-neutral server boundary for resolving the current principal, requiring a reader or admin, deriving resource ownership, and capturing a bounded public display handle. Identity and role decisions never accept a caller-supplied subject or role. Resolver failures, inactive identities, and local account closures fail closed; private-resource denials use one existence-hidden shape.
 
-`convex/identitySchema.ts` defines audit-preserving `principalRoles` records. Only active admin grants confer admin capability; bootstrap and later admin-action grants remain distinct, concurrent grants converge on one active row, and revocation changes state without deleting history. The bootstrap helper is an internal persistence primitive only: it is not a Convex function, so no unauthenticated bootstrap endpoint exists before the builder chooses and authorizes the real mechanism.
+`convex/identitySchema.ts` defines audit-preserving `principalRoles` records. Only active admin grants confer admin capability; bootstrap and later admin-action grants remain distinct, concurrent grants converge on one active row, and revocation changes state without deleting history.
+
+`convex/auth.config.ts` configures Convex to validate WorkOS access tokens as audience-bound RS256 JWTs. `convex/workosProvider.ts` wraps the installed WorkOS SDK for open email-magic-link AuthKit signup URLs (the authorization request selects `authkit`, never a social/Google provider), PKCE session exchange and refresh, user lookup, and `DELETE /user_management/users/{id}` account closure. `convex/workosIdentity.ts` accepts only the configured WorkOS issuers and derives a stable `reader_<hash>` comment handle from the opaque WorkOS user id; it never persists or projects an email, full name, token, or raw provider id. `convex/workosAuth.ts` exposes the real comment mutation plus admin grant/revoke/replace operations, while first-admin bootstrap and provider-account deletion remain internal functions. Provider deletion accepts only a WorkOS subject matched to an existing local closure record; the later closure-sweep story owns that record and the content sweep. An unauthenticated caller can never grant a role, and the bootstrap transaction creates at most one auditable bootstrap grant.
+
+The adapter reads `WORKOS_API_KEY` and `WORKOS_CLIENT_ID` only from the server runtime. The local tests use a canonical fake gateway plus recorded SDK request vectors; they make no WorkOS request. The builder's live WorkOS round trip remains pending until those deployment variables are supplied.
 
 ## Agent, wake, and budget schema
 

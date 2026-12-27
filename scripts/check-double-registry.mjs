@@ -28,6 +28,7 @@ const expectedExports = [
   "createDisplayHandle",
   "createFakeClock",
   "createFakeIdentityResolver",
+  "createFakeWorkOsGateway",
   "createFakeTickDriver",
   "createInjectedPolicy",
   "createLedgerSpy",
