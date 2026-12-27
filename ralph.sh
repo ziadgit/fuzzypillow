@@ -7,6 +7,9 @@
 # Run several stories per launch — still one story per iteration, with a y/N
 # confirmation between iterations on the terminal:
 # MAX_ITERATIONS=5 PROMPT_FILE=PROMPT.md FIX_PLAN=fix_plan.md DONE_FILE=RALPH_DONE ./ralph.sh
+# The builder may delegate that between-iteration checkpoint for a time-boxed
+# batch; the iteration bounds and every safety stop stay in force:
+# RALPH_CONFIRM=auto MAX_ITERATIONS=5 PROMPT_FILE=PROMPT.md FIX_PLAN=fix_plan.md DONE_FILE=RALPH_DONE ./ralph.sh
 # An iteration that completes no story (the backlog checklist does not change)
 # stops the loop instead of repeating a blocked iteration.
 # The build loop makes one local commit per verified story. No push, deployment,
@@ -31,9 +34,20 @@ fi
 SLEEP_BETWEEN="${SLEEP_BETWEEN:-2}"
 LOG_DIR="${LOG_DIR:-logs/ralph}"
 MODEL="${RALPH_MODEL:-standardcompute/standardcompute}"
+# ask (default): a human confirms each further iteration on /dev/tty.
+# auto: the builder has explicitly delegated the between-iteration checkpoint,
+# so iterations continue unattended up to MAX_ITERATIONS. The bounds that
+# matter are unchanged — MAX_ITERATIONS is still a hard cap, a no-progress
+# iteration still stops the run, a builder-gated story is still skipped rather
+# than guessed, and nothing is ever pushed, deployed, or submitted.
+RALPH_CONFIRM="${RALPH_CONFIRM:-ask}"
 
 if ! [[ "$MAX_ITERATIONS" =~ ^[0-9]+$ ]]; then
   echo "MAX_ITERATIONS must be a non-negative integer (0 = continue until phase sentinel)." >&2
+  exit 2
+fi
+if [[ "$RALPH_CONFIRM" != "ask" && "$RALPH_CONFIRM" != "auto" ]]; then
+  echo "RALPH_CONFIRM must be 'ask' or 'auto'." >&2
   exit 2
 fi
 if ! [[ "$SLEEP_BETWEEN" =~ ^[0-9]+$ ]]; then
@@ -166,16 +180,20 @@ while [[ "$MAX_ITERATIONS" == 0 ]] || (( ITER < MAX_ITERATIONS )); do
     fi
   fi
   if [[ "$MAX_ITERATIONS" == 0 ]] || (( ITER < MAX_ITERATIONS )); then
-    if [[ ! -r /dev/tty ]]; then
-      echo "Refusing another iteration without a terminal for explicit confirmation." >&2
-      exit 3
+    if [[ "$RALPH_CONFIRM" == "auto" ]]; then
+      echo "RALPH_CONFIRM=auto: continuing to iteration $((ITER + 1)) without a terminal prompt (builder-delegated)."
+    else
+      if [[ ! -r /dev/tty ]]; then
+        echo "Refusing another iteration without a terminal for explicit confirmation. Set RALPH_CONFIRM=auto only when the builder has delegated the between-iteration checkpoint." >&2
+        exit 3
+      fi
+      printf "Review iteration %s and its log. Start another iteration? [y/N] " "$ITER" > /dev/tty
+      IFS= read -r CONTINUE < /dev/tty || CONTINUE=""
+      case "$CONTINUE" in
+        y|Y|yes|YES) ;;
+        *) echo "Stopping after $ITER iteration(s); no further model call made."; exit 0 ;;
+      esac
     fi
-    printf "Review iteration %s and its log. Start another iteration? [y/N] " "$ITER" > /dev/tty
-    IFS= read -r CONTINUE < /dev/tty || CONTINUE=""
-    case "$CONTINUE" in
-      y|Y|yes|YES) ;;
-      *) echo "Stopping after $ITER iteration(s); no further model call made."; exit 0 ;;
-    esac
     sleep "$SLEEP_BETWEEN"
   fi
 done
