@@ -222,6 +222,7 @@ const createServer = () => {
             onError,
             onPost,
           ),
+        subscribePublishedTheme: () => () => {},
         submitComment: async (postId, body, requestKey) => {
           commentRequests.push({ postId, body, requestKey });
           return commentResults.shift() ?? { ok: false, code: "network_error" };

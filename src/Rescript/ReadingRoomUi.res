@@ -138,6 +138,13 @@ let mountReadingRoom = (
   source: ReadingRoomDomain.readingRoomSource,
 ): readingRoomHandle => {
   root->setText("")
+  let themeController = ThemeBrowser.makeThemeController()
+  let stopTheme = source.subscribePublishedTheme(
+    frame => {
+      let _ = ThemeBrowser.applyPublishedThemeFrame(root, themeController, frame)
+    },
+    _ => (),
+  )
   let header = document->createElement("header")
   let title = makeChild("h1", "fuzzypillow")
   let tagline = makeChild("p", "A slow reading room for the small web.")
@@ -401,6 +408,7 @@ let mountReadingRoom = (
       | None => ()
       }
       stopStatus()
+      stopTheme()
       threadHandle.destroy()
       source.close()
     },

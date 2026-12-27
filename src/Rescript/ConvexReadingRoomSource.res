@@ -108,6 +108,14 @@ external makeFunctionReference: string => functionReference = "makeFunctionRefer
   (convexError => unit),
 ) => ReadingRoomDomain.unsubscribe = "onUpdate"
 
+@send external convexOnUpdatePublishedTheme: (
+  convexClient,
+  functionReference,
+  emptyArgs,
+  (JSON.t => unit),
+  (convexError => unit),
+) => ReadingRoomDomain.unsubscribe = "onUpdate"
+
 @send external convexSubmitComment: (
   convexClient,
   functionReference,
@@ -181,6 +189,7 @@ let makeConvexReadingRoomSource = (
   let feedReference = makeFunctionReference("publicFeed:publicFeed")
   let libraryReference = makeFunctionReference("publicFeed:publicLibrary")
   let threadReference = makeFunctionReference("publicThread:publicThread")
+  let publishedThemeReference = makeFunctionReference("themes:publishedTheme")
   let commentReference = makeFunctionReference("workosAuth:createHumanComment")
   let signInReference = makeFunctionReference("workosAuth:createWorkOsSignInAction")
   let exchangeReference = makeFunctionReference("workosAuth:exchangeWorkOsSessionAction")
@@ -295,6 +304,14 @@ let makeConvexReadingRoomSource = (
         )
       }
     },
+    subscribePublishedTheme: (onFrame, onError) =>
+      convexOnUpdatePublishedTheme(
+        client,
+        publishedThemeReference,
+        {},
+        onFrame,
+        error => onError(errorCode(error)),
+      ),
     submitComment: async (postId, body, requestKey) =>
       try {
         await convexSubmitComment(client, commentReference, {

@@ -42,6 +42,7 @@ type page<'item> = {
 
 type unsubscribe = unit => unit
 type pageSubscriber<'item> = (option<string>, page<'item> => unit, string => unit) => unsubscribe
+type themeSubscriber = (JSON.t => unit, string => unit) => unsubscribe
 type threadSubscriber = (
   string,
   option<string>,
@@ -55,6 +56,7 @@ type readingRoomSource = {
   subscribeFeed: pageSubscriber<feedItem>,
   subscribeLibrary: pageSubscriber<publicArticle>,
   subscribeThread: threadSubscriber,
+  subscribePublishedTheme: themeSubscriber,
   submitComment: (string, string, string) => promise<commentResult>,
   subscribeStatus: (string => unit) => unsubscribe,
   subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,

@@ -60,8 +60,10 @@ test("uses fuzzypillow consistently in every shipped runtime surface", async () 
   assert.match(html, /content="fuzzypillow: a slow reading room for the small web\."/);
 
   const app = await read("src/Rescript/App.res");
-  assert.match(app, /data-fuzzypillow-theme/);
   assert.match(app, /setText\("fuzzypillow"\)/);
+
+  const themeBrowser = await read("src/Rescript/ThemeBrowser.res");
+  assert.match(themeBrowser, /data-fuzzypillow-theme/);
 
   const readingRoom = await read("src/Rescript/ReadingRoomUi.res");
   assert.match(readingRoom, /makeChild\("h1", "fuzzypillow"\)/);
