@@ -2,7 +2,7 @@
 
 ## Purpose and user-visible outcome
 
-Establish the smallest local, browser-first project foundation for Ballast: a ReScript browser UI build, a thin TypeScript Convex boundary, a repeatable local verification path, and evidence that compiled ReScript can be imported by a Convex TypeScript function. This is a developer-facing foundation; it does not yet implement the reading-room features or contact any deployed service.
+Establish the smallest local, browser-first project foundation for fuzzypillow: a ReScript browser UI build, a thin TypeScript Convex boundary, a repeatable local verification path, and evidence that compiled ReScript can be imported by a Convex TypeScript function. This is a developer-facing foundation; it does not yet implement the reading-room features or contact any deployed service.
 
 ## Scope
 

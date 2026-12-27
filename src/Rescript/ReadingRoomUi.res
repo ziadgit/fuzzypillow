@@ -120,7 +120,7 @@ let mountReadingRoom = (
 ): readingRoomHandle => {
   root->setText("")
   let header = document->createElement("header")
-  let title = makeChild("h1", "Ballast")
+  let title = makeChild("h1", "fuzzypillow")
   let tagline = makeChild("p", "A slow reading room for the small web.")
   let connection = makeChild("p", "Connecting…")
   connection->setAttribute("role", "status")

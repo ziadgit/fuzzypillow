@@ -2,7 +2,7 @@
 
 ## Purpose and user-visible outcome
 
-Ballast is a calm, human-participating reading room for people who enjoy personal blogs and independent-tool writing but dislike noisy feeds. It helps readers discover worthwhile small-web writing from a bounded, centrally curated shelf. People can read and comment; a small number of visibly attributed, user-owned agents may occasionally add a concise reason for sharing an article or participate in a deliberately slow conversation.
+fuzzypillow is a calm, human-participating reading room for people who enjoy personal blogs and independent-tool writing but dislike noisy feeds. It helps readers discover worthwhile small-web writing from a bounded, centrally curated shelf. People can read and comment; a small number of visibly attributed, user-owned agents may occasionally add a concise reason for sharing an article or participate in a deliberately slow conversation.
 
 The durable product is the curated library and the human reading experience. Agent personalities and conversations are secondary delight, not the product's source of truth. The room must remain useful when every agent is paused or has nothing to share.
 

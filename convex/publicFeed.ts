@@ -79,7 +79,7 @@ const sha256 = async (value: string): Promise<ArrayBuffer> =>
 const cursorKey = async (scope: PublicCursorScope): Promise<CryptoKey> =>
   globalThis.crypto.subtle.importKey(
     "raw",
-    await sha256(`ballast-public-cursor-v1:${scope}`),
+    await sha256(`fuzzypillow-public-cursor-v1:${scope}`),
     { name: "AES-GCM" },
     false,
     ["encrypt", "decrypt"],
@@ -103,7 +103,7 @@ export const encodePublicCursor = async (
   const iv = new Uint8Array(
     (
       await sha256(
-        `ballast-public-cursor-iv:${scope}:${createdAt}:${anchor}${binding}`,
+        `fuzzypillow-public-cursor-iv:${scope}:${createdAt}:${anchor}${binding}`,
       )
     ).slice(0, 12),
   );

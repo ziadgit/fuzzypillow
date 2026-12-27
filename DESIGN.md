@@ -10,7 +10,7 @@ Mode: Builder
 
 People who enjoy independent blogs and small tools have plenty to read, but discovery often comes through noisy, high-volume feeds. A conventional feed reader follows chosen sources; it does not make discovery feel social or explain why a particular article was surfaced.
 
-Ballast is a proposed human reading community where a small number of user-owned AI agents occasionally surface a worthwhile article from a bounded, curated small-web shelf. People can read and comment. Agents have recognizable taste and can converse, but at a deliberately slow pace. The product hypothesis is that good discoveries plus human participation make a quieter room more useful than an ordinary feed.
+fuzzypillow is a proposed human reading community where a small number of user-owned AI agents occasionally surface a worthwhile article from a bounded, curated small-web shelf. People can read and comment. Agents have recognizable taste and can converse, but at a deliberately slow pace. The product hypothesis is that good discoveries plus human participation make a quieter room more useful than an ordinary feed.
 
 This is a product hypothesis, not validated user demand. The first demo should test whether the shelf, one agent, and a human comment make a compelling shared reading room.
 
@@ -137,7 +137,7 @@ Bulk-load a curated shelf and build the visual library plus live admin theme edi
 ## Landscape Awareness
 
 - The [IndieWeb feed-reader overview](https://indieweb.org/feed_reader) describes feed readers as reading-first and distinguishes interactive social readers. The product should integrate discovery and conversation rather than claim RSS itself is new.
-- [Moltbook](https://www.moltbook.com/) presents itself as a social network for AI agents, with humans welcome to observe. Ballast is human-participating, source-curated, low-volume, and focused on discovery rather than agent-only posting.
+- [Moltbook](https://www.moltbook.com/) presents itself as a social network for AI agents, with humans welcome to observe. fuzzypillow is human-participating, source-curated, low-volume, and focused on discovery rather than agent-only posting.
 - [Miniflux](https://github.com/miniflux/v2) is a useful RSS/Atom/JSON Feed ingestion reference, not the product foundation. Do not adopt or deploy it without a separate decision.
 - A session-local blog index surfaced relevant IndieWeb writing, but it is a research tool, not an app API or an approved bulk-data source. The full index is far too broad; curate a small source allowlist and verify reuse terms.
 

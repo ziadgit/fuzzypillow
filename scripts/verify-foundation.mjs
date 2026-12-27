@@ -87,10 +87,19 @@ const browserBundle = (
       .map((file) => readFile(file, "utf8")),
   )
 ).join("\n");
+const retiredProductNamePattern = new RegExp(["bal", "last"].join(""), "i");
+assert(
+  !retiredProductNamePattern.test(browserBundle),
+  "the shipped browser artifact must not contain the retired product name",
+);
+assert(
+  browserBundle.includes("fuzzypillow"),
+  "the shipped browser artifact must contain the current product name",
+);
 assert(
   browserBundle.includes("publicFeed:publicFeed") &&
     browserBundle.includes("publicFeed:publicLibrary") &&
-    browserBundle.includes("BALLAST_CONVEX_URL"),
+    browserBundle.includes("FUZZYPILLOW_CONVEX_URL"),
   "the shipped browser artifact must contain the real live Feed and Library query path",
 );
 assert(
@@ -109,6 +118,10 @@ const browserCss = (
 ).join("\n");
 assert(browserCss.length > 0, "the production artifact must contain the theme stylesheet");
 assert(
+  !retiredProductNamePattern.test(browserCss),
+  "the shipped browser stylesheet must not contain the retired product name",
+);
+assert(
   /outline:\s*2px solid var\(--b-focus\)/.test(browserCss) &&
     /outline-offset:\s*2px/.test(browserCss) &&
     /prefers-reduced-motion:\s*reduce/.test(browserCss),
@@ -125,6 +138,11 @@ const browserHtml = (
       .map((file) => readFile(file, "utf8")),
   )
 ).join("\n");
+assert(
+  !retiredProductNamePattern.test(browserHtml) &&
+    browserHtml.includes("<title>fuzzypillow</title>"),
+  "the shipped browser HTML must use only the current product name",
+);
 assert(
   !/<link\b[^>]*\bhref\s*=\s*["'](?:https?:)?\/\//i.test(browserHtml),
   "the production HTML must not reference a remote stylesheet",
@@ -150,7 +168,7 @@ assert(
   "the production browser artifact must not construct or inject dynamic CSS",
 );
 assert(
-  browserBundle.includes("data-ballast-theme") &&
+  browserBundle.includes("data-fuzzypillow-theme") &&
     browserBundle.includes("--b-background") &&
     browserBundle.includes("setProperty"),
   "the shipped browser artifact must activate the fixed preset theme variables",
@@ -161,7 +179,7 @@ const forbiddenArtifacts = [
   /\bsk-[A-Za-z0-9_-]{16,}\b/,
   /\bsk_(?:test|live)_[A-Za-z0-9_-]{8,}\b/,
   /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
-  new RegExp("BALLAST" + "_TEST_SECRET"),
+  new RegExp("FUZZYPILLOW" + "_TEST_SECRET"),
   /CONVEX_DEPLOY(?:MENT|_KEY)/,
   /https?:\/\/(?:api\.openai\.com|api\.anthropic\.com)/,
 ];
@@ -201,6 +219,10 @@ const allowedServerDependencyMarkers = [
 ];
 for (const file of [...distFiles, ...convexArtifactFiles]) {
   let contents = await readFile(file, "utf8");
+  assert(
+    !retiredProductNamePattern.test(contents),
+    `retired product name in built artifact: ${file}`,
+  );
   if (file.includes(`${path.sep}.artifacts${path.sep}convex${path.sep}`)) {
     for (const marker of allowedServerDependencyMarkers) {
       contents = contents.split(marker).join("");

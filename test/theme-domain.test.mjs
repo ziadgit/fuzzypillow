@@ -355,19 +355,19 @@ test("activates the compiled preset on the browser theme root", async () => {
     },
   };
   const previousDocument = globalThis.document;
-  const previousConvexUrl = globalThis.BALLAST_CONVEX_URL;
+  const previousConvexUrl = globalThis.FUZZYPILLOW_CONVEX_URL;
   try {
     globalThis.document = fakeDocument;
-    delete globalThis.BALLAST_CONVEX_URL;
+    delete globalThis.FUZZYPILLOW_CONVEX_URL;
     await import("../lib/es6/src/Rescript/App.res.mjs?fp019-preset-theme");
-    assert.equal(attributes["data-ballast-theme"], "preset");
+    assert.equal(attributes["data-fuzzypillow-theme"], "preset");
     assert.deepEqual(properties, themeToCssVariables(PRESET_TOKENS));
     assert.equal(Object.keys(properties).length, 21);
   } finally {
     if (previousDocument === undefined) delete globalThis.document;
     else globalThis.document = previousDocument;
-    if (previousConvexUrl === undefined) delete globalThis.BALLAST_CONVEX_URL;
-    else globalThis.BALLAST_CONVEX_URL = previousConvexUrl;
+    if (previousConvexUrl === undefined) delete globalThis.FUZZYPILLOW_CONVEX_URL;
+    else globalThis.FUZZYPILLOW_CONVEX_URL = previousConvexUrl;
   }
 });
 

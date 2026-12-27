@@ -32,7 +32,7 @@ const tasteControls = {
 };
 
 const claimPayload = {
-  promptVersion: "ballast-wake-v1",
+  promptVersion: "fuzzypillow-wake-v1",
   profile: {
     findMe: "Find careful small-web writing.",
     tasteControls,
@@ -687,7 +687,7 @@ test("locates copied comments by source id with stable distinct copy ids", async
   const { postId, sourceCommentId } = await insertConversationSource(t);
   const missingSourceId = `${sourceCommentId.split("|")[0]}|${"f".repeat(32)}`;
   const conversation = () => ({
-    promptVersion: "ballast-wake-mixed-v1",
+    promptVersion: "fuzzypillow-wake-mixed-v1",
     threads: [
       {
         threadRef: "thread:one",

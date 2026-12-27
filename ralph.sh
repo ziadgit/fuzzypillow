@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bounded Ralph runner for the Ballast project. Default is build phase.
+# Bounded Ralph runner for the fuzzypillow project. Default is build phase.
 # Explicit spec phase:
 # PROMPT_FILE=PROMPT.spec.md FIX_PLAN=specs/PLAN.md DONE_FILE=SPEC_READY ./ralph.sh
 # Build phase after specs are approved:

@@ -8,7 +8,7 @@ import test from "node:test";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const read = (relativePath) => readFile(path.join(root, relativePath), "utf8");
 
-const expectedProofValue = "ballast-rescript-import-proof-v1";
+const expectedProofValue = "fuzzypillow-rescript-import-proof-v1";
 
 test("invokes the compiled ReScript module through the Convex boundary", async () => {
   const generated = await read("lib/es6/src/Rescript/ImportProof.res.mjs");
@@ -38,7 +38,7 @@ test("keeps the import proof read-only and free of deployment configuration", as
     /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
     /\bsk-[A-Za-z0-9_-]{16,}\b/,
     /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
-    new RegExp("BALLAST" + "_TEST_SECRET"),
+    new RegExp("FUZZYPILLOW" + "_TEST_SECRET"),
     /CONVEX_DEPLOY(?:MENT|_KEY)/,
     /https?:\/\/(?:api\.openai\.com|api\.anthropic\.com)/,
   ]) {

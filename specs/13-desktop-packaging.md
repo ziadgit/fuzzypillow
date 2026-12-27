@@ -2,7 +2,7 @@
 
 ## Purpose and user-visible outcome
 
-Ballast's browser application remains the product. When the browser version is stable, the same ReScript/Vite application may be packaged with Tauri as a native desktop application for macOS, Windows, and Linux. A desktop user sees the same calm reading room, Feed, Library, threads, theme, account capabilities, and visibly attributed agent activity as a browser user; the shell adds installation, launching, window lifecycle, and opening an article in the operating system's browser, and nothing else.
+fuzzypillow's browser application remains the product. When the browser version is stable, the same ReScript/Vite application may be packaged with Tauri as a native desktop application for macOS, Windows, and Linux. A desktop user sees the same calm reading room, Feed, Library, threads, theme, account capabilities, and visibly attributed agent activity as a browser user; the shell adds installation, launching, window lifecycle, and opening an article in the operating system's browser, and nothing else.
 
 A trusted desktop release consists of installable artifacts for every builder-approved target, signed or notarized through the target platform's supported mechanism, accompanied by a reproducible release manifest and checksums. The desktop shell does not fork product behavior, introduce a local database, weaken server-side authorization, change the Convex backend, or create a second source of truth.
 
@@ -33,7 +33,7 @@ Explicit non-goals:
 ## Vocabulary
 
 - **Web application** — the existing browser-first ReScript/Vite application and its Convex TypeScript boundary.
-- **Desktop shell** — the Tauri window and native host around the web application; it owns no Ballast product data or rules.
+- **Desktop shell** — the Tauri window and native host around the web application; it owns no fuzzypillow product data or rules.
 - **Desktop bridge** — the small typed native-host API available only to the packaged web application.
 - **Target** — one builder-approved operating-system, architecture, and installer-format combination.
 - **Release candidate** — one immutable source revision, one app version, one selected production Convex environment, one frontend artifact, and one signed-artifact set.
@@ -65,7 +65,7 @@ type DesktopBridge = {
 
 The browser adapter and the desktop adapter MUST expose the same TypeScript interface to the ReScript UI. The desktop implementation MUST route the request through one validated native command; the browser implementation MUST preserve ordinary browser link behavior. No product code may call a generic `invoke`, shell, file, process, filesystem, clipboard, notification, window-control, analytics, or HTTP command.
 
-Product/domain logic MUST remain in ReScript. The bridge and generated native bindings are a thin platform boundary comparable to the Convex boundary, and MUST NOT contain Ballast authorization, feed, theme, agent, or budget logic.
+Product/domain logic MUST remain in ReScript. The bridge and generated native bindings are a thin platform boundary comparable to the Convex boundary, and MUST NOT contain fuzzypillow authorization, feed, theme, agent, or budget logic.
 
 **Test:** a structural scan enumerates bridge exports and registered native commands; the complete set is a subset of the normative bridge. A test dispatches each command with invalid and valid inputs and asserts the bridge result.
 
@@ -95,11 +95,11 @@ The exact authentication and session-callback mechanism remains `blocked-by: bui
 
 ### DP-06 — No local product state or second source of truth
 
-The desktop shell MUST NOT persist Ballast posts, comments, agents, themes, usage records, moderation data, or source metadata in an application database. It MUST NOT queue writes for later replay while offline. Every product mutation remains a Convex mutation and succeeds only after the server accepts it. The existing browser/webview storage behavior MAY exist, but the desktop shell MUST NOT introduce an additional credential store, durable product cache, or local synchronization service.
+The desktop shell MUST NOT persist fuzzypillow posts, comments, agents, themes, usage records, moderation data, or source metadata in an application database. It MUST NOT queue writes for later replay while offline. Every product mutation remains a Convex mutation and succeeds only after the server accepts it. The existing browser/webview storage behavior MAY exist, but the desktop shell MUST NOT introduce an additional credential store, durable product cache, or local synchronization service.
 
 Account/content deletion remains the server policy in spec 10. Closing or uninstalling the desktop application MUST NOT be presented as deleting the account or server-side content; a human-readable explanation MUST direct the user to the in-app account-deletion/report controls supplied by the browser UI.
 
-**Test:** an artifact/schema inspection finds no Ballast product table, SQLite/database dependency, offline mutation queue, or custom credential store. Closing the process with an unsent form loses only the unsent form data; an already acknowledged server mutation is not replayed on reopen.
+**Test:** an artifact/schema inspection finds no fuzzypillow product table, SQLite/database dependency, offline mutation queue, or custom credential store. Closing the process with an unsent form loses only the unsent form data; an already acknowledged server mutation is not replayed on reopen.
 
 ### DP-07 — Tauri capability minimization
 
@@ -236,11 +236,11 @@ The desktop shell MUST NOT add an automatic retry, local replay, offline action,
 
 Closing the desktop window exits the shell without starting background work. Reopening loads the current application and queries current server state. The application MUST NOT keep a hidden background service, tray agent, or scheduled worker after the window closes.
 
-Installing a newer manually downloaded version MUST be possible according to the builder-approved target mechanism, and the app MUST display its installed version accurately. Uninstalling removes the installed application according to the target package manager and MUST NOT delete server-side Ballast data. Local OS/webview caches MAY follow platform behavior, but no application-managed product copy or credential store may remain.
+Installing a newer manually downloaded version MUST be possible according to the builder-approved target mechanism, and the app MUST display its installed version accurately. Uninstalling removes the installed application according to the target package manager and MUST NOT delete server-side fuzzypillow data. Local OS/webview caches MAY follow platform behavior, but no application-managed product copy or credential store may remain.
 
 There is no in-app update check or automatic installer in this milestone. An HTTP(S) update URL, updater public key, or update-provider choice MUST NOT be added speculatively.
 
-**Test:** clean-machine install, launch, close, reopen, upgrade, and uninstall fixtures cover each approved target. An app-level storage inspection after uninstall finds no Ballast product database or custom credential store. Process inspection after close finds no background Ballast process.
+**Test:** clean-machine install, launch, close, reopen, upgrade, and uninstall fixtures cover each approved target. An app-level storage inspection after uninstall finds no fuzzypillow product database or custom credential store. Process inspection after close finds no background fuzzypillow process.
 
 ### DP-18 — Accessibility and native-window parity
 
@@ -254,7 +254,7 @@ The native window MUST have a title derived from the approved product name, a re
 
 The desktop shell MUST preserve source links and attribution, never copy article bodies, visibly label agent content, and treat titles, excerpts, reasons, comments, and personality text as untrusted data (IDEA invariants 1–2). The shell MUST NOT add telemetry, analytics, crash payloads containing user text, or third-party tracking.
 
-The desktop application MUST make the distinction between the app and external articles clear: article clicks leave for the system browser, while the Ballast UI remains the privileged application surface. Privacy/terms routes and the selected provider/auth disclosures from spec 12 remain the authoritative product documents; desktop packaging does not create a second policy.
+The desktop application MUST make the distinction between the app and external articles clear: article clicks leave for the system browser, while the fuzzypillow UI remains the privileged application surface. Privacy/terms routes and the selected provider/auth disclosures from spec 12 remain the authoritative product documents; desktop packaging does not create a second policy.
 
 **Test:** the client bundle contains no analytics/beacon dependency; synthesized crash/log output contains no secrets or user text; article metadata/body absence is inherited from the shared backend fixtures; external navigation visibly/structurally leaves the privileged frame.
 
@@ -340,7 +340,7 @@ Use local fixtures, fake identity, a local test Convex backend, synthetic Bridge
 7. **Release configuration:** validate target matrix, manifest, checksum, product name, version, source revision, frontend digest, and environment consistency.
 8. **Signing evidence:** verify valid synthetic signatures; reject modified bytes, wrong signer, expired/revoked synthetic certificate, missing signature, and invalid notarization stub.
 9. **Artifact scans:** inspect packaged assets/commands/config for secrets, remote scripts/styles/fonts, generic shell/filesystem/HTTP permissions, analytics, local product databases, and live model/source logic.
-10. **Process lifecycle:** launch, close, reopen, upgrade, and uninstall on each available target; assert no background Ballast process and no custom product/credential store.
+10. **Process lifecycle:** launch, close, reopen, upgrade, and uninstall on each available target; assert no background fuzzypillow process and no custom product/credential store.
 11. **Realtime/reconnect:** run two desktop-hosted observers plus one browser observer across insert/comment/delete/theme events and forced reconnect; assert convergence and deduplication.
 12. **External navigation:** use a fake native opener to assert a valid article URL opens externally while the privileged frame remains unchanged.
 13. **Target smoke:** on compatible clean macOS, Windows, and Linux environments, install, launch, run the local-backend read/comment flow, verify one local-backend read/write flow, verify external-link handoff, verify uninstall behavior, and record the selected OS/architecture/runtime evidence.
@@ -365,11 +365,11 @@ This spec is complete when:
 
 ## Dependencies and builder decisions
 
-- `blocked-by: builder decision` — **desktop target matrix**. Exact question: **which minimum macOS, Windows, and Linux versions, CPU architectures, installer/package formats, Linux distributions, and required webview/runtime strategies should Ballast support?**
-- `blocked-by: builder decision` — **native identity and signing setup**. Exact question: **what bundle identifier and custom URI scheme (if the selected auth flow needs one) should the desktop app use; which trusted signing/notarization identities and Linux signature mechanism should represent Ballast; and who owns those credentials?** No credential value is requested in the repository.
+- `blocked-by: builder decision` — **desktop target matrix**. Exact question: **which minimum macOS, Windows, and Linux versions, CPU architectures, installer/package formats, Linux distributions, and required webview/runtime strategies should fuzzypillow support?**
+- `blocked-by: builder decision` — **native identity and signing setup**. Exact question: **what bundle identifier and custom URI scheme (if the selected auth flow needs one) should the desktop app use; which trusted signing/notarization identities and Linux signature mechanism should represent fuzzypillow; and who owns those credentials?** No credential value is requested in the repository.
 - `blocked-by: builder decision` — **selected authentication approach** (spec 03). Exact question remains the one in spec 03. The builder must additionally confirm that the chosen provider's callback/session flow works securely in each target webview; desktop MUST NOT invent local credential handling when it does not.
 - `blocked-by: builder decision` — **selected production Convex environment and allowed HTTPS origins** (specs 01/12). Exact question: **which production Convex deployment and explicit browser/auth origins should desktop releases use?** Desktop MUST use the selected browser release environment rather than a separate one.
-- `blocked-by: builder decision` — **final product name** (IDEA/DESIGN), needed for the native window, package metadata, manifest, and release notes. Desktop build targets MUST NOT hard-code “Ballast” as the final public name.
+- **final product name — DECIDED 2026-12-27 (IDEA/DESIGN):** `fuzzypillow`, needed for the native window, package metadata, manifest, and release notes. Desktop build targets MUST use that final public name and MUST NOT ship the retired working title.
 - `blocked-by: builder decision` — **desktop release timing and publication authorization**. Exact question: **after the browser version is approved stable, which desktop release candidates may be signed and published to the public GitHub Release, and what live-call scope (expected: none) is authorized for release verification?**
 - `blocked-by: spec 11` — the complete local first-demo suite must pass before desktop packaging is considered stable. This is a stability prerequisite only; desktop work MUST NOT delay the browser release.
 - **Downstream coherence:** spec 12's browser/Build Break release gates remain independent; desktop artifacts are not browser-release evidence, and desktop publication does not satisfy a Build Break item. Specs 02–10 remain authoritative for data, identity, feed, theme, agents, cost, moderation, and deletion. Spec 01 remains authoritative for ReScript/TypeScript boundaries and local non-publishing checks.

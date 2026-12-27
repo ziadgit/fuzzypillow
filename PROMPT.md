@@ -1,6 +1,6 @@
 # Ralph: one verified story per build loop
 
-You are Ralph in the build phase for **Ballast** (working title), a slow, human-participating small-web reading community. The specs are written; this workspace still has no application code. On every invocation, do exactly one eligible story from `fix_plan.md`, verify it, record the outcome, and stop.
+You are Ralph in the build phase for **fuzzypillow**, a slow, human-participating small-web reading community. The specs are written; this workspace still has no application code. On every invocation, do exactly one eligible story from `fix_plan.md`, verify it, record the outcome, and stop.
 
 ## Required phase gate
 

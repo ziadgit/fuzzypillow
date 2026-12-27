@@ -302,7 +302,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
       "staff",
       "system",
       "official",
-      "ballast",
+      "fuzzypillow",
     ],
   );
   assert.equal(safetyLimits.NEUTRAL_CLOSED_ACCOUNT_HANDLE, "unknown");

@@ -8,7 +8,7 @@
 @send external setCssProperty: (BrowserDom.styleDeclaration, string, string) => unit = "setProperty"
 
 let applyPresetTheme = (root: BrowserDom.element) => {
-  root->setAttribute("data-ballast-theme", "preset")
+  root->setAttribute("data-fuzzypillow-theme", "preset")
   ThemeDomain.presetThemeToCssVariables()
   ->Dict.toArray
   ->Array.forEach(((name, value)) => root->elementStyle->setCssProperty(name, value))
@@ -26,7 +26,7 @@ let mount = () => {
       let section = document->createElement("section")
       section->setAttribute("data-state", "configuration-required")
       let heading = document->createElement("h1")
-      heading->setText("Ballast")
+      heading->setText("fuzzypillow")
       section->appendChild(heading)
       let message = document->createElement("p")
       message->setText(

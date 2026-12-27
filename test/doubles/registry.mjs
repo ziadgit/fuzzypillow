@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
-export const TEST_DOUBLE_REGISTRY_SENTINEL = "BALLAST_TEST_DOUBLE_REGISTRY";
+export const TEST_DOUBLE_REGISTRY_SENTINEL = "FUZZYPILLOW_TEST_DOUBLE_REGISTRY";
 
 const COUNTER_NAMES = Object.freeze(["modelCalls", "sourceFetches", "meteredRequests"]);
 const counters = Object.fromEntries(COUNTER_NAMES.map((name) => [name, 0]));
@@ -339,7 +339,7 @@ export function createLedgerSpy({ usageAccounts = [], usageReservations = [] } =
 export function createDisplayHandle(principalId) {
   if (!principalId) throw new TypeError("principalId is required for a display handle");
   const digest = createHash("sha256")
-    .update(`ballast-fake-display-handle\0${principalId}`)
+    .update(`fuzzypillow-fake-display-handle\0${principalId}`)
     .digest("hex")
     .slice(0, 12);
   return `reader_${digest}`;
@@ -362,7 +362,7 @@ const reservedDomain = (hostname) =>
 export function createSyntheticArticleFixture(overrides = {}) {
   const fixture = {
     sourceName: "Synthetic Fixture",
-    url: "https://example.com/ballast/synthetic-article",
+    url: "https://example.com/fuzzypillow/synthetic-article",
     title: "Synthetic article fixture",
     domain: "example.com",
     publishedAt: "2026-01-01T00:00:00.000Z",

@@ -1,6 +1,6 @@
 # Hackathon log
 
-- **Project:** Ballast
+- **Project:** fuzzypillow
 - **Event:** Build Break
 - **What it does:** A slow, human-participating reading room for discovering worthwhile small-web writing from a curated shelf.
 - **Live app:** not deployed

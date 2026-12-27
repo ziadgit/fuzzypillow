@@ -1,1 +1,1 @@
-let proofValue = () => "ballast-rescript-import-proof-v1"
+let proofValue = () => "fuzzypillow-rescript-import-proof-v1"

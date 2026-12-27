@@ -155,7 +155,7 @@ let createConvexReadingRoomSource = (address: string): ReadingRoomDomain.reading
   makeConvexReadingRoomSource(newConvexClient(address))
 
 let runtimeAddress = (): option<string> =>
-  switch Dict.get(globalObject, "BALLAST_CONVEX_URL") {
+  switch Dict.get(globalObject, "FUZZYPILLOW_CONVEX_URL") {
   | Some(JSON.String(address)) => Some(address)
   | _ =>
     try {

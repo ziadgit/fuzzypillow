@@ -1,6 +1,6 @@
-# Ballast
+# fuzzypillow
 
-Ballast is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, vendor-neutral identity/role boundaries, and the WorkOS AuthKit adapter. It does not select a model provider, article sources, a deployment, or other later builder gates.
+fuzzypillow is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, vendor-neutral identity/role boundaries, and the WorkOS AuthKit adapter. It does not select a model provider, article sources, a deployment, or other later builder gates.
 
 ## Requirements and setup
 
@@ -113,7 +113,7 @@ Both runner and progress paths make zero source fetches and zero model calls.
 
 `src/Rescript/ConvexReadingRoomSource.res` is the browser transport boundary over the installed Convex 1.52 `ConvexClient`. It subscribes to `publicFeed:publicFeed` and `publicFeed:publicLibrary`, listens for connection-state changes, and closes the client during teardown. The first-page request omits the optional cursor entirely; later pages pass the server's opaque cursor unchanged. Errors are shown as fixed human-readable text and never expose internal codes, document IDs, stacks, or provider details.
 
-The eventual host may provide the public Convex address as `VITE_CONVEX_URL` at build time or as `globalThis.BALLAST_CONVEX_URL` before the browser entry loads. The value is a public deployment address, not a credential. When no address is configured, the app renders an explicit configuration-required state instead of a fake or permanently empty Feed. A future host/release decision may configure it; this repository still creates no deployment and performs no network request during its checks.
+The eventual host may provide the public Convex address as `VITE_CONVEX_URL` at build time or as `globalThis.FUZZYPILLOW_CONVEX_URL` before the browser entry loads. The value is a public deployment address, not a credential. When no address is configured, the app renders an explicit configuration-required state instead of a fake or permanently empty Feed. A future host/release decision may configure it; this repository still creates no deployment and performs no network request during its checks.
 
 The Feed and Library are keyboard-operable, use list/article semantics and concise live regions, retain focus across live frame replacement, and render every imported string as plain text. They make no model call, article fetch, or other metered request.
 

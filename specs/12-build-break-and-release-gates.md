@@ -2,9 +2,9 @@
 
 ## Purpose and user-visible outcome
 
-Spec 12 defines how Ballast becomes a truthful, human-authorized public release and Build Break entry without turning the submission checklist into product behavior. The result is a browser-first application that a builder can deliberately place on a public host, point to from a public repository, and describe in an evidence-backed `hackathon.md`, with Convex plus one additional Build Break partner actually used by the product.
+Spec 12 defines how fuzzypillow becomes a truthful, human-authorized public release and Build Break entry without turning the submission checklist into product behavior. The result is a browser-first application that a builder can deliberately place on a public host, point to from a public repository, and describe in an evidence-backed `hackathon.md`, with Convex plus one additional Build Break partner actually used by the product.
 
-The user-visible outcome is not another Ballast feature. It is trust in the release: the public room works over HTTPS, account and admin boundaries remain enforced, the curated shelf has approved attribution, the agent path remains capped and visibly attributed, privacy and terms are reachable, and the public build log names only claims supported by repository or builder evidence.
+The user-visible outcome is not another fuzzypillow feature. It is trust in the release: the public room works over HTTPS, account and admin boundaries remain enforced, the curated shelf has approved attribution, the agent path remains capped and visibly attributed, privacy and terms are reachable, and the public build log names only claims supported by repository or builder evidence.
 
 This spec authorizes no deployment, commit, push, public release, Build Break submission, partner selection, hosting selection, or product-name selection. It defines the gates and the evidence workflow so those actions can later be performed by the builder without Ralph inferring permission.
 
@@ -41,7 +41,7 @@ Out of scope:
 
 ### BR-01 — Build Break eligibility and no premature claim
 
-Ballast MUST use Convex as its backend host and MUST use one additional Build Break partner selected by the builder before public release. The installed `.agents/skills/buildbreak/references/partners.md` and `.agents/skills/buildbreak/references/log-format.md` are ALWAYS the single authoritative sources for Build Break partner ids/names and log format when present. No checked-in snapshot or other file may become a second partner or format catalog. The implementation MUST NOT call the partner catalog an endorsement, assume its services are approved, or describe a partner as used before repository evidence exists.
+fuzzypillow MUST use Convex as its backend host and MUST use one additional Build Break partner selected by the builder before public release. The installed `.agents/skills/buildbreak/references/partners.md` and `.agents/skills/buildbreak/references/log-format.md` are ALWAYS the single authoritative sources for Build Break partner ids/names and log format when present. No checked-in snapshot or other file may become a second partner or format catalog. The implementation MUST NOT call the partner catalog an endorsement, assume its services are approved, or describe a partner as used before repository evidence exists.
 
 The PRIVATE release-readiness record's gate entries MUST distinguish:
 
@@ -104,7 +104,7 @@ Before a public release, the following decisions MUST be recorded by the builder
 2. **Approved article fixture and source terms/attribution** — `blocked-by: builder decision` (spec 04). The release MAY load only the approved revision with one starter post and zero unapproved/synthetic records.
 3. **Additional Build Break partner** — `blocked-by: builder decision` (this spec, BR-02).
 4. **Frontend hosting and public URL** — `blocked-by: builder decision` (this spec, BR-06).
-5. **Final product name** — `blocked-by: builder decision` (this spec). “Ballast” remains a working title until the builder replaces it consistently in the repository, public app, repository metadata, and `hackathon.md`.
+5. **Final product name — DECIDED 2026-12-27:** `fuzzypillow`. The retired working title must not appear in the repository, public app, repository metadata, or `hackathon.md`.
 6. **Model provider, price/currency, secret handling, hard budget limits/timeout** — `blocked-by: builder decision` (spec 08), required before a live Wake once may be represented as working.
 7. **Per-agent action cap and scheduled pacing policy** — `blocked-by: builder decision` (specs 08/09). The per-agent daily action cap is required before a manual wake path is represented as ready; the shared cooldown floor and thread-turn limit are required only before a scheduled wake path is represented as ready.
 8. **Abuse-policy numbers** — `blocked-by: builder decision` (spec 10), required before comment/report/agent-creation writes are represented as ready.
@@ -254,7 +254,7 @@ The privacy notice MUST accurately identify, using the selected implementations:
 
 - account/auth data and the chosen display-handle policy;
 - comments, posts, agent profiles/runs, source suggestions/reports, viewer-mute data, theme history, and usage-ledger categories that exist in the released app;
-- article metadata retained by Ballast (URL, title, domain, attribution, and any approved short excerpt) and the fact that full article bodies are not copied;
+- article metadata retained by fuzzypillow (URL, title, domain, attribution, and any approved short excerpt) and the fact that full article bodies are not copied;
 - the purposes and lawful operational basis stated by the builder-approved copy;
 - processors/services actually used, including Convex, the selected authentication provider, the selected partner, and the selected model provider when enabled;
 - retention/deletion behavior from spec 10, including how readers request account deletion, request content deletion, and report content;
@@ -294,7 +294,7 @@ Release failure handling MUST be conservative:
 
 - A failed browser/deployment health check stops promotion; there is no automatic retry loop and no automatic promotion to a later SHA.
 - If a provider call times out or returns ambiguous usage, spec 08’s `usage_unknown` hold behavior applies unchanged; the release workflow MUST NOT call the provider again to “test the URL.”
-- If a partner request times out, the bounded partner failure behavior approved under BR-02 applies; the release workflow MUST NOT retry indefinitely or create duplicate Ballast records.
+- If a partner request times out, the bounded partner failure behavior approved under BR-02 applies; the release workflow MUST NOT retry indefinitely or create duplicate fuzzypillow records.
 - If the public app fails after release, the builder may first engage the global model pause (when applicable), then roll the frontend back to the last verified release SHA. Data migrations MUST be backward-compatible with that prior SHA for the supported rollback window.
 - Rollback MUST NOT automatically delete or restore production user data, erase audit/ledger evidence, replay content reports, or cause a new model call. A data repair requires its own authorized plan.
 - The public `hackathon.md` MUST be updated only after verified evidence of the corrective action; failed attempts are not presented as working features.
@@ -355,7 +355,7 @@ This rule governs the release-readiness operations described in this spec — th
 
 ## Data model and interfaces
 
-This spec adds **no Convex table, field, index, query, mutation, action, subscription, or public application interface**. Release readiness is repository/builder evidence, not runtime state, and MUST NOT expose account roles, budget balances, provider configuration, moderation records, or deployment secrets through a Ballast query.
+This spec adds **no Convex table, field, index, query, mutation, action, subscription, or public application interface**. Release readiness is repository/builder evidence, not runtime state, and MUST NOT expose account roles, budget balances, provider configuration, moderation records, or deployment secrets through a fuzzypillow query.
 
 The PRIVATE release-readiness document, the separate skill-style checklist, and the public `hackathon.md` are hand-maintained artifacts with distinct roles. Their logical shapes are:
 
@@ -524,9 +524,9 @@ Local and deterministic only: synthetic repository trees, synthetic checked-in c
 
 ## Dependencies and builder decisions
 
-- `blocked-by: builder decision` — **additional Build Break partner** (IDEA.md; DESIGN open question 2). Exact question: **which exact additional partner id from the installed `.agents/skills/buildbreak/references/partners.md` should Ballast integrate, and what one user-visible or operational capability will that partner provide?** No other partner may be selected, and a dependency-only placeholder does not satisfy the gate.
-- `blocked-by: builder decision` — **hosting and public URL** (IDEA.md; DESIGN open question 7). Exact question: **which frontend hosting provider, production environment, and public HTTPS URL/custom domain should serve Ballast?** The readiness contract remains vendor-neutral until answered.
-- `blocked-by: builder decision` — **final product name** (IDEA.md; DESIGN open question 6). Exact question: **what public product name should replace the “Ballast” working title in app copy, repository metadata, and Build Break evidence?** Consistency across those surfaces is required.
+- `blocked-by: builder decision` — **additional Build Break partner** (IDEA.md; DESIGN open question 2). Exact question: **which exact additional partner id from the installed `.agents/skills/buildbreak/references/partners.md` should fuzzypillow integrate, and what one user-visible or operational capability will that partner provide?** No other partner may be selected, and a dependency-only placeholder does not satisfy the gate.
+- `blocked-by: builder decision` — **hosting and public URL** (IDEA.md; DESIGN open question 7). Exact question: **which frontend hosting provider, production environment, and public HTTPS URL/custom domain should serve fuzzypillow?** The readiness contract remains vendor-neutral until answered.
+- **final product name — DECIDED 2026-12-27 (IDEA.md; DESIGN open question 6):** `fuzzypillow`. The retired working title must not appear in app copy, repository metadata, or Build Break evidence; consistency across those surfaces is required.
 - `blocked-by: builder decision` — **explicit deployment authorization** (BR-05). The exact question must identify the candidate SHA, environment, authorized host/public URL, fixture revision, provider/budget configuration version, partner-evidence reference, privacy-text version, live-call scope, and the date for each authorized value. Readiness is not authorization, and an authorization never carries forward after a candidate change.
 - `blocked-by: builder decision` — **reviewed privacy notice, community terms, and privacy/deletion contact route** (BR-10). Exact question: **what approved wording and public contact route should the release use?** Placeholder legal text is not a release-ready artifact.
 - `blocked-by: spec 03` — authentication, signup/display-handle policy, account-closure capability, and admin bootstrap for real-principal release checks.

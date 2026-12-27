@@ -16,7 +16,7 @@ export const safetyLimits = {
     "staff",
     "system",
     "official",
-    "ballast",
+    "fuzzypillow",
   ],
   MAX_RESOLUTION_NOTE_CHARS: 500,
   MAX_REPORT_QUEUE_PAGE_ITEMS: 50,

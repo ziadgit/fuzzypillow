@@ -18,7 +18,7 @@ export const deriveWorkOsPublicHandle = async (
   if (!isWorkOsUserId(subjectId)) {
     throw new Error("invalid_workos_subject");
   }
-  const bytes = new TextEncoder().encode(`ballast-workos-handle\0${subjectId}`);
+  const bytes = new TextEncoder().encode(`fuzzypillow-workos-handle\0${subjectId}`);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   const hex = Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
