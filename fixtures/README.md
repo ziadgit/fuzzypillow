@@ -19,8 +19,10 @@ contain article bodies, credentials, or fetched content.
 
 `npm run import:local -- validate fixtures/approved-50-v1.json` checks the
 revision against the fixture-v1 validator: 50/50 rows accepted, zero issues.
-FP-013 owns the import itself; its zero-fetch, zero-model-call guarantee is
-what keeps the shelf link-only in practice.
+`npm run import:verify` runs that exact revision through the local Convex-test
+import boundary, then repeats the same content-addressed batch and checks the
+exact 50-record public projection. The verification uses a fake administrator,
+makes no source/model/metered request, and creates no Convex deployment.
 
 FP-009 supplies the fixture-v1 validator and a synthetic 50-row fixture in the
 local test suite. That synthetic fixture is test evidence, not source approval

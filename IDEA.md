@@ -56,7 +56,6 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 
 ## Open builder decisions
 
-- The approved 50-record article fixture and source terms/attribution (a candidate list of 50 records across 10 small-web sources is prepared and awaiting the builder's approval).
 - Reviewed privacy/terms copy and the approved privacy, deletion, and report contact route.
 - The final product name is **fuzzypillow** (decided 2026-12-27).
 - Desktop target matrix, bundle identity, and signing identities (deferred by the builder on 2026-12-27 — out of scope for this release).

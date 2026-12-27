@@ -1,6 +1,6 @@
 # fuzzypillow
 
-fuzzypillow is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, vendor-neutral identity/role boundaries, and the WorkOS AuthKit adapter. It does not select a model provider, article sources, a deployment, or other later builder gates.
+fuzzypillow is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, vendor-neutral identity/role boundaries, and the WorkOS AuthKit adapter. The builder-approved 50-record article fixture is installed and verified through the local import boundary; the code still creates no deployment and makes no live model or article-source request.
 
 ## Requirements and setup
 
@@ -27,6 +27,7 @@ npm ci
 | `npm run check` | Run every applicable local check and inspect the production artifact |
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |
 | `npm run import:local -- validate <fixture.json>` | Validate a local fixture and derive its content-addressed batch key without importing it |
+| `npm run import:verify` | Run the exact builder-approved fixture through the local Convex-test import and public-projection checks |
 | `npm run seed:local -- <article-id> --driver <module>` | Invoke the admin-gated starter-post seed through an injected local driver |
 
 Run the complete local verification after a clean install:
@@ -73,7 +74,7 @@ The first command compiles ReScript, type-checks the TypeScript boundary, and bu
 
 `src/Rescript/CatalogDomain.res` contains the pure WHATWG-compatible URL canonicalizer. It trims input, rejects non-HTTP(S) or credential-bearing URLs, normalizes host/default port/dot segments/IDNA, removes fragments, preserves queries (including a lone `?`), and returns a canonical host. `convex/catalog.ts` consumes that actual compiler output, exposes the single `importLimits` table, derives the 16-character SHA-256 `articlePublicId`, and validates complete fixture-v1 source manifests and rows. Published dates may be any positive epoch millisecond but cannot be more than 24 hours in the future.
 
-Fixture validation rejects a count other than 50, incomplete approval evidence, unknown or unapproved sources, internal duplicate URLs, public-ID collisions, and invalid URL/title/excerpt/date/language fields with stable reason codes. It reports every offending row before import and performs no fetch or model call. The checked-in `fixtures/` directory intentionally has no approved real-world fixture; `G-FIXTURE` and FP-013 own that later decision.
+Fixture validation rejects a count other than 50, incomplete approval evidence, unknown or unapproved sources, internal duplicate URLs, public-ID collisions, and invalid URL/title/excerpt/date/language fields with stable reason codes. It reports every offending row before import and performs no fetch or model call. `fixtures/approved-50-v1.json` is the builder-approved revision: exactly 50 records across 10 small-web sources, five per source, limited to links, titles, domains, source names, and the approved link-and-attribution metadata. It contains no excerpt, quoted passage, or article body.
 
 ## Closed theme domain and application engine
 
@@ -91,13 +92,14 @@ The chunk size is `importLimits.MAX_BATCH_CHUNK_RECORDS = 10`. One chunk writes 
 
 `scripts/import-runner.mjs` is the local operator runner. It validates the complete fixture before any transport call, derives `fixture-v1-<first 12 SHA-256 hex chars>` from the exact file bytes, sends only bounded chunks, and always resumes from the server-persisted count and opaque cursor. After a chunk error it performs at most one persisted-state reconciliation/resend; a stale cursor stops instead of competing with another runner. Validation output contains only stable codes, paths, row indexes, and outcomes—never source notes, URLs, titles, excerpts, or rejected row payloads.
 
-The runner accepts an injected local transport so its protocol can be tested without a deployment. No live transport is included: `G-AUTH`/FP-008 must first choose how a real administrator identity reaches the Convex boundary. The local command can still validate a fixture now:
+The runner accepts an injected local transport so its protocol can be tested without a deployment. The exact approved revision is exercised locally with `convex-test` and a fake administrator identity; it imports in five ten-row chunks, proves the same content-addressed batch is a no-op on re-import, and checks the exact public Library projection. This is a local verification against the product's real import boundary, not a deployment or production import:
 
 ```sh
-npm run import:local -- validate fixtures/<approved-fixture>.json
+npm run import:verify
+npm run import:local -- validate fixtures/approved-50-v1.json
 ```
 
-`convex/importProgress.ts` is the admin-only server projection. It reuses the existing admin authorization check and returns only state, committed counters, cursor, error code/summary, manifest digest, and timestamps; internal batch/article IDs, source-manifest notes, row outcomes, and article content never enter the frame. `src/Rescript/ImportProgress.res` provides the accessible live-region view and subscription adapter. It reads once and again on each invalidation, ignores stale asynchronous frames, and clears prior private data after denial, error, or unsubscribe. It is deliberately not mounted globally while authentication remains unconfigured; the provider-bound admin route will call the server projection on every reactive re-run after `G-AUTH`.
+`convex/importProgress.ts` is the admin-only server projection. It reuses the existing admin authorization check and returns only state, committed counters, cursor, error code/summary, manifest digest, and timestamps; internal batch/article IDs, source-manifest notes, row outcomes, and article content never enter the frame. `src/Rescript/ImportProgress.res` provides the accessible live-region view and subscription adapter. It reads once and again on each invalidation, ignores stale asynchronous frames, and clears prior private data after denial, error, or unsubscribe. It remains unmounted in the global browser shell until a provider-bound admin route is connected; that route will call the server projection on every reactive re-run.
 
 Both runner and progress paths make zero source fetches and zero model calls.
 
