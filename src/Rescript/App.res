@@ -22,6 +22,7 @@ let mount = () => {
     switch ConvexReadingRoomSource.runtimeReadingRoomSource() {
     | Some(source) =>
       let _ = ReadingRoomUi.mountReadingRoom(root, source)
+      let _ = source.initializeAuth()
     | None =>
       let section = document->createElement("section")
       section->setAttribute("data-state", "configuration-required")

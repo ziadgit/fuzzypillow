@@ -19,6 +19,12 @@ export type WorkOsSession = {
   subjectId: string;
 };
 
+export type WorkOsPkce = {
+  codeVerifier: string;
+  codeChallenge: string;
+  state: string;
+};
+
 export type WorkOsAuthorizationInput = {
   redirectUri: string;
   codeChallenge: string;
@@ -121,6 +127,29 @@ export const workOsUserExists = async (
   } catch {
     return false;
   }
+};
+
+const toBase64Url = (bytes: Uint8Array): string => {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+};
+
+/** Create one bounded PKCE verifier/challenge pair for a browser redirect. */
+export const createWorkOsPkce = async (): Promise<WorkOsPkce> => {
+  const verifier = toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(verifier),
+  );
+  return {
+    codeVerifier: verifier,
+    codeChallenge: toBase64Url(new Uint8Array(digest)),
+    state: toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(32))),
+  };
 };
 
 const isPrintableToken = (value: string): boolean =>

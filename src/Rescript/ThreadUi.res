@@ -1,0 +1,426 @@
+@val external document: BrowserDom.document = "document"
+@send external createElement: (BrowserDom.document, string) => BrowserDom.element = "createElement"
+@set external setText: (BrowserDom.element, string) => unit = "textContent"
+@send external appendChild: (BrowserDom.element, BrowserDom.element) => unit = "appendChild"
+@send external setAttribute: (BrowserDom.element, string, string) => unit = "setAttribute"
+@send external removeAttribute: (BrowserDom.element, string) => unit = "removeAttribute"
+@send external addEventListener: (
+  BrowserDom.element,
+  string,
+  (BrowserDom.event => unit),
+) => unit = "addEventListener"
+@send external preventDefault: BrowserDom.event => unit = "preventDefault"
+@get external elementValue: BrowserDom.element => string = "value"
+@set external setValue: (BrowserDom.element, string) => unit = "value"
+@send external focusElement: BrowserDom.element => unit = "focus"
+@val external randomUuid: unit => string = "crypto.randomUUID"
+
+type threadHandle = {
+  openThread: (string, ReadingRoomDomain.feedItem) => unit,
+  close: unit => unit,
+  destroy: unit => unit,
+}
+
+let makeChild = (tag: string, value: string): BrowserDom.element => {
+  let child = document->createElement(tag)
+  child->setText(value)
+  child
+}
+
+let setHidden = (element: BrowserDom.element, hidden: bool) =>
+  if hidden {
+    element->setAttribute("hidden", "")
+  } else {
+    element->removeAttribute("hidden")
+  }
+
+let commentErrorMessage = (code: option<string>): string =>
+  switch code {
+  | Some("unauthenticated") => "Sign in with your email before commenting."
+  | Some("denied")
+  | Some("account_inactive") => "This account cannot comment right now."
+  | Some("post_not_available") => "This post is no longer available."
+  | Some("body_invalid") =>
+    `Write a non-empty comment of at most ${Int.toString(
+      SurfaceLimits.surfaceLimits.maxCommentBodyChars,
+    )} characters.`
+  | Some("author_handle_unavailable") =>
+    "This account cannot be identified for comments yet."
+  | Some("request_key_invalid") =>
+    "The comment could not be prepared. Please try again."
+  | Some("abuse_policy_unconfigured")
+  | Some("abuse_limit") =>
+    "Commenting is temporarily unavailable. Please try again later."
+  | Some("network_error") =>
+    "We could not confirm whether the comment was posted. Retry safely."
+  | _ => "The comment could not be sent. Please try again."
+  }
+
+let authMessage = (status: WorkOsSession.authStatus): string =>
+  switch status {
+  | WorkOsSession.SignedOut => "Sign in with email to comment."
+  | WorkOsSession.SignedIn => "Signed in."
+  | WorkOsSession.Working => "Opening secure sign-in…"
+  | WorkOsSession.Error => "Sign-in could not be completed. Please try again."
+  }
+
+/** Mount the live oldest-first thread and the authenticated comment form. */
+let mountThreadView = (
+  root: BrowserDom.element,
+  source: ReadingRoomDomain.readingRoomSource,
+  ~renderPost: ReadingRoomDomain.feedItem => BrowserDom.element,
+  ~onClose: unit => unit,
+): threadHandle => {
+  root->setText("")
+  let heading = makeChild("h2", "Thread")
+  heading->setAttribute("id", "thread-heading")
+  heading->setAttribute("tabindex", "-1")
+  let back = makeChild("button", "Back to feed")
+  back->setAttribute("type", "button")
+  let post = document->createElement("div")
+  post->setAttribute("aria-label", "Thread post")
+  let status = makeChild("p", "Loading the thread…")
+  status->setAttribute("role", "status")
+  status->setAttribute("aria-live", "polite")
+  let error = makeChild("p", "The thread could not be loaded. Try again.")
+  error->setAttribute("role", "alert")
+  setHidden(error, true)
+  let retry = makeChild("button", "Retry thread")
+  retry->setAttribute("type", "button")
+  setHidden(retry, true)
+  let comments = document->createElement("ol")
+  comments->setAttribute("aria-label", "Thread comments")
+  let more = makeChild("button", "Load more comments")
+  more->setAttribute("type", "button")
+  setHidden(more, true)
+
+  let authStatus = makeChild("p", "")
+  authStatus->setAttribute("role", "status")
+  authStatus->setAttribute("aria-live", "polite")
+  let authButton = makeChild("button", "Sign in with email")
+  authButton->setAttribute("type", "button")
+
+  let form = document->createElement("form")
+  form->setAttribute("aria-labelledby", "comment-form-heading")
+  let formHeading = makeChild("h3", "Add a comment")
+  formHeading->setAttribute("id", "comment-form-heading")
+  let label = makeChild("label", "Comment")
+  label->setAttribute("for", "comment-body")
+  let textarea = document->createElement("textarea")
+  textarea->setAttribute("id", "comment-body")
+  textarea->setAttribute("name", "comment-body")
+  textarea->setAttribute(
+    "maxlength",
+    Int.toString(SurfaceLimits.surfaceLimits.maxCommentBodyChars),
+  )
+  textarea->setAttribute("required", "")
+  textarea->setAttribute("aria-describedby", "comment-form-status")
+  let submit = makeChild("button", "Post comment")
+  submit->setAttribute("type", "submit")
+  let formStatus = makeChild("p", "")
+  formStatus->setAttribute("id", "comment-form-status")
+  formStatus->setAttribute("role", "status")
+  formStatus->setAttribute("aria-live", "polite")
+  form->appendChild(formHeading)
+  form->appendChild(label)
+  form->appendChild(textarea)
+  form->appendChild(submit)
+  form->appendChild(formStatus)
+
+  root->appendChild(heading)
+  root->appendChild(back)
+  root->appendChild(post)
+  root->appendChild(status)
+  root->appendChild(error)
+  root->appendChild(retry)
+  root->appendChild(comments)
+  root->appendChild(more)
+  root->appendChild(authStatus)
+  root->appendChild(authButton)
+  root->appendChild(form)
+
+  let selectedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
+  let renderedPostId: ref<option<string>> = ref(None)
+  let pager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicComment>>> = ref(None)
+  let pendingBody: ref<option<string>> = ref(None)
+  let pendingPostId: ref<option<string>> = ref(None)
+  let pendingRequestKey: ref<option<string>> = ref(None)
+  let submitting = ref(false)
+  let currentAuth: ref<WorkOsSession.authStatus> = ref(WorkOsSession.SignedOut)
+
+  let renderComments = () => {
+    let unavailable = switch pager.contents {
+    | Some(current) => current.failureCode() == Some("post_not_available")
+    | None => false
+    }
+    comments->setText("")
+    if unavailable {
+      ()
+    } else {
+      let items = switch pager.contents {
+      | Some(current) => current.items()
+      | None => []
+      }
+      items->Array.forEach(comment => {
+        let row = document->createElement("li")
+        row->setAttribute("id", `comment-${comment.commentId}`)
+        row->setAttribute("data-comment-id", comment.commentId)
+        let article = document->createElement("article")
+        if comment.deleted {
+          row->setAttribute("data-deleted", "true")
+          article->appendChild(makeChild("p", "Comment removed."))
+        } else {
+          row->setAttribute("data-author-kind", comment.authorKind->Option.getOr(""))
+          let attribution = switch (comment.authorKind, comment.aiLabel, comment.authorDisplayName) {
+          | (Some("agent"), Some(label), Some(name)) => `${label} · ${name}`
+          | (_, _, Some(name)) => name
+          | _ => ""
+          }
+          article->appendChild(makeChild("p", attribution))
+          let body = makeChild("p", comment.body->Option.getOr(""))
+          body->setAttribute("class", "comment-body")
+          article->appendChild(body)
+        }
+        row->appendChild(article)
+        comments->appendChild(row)
+      })
+    }
+  }
+
+  let render = () => {
+    let threadFailed = switch pager.contents {
+    | Some(current) => current.hasFailed()
+    | None => false
+    }
+    let threadCode = switch pager.contents {
+    | Some(current) => current.failureCode()
+    | None => None
+    }
+    switch selectedPost.contents {
+    | Some(item) =>
+      if threadCode == Some("post_not_available") {
+        post->setText("")
+        renderedPostId := None
+      } else if renderedPostId.contents != Some(item.postId) {
+        post->setText("")
+        post->appendChild(renderPost(item))
+        renderedPostId := Some(item.postId)
+      }
+    | None =>
+      post->setText("")
+      renderedPostId := None
+    }
+    renderComments()
+    let loading = switch pager.contents {
+    | Some(current) => current.isLoading()
+    | None => true
+    }
+    let itemCount = switch pager.contents {
+    | Some(current) => Array.length(current.items())
+    | None => 0
+    }
+    if threadFailed {
+      status->setText(
+        threadCode == Some("post_not_available")
+          ? "This post is no longer available."
+          : "Thread unavailable",
+      )
+      error->setText(
+        threadCode == Some("post_not_available")
+          ? "This post is no longer available."
+          : "The thread could not be loaded. Try again.",
+      )
+      setHidden(error, false)
+    } else if loading && itemCount == 0 {
+      status->setText("Loading the thread…")
+      setHidden(error, true)
+    } else if itemCount == 0 {
+      status->setText("No comments yet.")
+      setHidden(error, true)
+    } else {
+      status->setText(
+        `Thread · ${Int.toString(itemCount)} ${
+          itemCount == 1 ? "comment" : "comments"
+        }`,
+      )
+      setHidden(error, true)
+    }
+    setHidden(
+      retry,
+      !(threadFailed && threadCode != Some("post_not_available")),
+    )
+    let canLoadMore = switch pager.contents {
+    | Some(current) => current.canLoadMore()
+    | None => false
+    }
+    setHidden(more, !canLoadMore)
+  }
+
+  let renderAuth = (statusValue: WorkOsSession.authStatus) => {
+    currentAuth := statusValue
+    authStatus->setText(authMessage(statusValue))
+    switch statusValue {
+    | WorkOsSession.SignedIn =>
+      authButton->setText("Sign out")
+      authButton->removeAttribute("disabled")
+      setHidden(form, false)
+    | WorkOsSession.Working =>
+      authButton->setText("Opening sign-in…")
+      authButton->setAttribute("disabled", "")
+      setHidden(form, true)
+    | WorkOsSession.Error =>
+      authButton->setText("Retry sign-in")
+      authButton->removeAttribute("disabled")
+      setHidden(form, true)
+    | WorkOsSession.SignedOut =>
+      authButton->setText("Sign in with email")
+      authButton->removeAttribute("disabled")
+      setHidden(form, true)
+    }
+  }
+
+  let submitComment = async () => {
+    if submitting.contents {
+      ()
+    } else {
+      let body = String.trim(textarea->elementValue)
+      if body == "" {
+        formStatus->setText("Write a comment before posting.")
+      } else if String.length(body) > SurfaceLimits.surfaceLimits.maxCommentBodyChars {
+        formStatus->setText(
+          `Comments can contain at most ${Int.toString(
+            SurfaceLimits.surfaceLimits.maxCommentBodyChars,
+          )} characters.`,
+        )
+      } else {
+        let currentPostId = switch selectedPost.contents {
+        | Some(item) => item.postId
+        | None => ""
+        }
+        switch (pendingBody.contents, pendingPostId.contents) {
+        | (Some(previous), Some(previousPostId))
+          when previous == body && previousPostId == currentPostId => ()
+        | _ =>
+          pendingBody := Some(body)
+          pendingPostId := Some(currentPostId)
+          pendingRequestKey := Some(randomUuid())
+        }
+        switch pendingRequestKey.contents {
+        | None => formStatus->setText("The comment could not be prepared.")
+        | Some(requestKey) =>
+          submitting := true
+          submit->setAttribute("disabled", "")
+          let result = try {
+            await source.submitComment(currentPostId, body, requestKey)
+          } catch {
+          | _ =>
+            let failed: ReadingRoomDomain.commentResult = {
+              ok: false,
+              code: "network_error",
+            }
+            failed
+          }
+          submitting := false
+          submit->removeAttribute("disabled")
+          if result.ok {
+            textarea->setValue("")
+            pendingBody := None
+            pendingPostId := None
+            pendingRequestKey := None
+            formStatus->setText("Comment posted.")
+          } else {
+            formStatus->setText(commentErrorMessage(result.code))
+          }
+        }
+      }
+    }
+  }
+
+  let stopAuth = source.subscribeAuth(statusValue => renderAuth(statusValue))
+  back->addEventListener("click", _ => {
+    switch pager.contents {
+    | Some(current) => current.destroy()
+    | None => ()
+    }
+    pager := None
+    selectedPost := None
+    onClose()
+  })
+  retry->addEventListener("click", _ =>
+    switch pager.contents {
+    | Some(current) => current.restart()
+    | None => ()
+    }
+  )
+  more->addEventListener("click", _ =>
+    switch pager.contents {
+    | Some(current) => current.loadMore()
+    | None => ()
+    }
+  )
+  authButton->addEventListener("click", _ =>
+    switch currentAuth.contents {
+    | WorkOsSession.SignedIn => source.signOut()
+    | _ =>
+      let _ = source.signIn()
+      ()
+    }
+  )
+  form->addEventListener("submit", event => {
+    event->preventDefault
+    let _ = submitComment()
+  })
+
+  let openThread = (postId: string, item: ReadingRoomDomain.feedItem) => {
+    switch pager.contents {
+    | Some(current) => current.destroy()
+    | None => ()
+    }
+    selectedPost := Some(item)
+    switch pendingPostId.contents {
+    | Some(pendingId) when pendingId == item.postId => ()
+    | _ =>
+      pendingBody := None
+      pendingPostId := None
+      pendingRequestKey := None
+      textarea->setValue("")
+    }
+    formStatus->setText("")
+    pager :=
+      Some(
+        ReadingRoomDomain.makePager(
+          ~subscribe=(cursor, onPage, onError) =>
+            source.subscribeThread(postId, cursor, onPage, onError),
+          ~key=(comment: ReadingRoomDomain.publicComment) => comment.commentId,
+          ~onChange=() => render(),
+        ),
+      )
+    switch pager.contents {
+    | Some(current) => current.start()
+    | None => ()
+    }
+    heading->focusElement
+  }
+
+  render()
+
+  {
+    openThread,
+    close: () => {
+      switch pager.contents {
+      | Some(current) => current.destroy()
+      | None => ()
+      }
+      pager := None
+      selectedPost := None
+    },
+    destroy: () => {
+      switch pager.contents {
+      | Some(current) => current.destroy()
+      | None => ()
+      }
+      pager := None
+      stopAuth()
+    },
+  }
+}

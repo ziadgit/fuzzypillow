@@ -17,6 +17,7 @@ import {
 } from "../.artifacts/convex/workosIdentity.mjs";
 import {
   createWorkOsGateway,
+  createWorkOsPkce,
   createWorkOsSignupUrl,
   deleteWorkOsAccount,
   exchangeWorkOsCode,
@@ -99,6 +100,25 @@ test("pins a fail-closed WorkOS custom-JWT provider contract", () => {
     () => readWorkOsConfig({ WORKOS_CLIENT_ID: clientId }),
     /configuration is missing/,
   );
+});
+
+test("creates one bounded PKCE verifier, challenge, and state without a provider call", async () => {
+  const pkce = await createWorkOsPkce();
+  assert.match(pkce.codeVerifier, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(pkce.codeChallenge, /^[A-Za-z0-9_-]{43}$/);
+  assert.match(pkce.state, /^[A-Za-z0-9_-]{43}$/);
+  const digest = new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(pkce.codeVerifier),
+    ),
+  );
+  const expectedChallenge = Buffer.from(digest)
+    .toString("base64url");
+  assert.equal(pkce.codeChallenge, expectedChallenge);
+  const second = await createWorkOsPkce();
+  assert.notEqual(second.codeVerifier, pkce.codeVerifier);
+  assert.notEqual(second.state, pkce.state);
 });
 
 test("uses the scripted WorkOS gateway for open signup, session, and closure", async () => {
@@ -500,6 +520,9 @@ test("publishes only the WorkOS-backed comment boundary and server-derived handl
     assert.equal(workosAuth.deleteWorkOsAccountForClosure.isInternal, true);
     assert.equal(workosAuth.grantWorkOsAdminInternal.isInternal, true);
     assert.equal(workosAuth.createHumanComment.isPublic, true);
+    assert.equal(workosAuth.createWorkOsSignInAction.isPublic, true);
+    assert.equal(workosAuth.exchangeWorkOsSessionAction.isPublic, true);
+    assert.equal(workosAuth.refreshWorkOsSessionAction.isPublic, true);
   } finally {
     if (previousClientId === undefined) delete process.env.WORKOS_CLIENT_ID;
     else process.env.WORKOS_CLIENT_ID = previousClientId;
@@ -610,5 +633,25 @@ test("keeps WorkOS secrets and server modules out of the browser boundary", asyn
   assert.ok(!browserBundle.includes("WORKOS_API_KEY"));
   assert.ok(!browserBundle.includes("WORKOS_CLIENT_ID"));
   assert.ok(!browserBundle.includes("@workos-inc/node"));
-  assert.ok(!browserBundle.includes("workosAuth:"));
+  const allowedReferences = new Set([
+    "workosAuth:createHumanComment",
+    "workosAuth:createWorkOsSignInAction",
+    "workosAuth:exchangeWorkOsSessionAction",
+    "workosAuth:refreshWorkOsSessionAction",
+  ]);
+  const referenced = new Set(browserBundle.match(/workosAuth:[A-Za-z0-9_]+/g) ?? []);
+  for (const reference of allowedReferences) {
+    assert.ok(referenced.has(reference), `missing ${reference}`);
+  }
+  for (const reference of referenced) {
+    assert.ok(allowedReferences.has(reference), `unexpected ${reference}`);
+  }
+  assert.ok(!browserBundle.includes("authorSubjectId"));
+  const browserSource = await readFile(
+    new URL("../src/Rescript/ConvexReadingRoomSource.res", import.meta.url),
+    "utf8",
+  );
+  assert.ok(!browserSource.includes("setAdminAuth"));
+  assert.ok(!browserSource.includes("authorSubjectId"));
+  assert.ok(!browserSource.includes("subjectId"));
 });

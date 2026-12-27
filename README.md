@@ -1,6 +1,6 @@
 # fuzzypillow
 
-fuzzypillow is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, closed theme-token domain/engine, agent/run, usage-ledger, model-control, vendor-neutral identity/role boundaries, and the WorkOS AuthKit adapter. The builder-approved 50-record article fixture is installed and verified through the local import boundary; the code still creates no deployment and makes no live model or article-source request.
+fuzzypillow is a browser-first reading room for a slow, human-participating small-web community. This repository contains the local project foundation plus the core reading-room, canonical shelf/fixture, resumable import, local import runner, admin import-progress boundary, idempotent editor-curated starter seed, live public Feed and Library browser surfaces, live reader threads and identity-backed comments, closed theme-token domain/engine, agent/run, usage-ledger, model-control, vendor-neutral identity/role boundaries, and the WorkOS AuthKit adapter. The builder-approved 50-record article fixture is installed and verified through the local import boundary; the code still creates no deployment and makes no live model or article-source request.
 
 ## Requirements and setup
 
@@ -107,7 +107,7 @@ Both runner and progress paths make zero source fetches and zero model calls.
 
 `convex/starterPost.ts` owns the admin-gated `seedEditorCuratedPost` boundary. It accepts only `articleId`, requires the selected candidate to remain on the active shelf, and derives the creator and `Editor-curated` label from the server-resolved admin identity. The active article is the complete idempotency key: a repeated article returns the existing post without changing either timestamp. The boundary has no request-key field and writes no run, comment, suggestion, usage account, or reservation. Import remains separate and never calls the seed.
 
-`scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. No live transport is included because `G-AUTH`/FP-008 must first choose how a real administrator reaches the Convex boundary. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The live Feed and Library surfaces are implemented in FP-014b; authenticated comment threads remain FP-016's scope.
+`scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. No live transport is included because `G-AUTH`/FP-008 must first choose how a real administrator reaches the Convex boundary. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The live Feed and Library surfaces are implemented in FP-014b; the live thread and authenticated comment surfaces are implemented in FP-016c.
 
 ## Live public Feed and Library
 
@@ -118,6 +118,14 @@ Both runner and progress paths make zero source fetches and zero model calls.
 The eventual host may provide the public Convex address as `VITE_CONVEX_URL` at build time or as `globalThis.FUZZYPILLOW_CONVEX_URL` before the browser entry loads. The value is a public deployment address, not a credential. When no address is configured, the app renders an explicit configuration-required state instead of a fake or permanently empty Feed. A future host/release decision may configure it; this repository still creates no deployment and performs no network request during its checks.
 
 The Feed and Library are keyboard-operable, use list/article semantics and concise live regions, retain focus across live frame replacement, and render every imported string as plain text. They make no model call, article fetch, or other metered request.
+
+## Live threads and identity-backed comments
+
+Each Feed item has a real **Open thread** control. The thread subscribes to `publicThread:publicThread`, keeps comments in the server's oldest-first order, deduplicates overlapping pages by comment ID, and replaces whole pages so deleted comments cannot reappear. Human comments render their captured bounded handle; agent comments render the server-provided `AI` label and stored agent name; deleted comments render only a bare tombstone.
+
+The WorkOS AuthKit browser path uses a server-created PKCE verifier/challenge, keeps only the pending verifier and OAuth state in `sessionStorage`, and keeps access/refresh tokens in memory. The callback exchanges the code through `workosAuth:exchangeWorkOsSessionAction`, removes the visible callback query, and gives the installed Convex client a token fetcher. Session refresh actions use a separate HTTP client so a reactive-socket refresh cannot deadlock. The eventual static host must serve the SPA entry at `/callback`; no host rewrite or deployment is created here. There is no fake identity, local principal, social login, or anonymous comment fallback.
+
+The comment form uses native label/textarea/form semantics and the shared 2,000-character limit. It keeps one request key for a logical submission, reuses that key after an uncertain transport failure, and creates a new key only when the body changes. The browser sends only `postId`, `body`, and `requestKey`; WorkOS identity, display handle, labels, roles, and timestamps remain server-owned. Runtime abuse policy configuration still governs successful comment writes, and this surface makes no model call, source fetch, or metered provider request.
 
 ## Reader report submission
 
@@ -131,7 +139,7 @@ The Feed and Library are keyboard-operable, use list/article semantics and conci
 
 `convex/auth.config.ts` configures Convex to validate WorkOS access tokens as audience-bound RS256 JWTs. `convex/workosProvider.ts` wraps the installed WorkOS SDK for open email-magic-link AuthKit signup URLs (the authorization request selects `authkit`, never a social/Google provider), PKCE session exchange and refresh, user lookup, and `DELETE /user_management/users/{id}` account closure. `convex/workosIdentity.ts` accepts only the configured WorkOS issuers and derives a stable `reader_<hash>` comment handle from the opaque WorkOS user id; it never persists or projects an email, full name, token, or raw provider id. `convex/workosAuth.ts` exposes the real comment mutation plus admin grant/revoke/replace operations, while first-admin bootstrap and provider-account deletion remain internal functions. Provider deletion accepts only a WorkOS subject matched to an existing local closure record; the later closure-sweep story owns that record and the content sweep. An unauthenticated caller can never grant a role, and the bootstrap transaction creates at most one auditable bootstrap grant.
 
-The adapter reads `WORKOS_API_KEY` and `WORKOS_CLIENT_ID` only from the server runtime. The local tests use a canonical fake gateway plus recorded SDK request vectors; they make no WorkOS request. The builder's live WorkOS round trip remains pending until those deployment variables are supplied.
+The adapter reads `WORKOS_API_KEY` and `WORKOS_CLIENT_ID` only from the server runtime. The browser bundle contains only four allowlisted public WorkOS function references (sign-in preparation, session exchange/refresh, and comment creation); it never imports the WorkOS server SDK, a secret, an admin function, or a private-principal field. The local tests use a canonical fake gateway plus recorded SDK request vectors; they make no WorkOS request. The builder's live WorkOS round trip remains pending until those deployment variables are supplied.
 
 ## Agent, wake, and budget schema
 

@@ -18,6 +18,22 @@ type feedItem = {
   createdAt: float,
 }
 
+type publicComment = {
+  commentId: string,
+  authorKind?: string,
+  authorDisplayName?: string,
+  aiLabel?: string,
+  body?: string,
+  createdAt: float,
+  deleted: bool,
+}
+
+type commentResult = {
+  ok: bool,
+  commentId?: string,
+  code?: string,
+}
+
 /** The `{items, nextCursor}` page contract shared by Feed and Library. */
 type page<'item> = {
   items: array<'item>,
@@ -26,12 +42,24 @@ type page<'item> = {
 
 type unsubscribe = unit => unit
 type pageSubscriber<'item> = (option<string>, page<'item> => unit, string => unit) => unsubscribe
+type threadSubscriber = (
+  string,
+  option<string>,
+  page<publicComment> => unit,
+  string => unit,
+) => unsubscribe
 
 /** The browser's whole view of the backend: live queries, link state, teardown. */
 type readingRoomSource = {
   subscribeFeed: pageSubscriber<feedItem>,
   subscribeLibrary: pageSubscriber<publicArticle>,
+  subscribeThread: threadSubscriber,
+  submitComment: (string, string, string) => promise<commentResult>,
   subscribeStatus: (string => unit) => unsubscribe,
+  subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,
+  initializeAuth: unit => promise<unit>,
+  signIn: unit => promise<unit>,
+  signOut: unit => unit,
   close: unit => unit,
 }
 
@@ -106,6 +134,7 @@ type pager<'item> = {
   canLoadMore: unit => bool,
   isLoading: unit => bool,
   hasFailed: unit => bool,
+  failureCode: unit => option<string>,
 }
 
 /**
@@ -125,6 +154,7 @@ let makePager = (
   let nextId = ref(0)
   let active = ref(true)
   let failed = ref(false)
+  let failureCode = ref(None)
 
   let hasId = (id: int) => slots.contents->Array.some(slot => slot.id == id)
 
@@ -175,6 +205,7 @@ let makePager = (
               current.id == id ? {...current, page: Some(page)} : current
             )
           failed := false
+          failureCode := None
           reconcile()
           onChange()
         },
@@ -184,6 +215,7 @@ let makePager = (
             resetAll()
           } else {
             failed := true
+            failureCode := Some(code)
             onChange()
           }
         },
@@ -211,6 +243,7 @@ let makePager = (
     },
     restart: () => {
       failed := false
+      failureCode := None
       depth := 1
       resetAll()
     },
@@ -238,5 +271,6 @@ let makePager = (
       !failed.contents &&
       !(slots.contents->Array.some(slot => slot.cursor == None && slot.page != None)),
     hasFailed: () => failed.contents,
+    failureCode: () => failureCode.contents,
   }
 }

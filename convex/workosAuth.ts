@@ -28,6 +28,7 @@ import {
 } from "./identity";
 import {
   createWorkOsGateway,
+  createWorkOsPkce,
   createWorkOsSignupUrl,
   deleteWorkOsAccount,
   exchangeWorkOsCode,
@@ -146,6 +147,34 @@ export const createWorkOsSignupUrlAction = actionGeneric({
   handler: async (_ctx, args) => {
     const config = readRuntimeWorkOsConfig();
     return createWorkOsSignupUrl(createWorkOsGateway(config), config, args);
+  },
+});
+
+export const createWorkOsSignInAction = actionGeneric({
+  args: {
+    redirectUri: v.string(),
+  },
+  returns: v.object({
+    authorizationUrl: v.string(),
+    codeVerifier: v.string(),
+    state: v.string(),
+  }),
+  handler: async (_ctx, args) => {
+    const config = readRuntimeWorkOsConfig();
+    const pkce = await createWorkOsPkce();
+    return {
+      authorizationUrl: createWorkOsSignupUrl(
+        createWorkOsGateway(config),
+        config,
+        {
+          redirectUri: args.redirectUri,
+          codeChallenge: pkce.codeChallenge,
+          state: pkce.state,
+        },
+      ),
+      codeVerifier: pkce.codeVerifier,
+      state: pkce.state,
+    };
   },
 });
 

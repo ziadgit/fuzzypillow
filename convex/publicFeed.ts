@@ -7,15 +7,16 @@ import {
   type ReadingRoomDataModel,
 } from "./readingRoom";
 import { makePublicOrderKey, type PostId } from "./publicOrder";
+import { surfaceLimits as sharedSurfaceLimits } from "../lib/es6/src/Rescript/SurfaceLimits.res.mjs";
 
 export const surfaceLimits = Object.freeze({
-  MAX_FEED_PAGE_ITEMS: 20,
-  MAX_LIBRARY_PAGE_ITEMS: 50,
-  MAX_THREAD_PAGE_ITEMS: 50,
-  MAX_COMMENT_BODY_CHARS: 2_000,
-  MAX_REPORT_NOTE_CHARS: 500,
-  MAX_REQUEST_KEY_CHARS: 128,
-  MAX_CURSOR_CHARS: 1_024,
+  MAX_FEED_PAGE_ITEMS: sharedSurfaceLimits.maxFeedPageItems,
+  MAX_LIBRARY_PAGE_ITEMS: sharedSurfaceLimits.maxLibraryPageItems,
+  MAX_THREAD_PAGE_ITEMS: sharedSurfaceLimits.maxThreadPageItems,
+  MAX_COMMENT_BODY_CHARS: sharedSurfaceLimits.maxCommentBodyChars,
+  MAX_REPORT_NOTE_CHARS: sharedSurfaceLimits.maxReportNoteChars,
+  MAX_REQUEST_KEY_CHARS: sharedSurfaceLimits.maxRequestKeyChars,
+  MAX_CURSOR_CHARS: sharedSurfaceLimits.maxCursorChars,
 });
 
 export type PublicQueryErrorCode = "cursor_invalid" | "limit_invalid";

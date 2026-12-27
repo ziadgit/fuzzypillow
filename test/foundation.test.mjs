@@ -87,7 +87,7 @@ test("verifies the foundation outside a git work tree", async () => {
   );
   await writeFile(path.join(workspace, "dist/index.html"), "<!doctype html><title>fuzzypillow</title>");
   const browserBundle =
-    'export const value = "publicFeed:publicFeed publicFeed:publicLibrary FUZZYPILLOW_CONVEX_URL data-fuzzypillow-theme --b-background setProperty";\n';
+    'export const value = "publicFeed:publicFeed publicFeed:publicLibrary publicThread:publicThread workosAuth:createHumanComment FUZZYPILLOW_CONVEX_URL data-fuzzypillow-theme --b-background setProperty";\n';
   await writeFile(
     path.join(workspace, "dist/assets/index-test.js"),
     browserBundle,

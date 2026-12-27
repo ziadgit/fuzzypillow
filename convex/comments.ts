@@ -109,9 +109,9 @@ const validateCreateCommentArgs = (rawArgs: unknown): CreateCommentArgs => {
 };
 
 /**
- * Human comment mutation boundary. It remains vendor-neutral and is not exposed
- * as a Convex function until the builder-selected identity adapter (FP-008)
- * and the shipped browser mutation (FP-016c) are integrated.
+ * Vendor-neutral human comment mutation boundary. This helper stays
+ * unpublished; the WorkOS adapter in `workosAuth.ts` owns the public function
+ * and supplies the server-resolved identity.
  */
 export const createHumanComment = async (
   ctx: CommentMutationCtx,

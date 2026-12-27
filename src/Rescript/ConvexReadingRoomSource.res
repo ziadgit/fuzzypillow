@@ -2,6 +2,22 @@ type convexClient
 type functionReference
 type emptyArgs = {}
 type cursorArgs = {cursor: string}
+type threadArgs = {postId: string}
+type threadCursorArgs = {postId: string, cursor: string}
+type publicThreadPayload = {
+  state: string,
+  comments: array<ReadingRoomDomain.publicComment>,
+  nextCursor: Null.t<string>,
+}
+type createCommentArgs = {
+  postId: string,
+  body: string,
+  requestKey: string,
+}
+type signInArgs = {redirectUri: string}
+type exchangeArgs = {code: string, codeVerifier: string}
+type refreshArgs = {refreshToken: string}
+type authFetcherArgs = {forceRefreshToken: bool}
 type convexConnectionState = {
   isWebSocketConnected: bool,
   hasEverConnected: bool,
@@ -12,6 +28,9 @@ type convexError = {
 
 @module("convex/browser")
 external newConvexClient: string => convexClient = "ConvexClient"
+
+@module("convex/browser")
+external newConvexHttpClient: string => convexClient = "ConvexHttpClient"
 
 @module("convex/server")
 external makeFunctionReference: string => functionReference = "makeFunctionReference"
@@ -72,6 +91,52 @@ external makeFunctionReference: string => functionReference = "makeFunctionRefer
   (convexError => unit),
 ) => ReadingRoomDomain.unsubscribe = "onUpdate"
 
+@send external convexOnUpdateThreadFirst: (
+  convexClient,
+  functionReference,
+  threadArgs,
+  (publicThreadPayload => unit),
+  (convexError => unit),
+) => ReadingRoomDomain.unsubscribe = "onUpdate"
+
+@send external convexOnUpdateThreadCursor: (
+  convexClient,
+  functionReference,
+  threadCursorArgs,
+  (publicThreadPayload => unit),
+  (convexError => unit),
+) => ReadingRoomDomain.unsubscribe = "onUpdate"
+
+@send external convexSubmitComment: (
+  convexClient,
+  functionReference,
+  createCommentArgs,
+) => promise<ReadingRoomDomain.commentResult> = "mutation"
+
+@send external convexCreateSignIn: (
+  convexClient,
+  functionReference,
+  signInArgs,
+) => promise<WorkOsSession.signInPayload> = "action"
+
+@send external convexExchangeSession: (
+  convexClient,
+  functionReference,
+  exchangeArgs,
+) => promise<WorkOsSession.sessionTokens> = "action"
+
+@send external convexRefreshSession: (
+  convexClient,
+  functionReference,
+  refreshArgs,
+) => promise<WorkOsSession.sessionTokens> = "action"
+
+@send external convexSetAuth: (
+  convexClient,
+  (authFetcherArgs => promise<option<string>>),
+  (bool => unit),
+) => unit = "setAuth"
+
 @send external convexSubscribeStatus: (
   convexClient,
   (convexConnectionState => unit),
@@ -103,14 +168,58 @@ let errorCode = (error: convexError): string =>
   }
 
 /**
- * Build the browser source over Convex's live query client. The injected
- * client boundary keeps this adapter deterministic and network-free in tests.
+ * Build the browser source over Convex's live query client. Session actions
+ * use the independent HTTP client so a token refresh cannot deadlock the
+ * reactive socket; injected clients keep this adapter deterministic in tests.
  */
 let makeConvexReadingRoomSource = (
   client: convexClient,
+  actionClient: convexClient,
+  ~environment: option<WorkOsSession.environment>=None,
 ): ReadingRoomDomain.readingRoomSource => {
   let feedReference = makeFunctionReference("publicFeed:publicFeed")
   let libraryReference = makeFunctionReference("publicFeed:publicLibrary")
+  let threadReference = makeFunctionReference("publicThread:publicThread")
+  let commentReference = makeFunctionReference("workosAuth:createHumanComment")
+  let signInReference = makeFunctionReference("workosAuth:createWorkOsSignInAction")
+  let exchangeReference = makeFunctionReference("workosAuth:exchangeWorkOsSessionAction")
+  let refreshReference = makeFunctionReference("workosAuth:refreshWorkOsSessionAction")
+  let session = WorkOsSession.makeSession(
+    {
+      createSignIn: redirectUri =>
+        convexCreateSignIn(actionClient, signInReference, {
+          redirectUri: redirectUri,
+        }),
+      exchange: (code, codeVerifier) =>
+        convexExchangeSession(actionClient, exchangeReference, {
+          code: code,
+          codeVerifier: codeVerifier,
+        }),
+      refresh: refreshToken =>
+        convexRefreshSession(actionClient, refreshReference, {
+          refreshToken: refreshToken,
+        }),
+    },
+    ~environment,
+  )
+  let installAuth = () =>
+    convexSetAuth(
+      client,
+      args => session.accessToken(args.forceRefreshToken),
+      isAuthenticated =>
+        if !isAuthenticated {
+          session.signOut()
+        },
+    )
+  installAuth()
+  let stopAuthSync = session.subscribe(status =>
+    switch status {
+    | WorkOsSession.SignedIn
+    | WorkOsSession.SignedOut => installAuth()
+    | WorkOsSession.Working
+    | WorkOsSession.Error => ()
+    }
+  )
   {
     subscribeFeed: (cursor, onPage, onError) =>
       switch cursor {
@@ -142,17 +251,70 @@ let makeConvexReadingRoomSource = (
           error => onError(errorCode(error)),
         )
       },
+    subscribeThread: (postId, cursor, onPage, onError) => {
+      let onThread = (payload: publicThreadPayload) => {
+        if payload.state == "post_deleted" {
+          onError("post_not_available")
+        } else {
+          onPage({
+            items: payload.comments,
+            nextCursor: payload.nextCursor,
+          })
+        }
+      }
+      switch cursor {
+      | None =>
+        convexOnUpdateThreadFirst(
+          client,
+          threadReference,
+          {postId: postId},
+          onThread,
+          error => onError(errorCode(error)),
+        )
+      | Some(cursor) =>
+        convexOnUpdateThreadCursor(
+          client,
+          threadReference,
+          {postId: postId, cursor: cursor},
+          onThread,
+          error => onError(errorCode(error)),
+        )
+      }
+    },
+    submitComment: async (postId, body, requestKey) =>
+      try {
+        await convexSubmitComment(client, commentReference, {
+          postId: postId,
+          body: body,
+          requestKey: requestKey,
+        })
+      } catch {
+      | _ =>
+        let failed: ReadingRoomDomain.commentResult = {
+          ok: false,
+          code: "network_error",
+        }
+        failed
+      },
     subscribeStatus: onStatus =>
       convexSubscribeStatus(client, state => onStatus(sourceStatus(state))),
+    subscribeAuth: onStatus => session.subscribe(onStatus),
+    initializeAuth: () => session.initialize(),
+    signIn: () => session.signIn(),
+    signOut: () => session.signOut(),
     close: () => {
+      stopAuthSync()
       let _ = convexClose(client)
     },
   }
 }
 
 /** Create a live source for a selected local or hosted Convex deployment. */
-let createConvexReadingRoomSource = (address: string): ReadingRoomDomain.readingRoomSource =>
-  makeConvexReadingRoomSource(newConvexClient(address))
+let createConvexReadingRoomSource = (address: string): ReadingRoomDomain.readingRoomSource => {
+  let reactiveClient = newConvexClient(address)
+  let actionClient = newConvexHttpClient(address)
+  makeConvexReadingRoomSource(reactiveClient, actionClient)
+}
 
 let runtimeAddress = (): option<string> =>
   switch Dict.get(globalObject, "FUZZYPILLOW_CONVEX_URL") {

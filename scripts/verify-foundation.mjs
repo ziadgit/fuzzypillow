@@ -103,11 +103,29 @@ assert(
   "the shipped browser artifact must contain the real live Feed and Library query path",
 );
 assert(
+  browserBundle.includes("publicThread:publicThread") &&
+    browserBundle.includes("workosAuth:createHumanComment"),
+  "the shipped browser artifact must contain the real live thread query and identity-backed comment mutation",
+);
+const allowedWorkOsReferences = new Set([
+  "workosAuth:createHumanComment",
+  "workosAuth:createWorkOsSignInAction",
+  "workosAuth:exchangeWorkOsSessionAction",
+  "workosAuth:refreshWorkOsSessionAction",
+]);
+for (const reference of browserBundle.match(/workosAuth:[A-Za-z0-9_]+/g) ?? []) {
+  assert(
+    allowedWorkOsReferences.has(reference),
+    `the shipped browser artifact references a non-public WorkOS function: ${reference}`,
+  );
+}
+assert(
   !browserBundle.includes("WORKOS_API_KEY") &&
     !browserBundle.includes("WORKOS_CLIENT_ID") &&
     !browserBundle.includes("@workos-inc/node") &&
-    !browserBundle.includes("workosAuth:"),
-  "the shipped browser artifact must not contain the WorkOS server boundary or secret configuration",
+    !browserBundle.includes("authorSubjectId") &&
+    !browserBundle.includes("subjectId"),
+  "the shipped browser artifact must not contain the WorkOS server boundary, secret configuration, an identity bypass, or a private principal field",
 );
 const browserCss = (
   await Promise.all(

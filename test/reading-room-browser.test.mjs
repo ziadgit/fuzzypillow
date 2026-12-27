@@ -10,6 +10,7 @@ class FakeElement {
     this.children = [];
     this.attributes = {};
     this.ownText = "";
+    this.value = "";
     this.listeners = new Map();
   }
 
@@ -59,6 +60,15 @@ class FakeElement {
       listener({ type: "click" });
     }
   }
+
+  submit() {
+    for (const listener of this.listeners.get("submit") ?? []) {
+      listener({
+        type: "submit",
+        preventDefault() {},
+      });
+    }
+  }
 }
 
 const findAll = (element, predicate, matches = []) => {
@@ -93,12 +103,42 @@ const feedItem = (id, title, overrides = {}) => ({
   ...overrides,
 });
 
+const humanComment = (id, body, createdAt = 100) => ({
+  commentId: `comment-${id}`,
+  authorKind: "human",
+  authorDisplayName: "reader_one",
+  body,
+  createdAt,
+  deleted: false,
+});
+
+const agentComment = (id, body, createdAt = 101) => ({
+  commentId: `comment-${id}`,
+  authorKind: "agent",
+  authorDisplayName: "Margin",
+  aiLabel: "AI",
+  body,
+  createdAt,
+  deleted: false,
+});
+
+const tombstone = (id, createdAt = 100) => ({
+  commentId: `comment-${id}`,
+  createdAt,
+  deleted: true,
+});
+
 const page = (items, nextCursor = null) => ({ items, nextCursor });
 
 const createServer = () => {
   const feedSubscribers = new Map();
   const librarySubscribers = new Map();
+  const threadSubscribers = new Map();
   const statusSubscribers = new Set();
+  const authSubscribers = new Set();
+  const commentRequests = [];
+  let authStatus = "SignedOut";
+  let commentResults = [{ ok: true, commentId: "comments|1" }];
   let closeCount = 0;
 
   const addSubscriber = (subscribers, cursor, onPage, onError) => {
@@ -116,6 +156,8 @@ const createServer = () => {
     };
   };
 
+  const threadKey = (postId, cursor) => `${postId}:${cursor ?? "first"}`;
+
   const publish = (subscribers, cursor, result) => {
     const key = cursor ?? "first";
     for (const subscriber of subscribers.get(key) ?? []) {
@@ -130,10 +172,27 @@ const createServer = () => {
     }
   };
 
+  const publishThread = (postId, cursor, result) => {
+    const key = threadKey(postId, cursor);
+    for (const subscriber of threadSubscribers.get(key) ?? []) {
+      subscriber.onPage(result);
+    }
+  };
+
+  const publishThreadError = (postId, cursor, code) => {
+    const key = threadKey(postId, cursor);
+    for (const subscriber of threadSubscribers.get(key) ?? []) {
+      subscriber.onError(code);
+    }
+  };
+
   return {
     feedSubscribers,
     librarySubscribers,
+    threadSubscribers,
     statusSubscribers,
+    authSubscribers,
+    commentRequests,
     get closeCount() {
       return closeCount;
     },
@@ -143,10 +202,35 @@ const createServer = () => {
           addSubscriber(feedSubscribers, cursor, onPage, onError),
         subscribeLibrary: (cursor, onPage, onError) =>
           addSubscriber(librarySubscribers, cursor, onPage, onError),
+        subscribeThread: (postId, cursor, onPage, onError) =>
+          addSubscriber(
+            threadSubscribers,
+            threadKey(postId, cursor),
+            onPage,
+            onError,
+          ),
+        submitComment: async (postId, body, requestKey) => {
+          commentRequests.push({ postId, body, requestKey });
+          return commentResults.shift() ?? { ok: false, code: "network_error" };
+        },
         subscribeStatus: (onStatus) => {
           statusSubscribers.add(onStatus);
           onStatus("connected");
           return () => statusSubscribers.delete(onStatus);
+        },
+        subscribeAuth: (onStatus) => {
+          authSubscribers.add(onStatus);
+          onStatus(authStatus);
+          return () => authSubscribers.delete(onStatus);
+        },
+        initializeAuth: async () => {},
+        signIn: async () => {
+          authStatus = "Working";
+          for (const subscriber of authSubscribers) subscriber(authStatus);
+        },
+        signOut: () => {
+          authStatus = "SignedOut";
+          for (const subscriber of authSubscribers) subscriber(authStatus);
         },
         close: () => {
           closeCount += 1;
@@ -158,6 +242,15 @@ const createServer = () => {
     publishFeedError: (cursor, code) => publishError(feedSubscribers, cursor, code),
     publishLibraryError: (cursor, code) =>
       publishError(librarySubscribers, cursor, code),
+    publishThread,
+    publishThreadError,
+    setAuthStatus: (status) => {
+      authStatus = status;
+      for (const subscriber of authSubscribers) subscriber(status);
+    },
+    setCommentResults: (results) => {
+      commentResults = [...results];
+    },
     setStatus: (status) => {
       for (const subscriber of statusSubscribers) subscriber(status);
     },
@@ -243,7 +336,9 @@ test("renders the live Feed and Library with public fields, plain text, and acce
     assert.match(root.textContent, /<em>plain text<\/em>/);
 
     const buttons = findAll(root, (element) => element.tagName === "button");
-    assert.ok(buttons.every((button) => button.attributes.type === "button"));
+    assert.ok(
+      buttons.every((button) => ["button", "submit"].includes(button.attributes.type)),
+    );
     assert.ok(buttons.every((button) => button.attributes.tabindex === undefined));
     assert.ok(
       buttons.every((button) => button.textContent.trim().length > 0),
@@ -422,15 +517,215 @@ test("marks reconnecting state stale and converges two independent observers wit
   }
 });
 
+test("opens a live oldest-first thread and replaces deleted comments with bare tombstones", async () => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    const { root } = await mount(server.source());
+    server.publishFeed(undefined, page([feedItem("1", "A threaded note")]));
+    const open = findByText(root, "Open thread");
+    assert.ok(open);
+    open.click();
+
+    assert.equal(server.threadSubscribers.has("post-1:first"), true);
+    server.publishThread(
+      "post-1",
+      undefined,
+      page([
+        humanComment("1", "First\nreply"),
+        agentComment("2", "An agent reply"),
+        tombstone("3"),
+        humanComment("1", "First\nreply"),
+      ], "thread-cursor"),
+    );
+    findByText(root, "Load more comments").click();
+    assert.equal(server.threadSubscribers.has("post-1:thread-cursor"), true);
+
+    const commentList = findAll(
+      root,
+      (element) => element.attributes["aria-label"] === "Thread comments",
+    )[0];
+    assert.ok(commentList);
+    const rows = commentList.children;
+    assert.deepEqual(
+      rows.map((row) => row.attributes["data-comment-id"]),
+      ["comment-1", "comment-2", "comment-3"],
+    );
+    assert.match(rows[0].textContent, /reader_one/);
+    assert.match(rows[0].textContent, /First\nreply/);
+    assert.match(rows[1].textContent, /AI · Margin/);
+    assert.match(rows[2].textContent, /Comment removed/);
+    assert.doesNotMatch(rows[2].textContent, /reader_one|First|Agent/);
+    assert.equal(findAll(root, (element) => element.tagName === "em").length, 0);
+
+    server.publishThread(
+      "post-1",
+      undefined,
+      page([
+        tombstone("1"),
+        agentComment("2", "An agent reply"),
+        tombstone("3"),
+      ]),
+    );
+    assert.doesNotMatch(root.textContent, /First\nreply|reader_one/);
+    assert.match(root.textContent, /AI · Margin/);
+
+    server.publishThreadError("post-1", undefined, "query_error");
+    const retryThread = findByText(root, "Retry thread");
+    assert.equal(retryThread.attributes.hidden, undefined);
+    retryThread.click();
+
+    server.publishThreadError("post-1", undefined, "post_not_available");
+    const threadSection = findAll(
+      root,
+      (element) => element.attributes["aria-labelledby"] === "thread-heading",
+    )[0];
+    assert.ok(threadSection);
+    assert.doesNotMatch(threadSection.textContent, /A threaded note|An agent reply/);
+    assert.match(threadSection.textContent, /This post is no longer available/);
+  } finally {
+    restore();
+  }
+});
+
+test("submits a bounded comment with one retry key and keeps typed denials readable", async () => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    server.setAuthStatus("SignedIn");
+    server.setCommentResults([
+      { ok: false, code: "network_error" },
+      { ok: true, commentId: "comments|2" },
+      { ok: false, code: "unauthenticated" },
+    ]);
+    const { root } = await mount(server.source());
+    server.publishFeed(undefined, page([feedItem("1", "A threaded note")]));
+    findByText(root, "Open thread").click();
+
+    const form = findAll(root, (element) => element.tagName === "form")[0];
+    const textarea = findAll(root, (element) => element.id === "comment-body")[0];
+    assert.ok(form);
+    assert.ok(textarea);
+    assert.equal(form.attributes["aria-labelledby"], "comment-form-heading");
+    assert.equal(textarea.attributes.maxlength, "2000");
+    const fieldLabel = findAll(root, (element) => element.tagName === "label")[0];
+    assert.equal(fieldLabel.attributes.for, "comment-body");
+    assert.equal(fieldLabel.textContent, "Comment");
+    const submitButton = findByText(root, "Post comment");
+    assert.equal(submitButton.attributes.type, "submit");
+    assert.ok(
+      findAll(root, (element) => element.tagName === "button").every(
+        (button) => button.textContent.trim().length > 0,
+      ),
+    );
+    assert.equal(
+      findAll(root, (element) => element.attributes.style).length,
+      0,
+    );
+    textarea.value = "A careful reply";
+    form.submit();
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(server.commentRequests.length, 1);
+    const firstKey = server.commentRequests[0].requestKey;
+    assert.ok(firstKey);
+    assert.match(root.textContent, /could not confirm whether the comment was posted/);
+    assert.doesNotMatch(root.textContent, /network_error|request-/);
+
+    form.submit();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(server.commentRequests.length, 2);
+    assert.equal(server.commentRequests[1].requestKey, firstKey);
+    assert.match(root.textContent, /Comment posted/);
+    assert.equal(textarea.value, "");
+
+    textarea.value = "Another reply";
+    form.submit();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(server.commentRequests.length, 3);
+    assert.notEqual(server.commentRequests[2].requestKey, firstKey);
+    assert.match(root.textContent, /Sign in with your email before commenting/);
+    assert.doesNotMatch(root.textContent, /unauthenticated/);
+  } finally {
+    restore();
+  }
+});
+
+test("converges two live thread observers after append, tombstone, and reconnect", async () => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    const first = await mount(server.source());
+    const second = await mount(server.source());
+    server.publishFeed(undefined, page([feedItem("1", "Shared thread")]));
+    findByText(first.root, "Open thread").click();
+    findByText(second.root, "Open thread").click();
+
+    server.publishThread(
+      "post-1",
+      undefined,
+      page([humanComment("1", "Shared reply")]),
+    );
+    for (const observer of [first, second]) {
+      assert.match(observer.root.textContent, /Shared reply/);
+    }
+
+    server.publishThread(
+      "post-1",
+      undefined,
+      page([tombstone("1"), humanComment("2", "Later reply")]),
+    );
+    for (const observer of [first, second]) {
+      assert.doesNotMatch(observer.root.textContent, /Shared reply/);
+      assert.match(observer.root.textContent, /Later reply/);
+    }
+
+    server.setStatus("reconnecting");
+    server.publishThread(
+      "post-1",
+      undefined,
+      page([tombstone("1"), humanComment("2", "Later reply"), humanComment("3", "After reconnect")]),
+    );
+    for (const observer of [first, second]) {
+      assert.match(observer.root.textContent, /After reconnect/);
+      assert.equal(
+        observer.root.textContent.split("After reconnect").length - 1,
+        1,
+      );
+    }
+  } finally {
+    restore();
+  }
+});
+
 test("adapts the installed Convex live client without network access or undefined cursor arguments", async () => {
   const sourceModule = await import(
     "../lib/es6/src/Rescript/ConvexReadingRoomSource.res.mjs"
   );
   const calls = [];
+  let mutationFails = false;
   const fakeClient = {
     onUpdate: (reference, args, onPage, onError) => {
-      calls.push({ kind: "update", name: getFunctionName(reference), args, onError });
+      calls.push({
+        kind: "update",
+        name: getFunctionName(reference),
+        args,
+        onPage,
+        onError,
+      });
       return () => {};
+    },
+    setAuth: (fetchToken, onChange) => {
+      calls.push({ kind: "auth", fetchToken, onChange });
+    },
+    mutation: async (reference, args) => {
+      calls.push({ kind: "mutation", name: getFunctionName(reference), args });
+      if (mutationFails) throw new Error("fixture transport failure");
+      return { ok: true, commentId: "comments|fixture" };
+    },
+    action: async (reference, args) => {
+      calls.push({ kind: "action", name: getFunctionName(reference), args });
+      return {};
     },
     subscribeToConnectionState: (onStatus) => {
       calls.push({ kind: "status" });
@@ -439,7 +734,7 @@ test("adapts the installed Convex live client without network access or undefine
     },
     close: async () => {},
   };
-  const source = sourceModule.makeConvexReadingRoomSource(fakeClient);
+  const source = sourceModule.makeConvexReadingRoomSource(fakeClient, fakeClient);
   let mappedError = null;
   source.subscribeFeed(undefined, () => {}, (code) => {
     mappedError = code;
@@ -447,7 +742,25 @@ test("adapts the installed Convex live client without network access or undefine
   source.subscribeFeed("opaque-cursor", () => {}, () => {});
   source.subscribeLibrary(undefined, () => {}, () => {});
   source.subscribeLibrary("opaque-cursor", () => {}, () => {});
+  let threadPage = null;
+  let threadError = null;
+  source.subscribeThread(
+    "posts|fixture",
+    undefined,
+    (page) => {
+      threadPage = page;
+    },
+    (code) => {
+      threadError = code;
+    },
+  );
+  source.subscribeThread("posts|fixture", "opaque-cursor", () => {}, () => {});
   source.subscribeStatus(() => {});
+  const commentResult = await source.submitComment(
+    "posts|fixture",
+    "A careful reply",
+    "request-fixture",
+  );
 
   assert.deepEqual(
     calls.filter((call) => call.kind === "update").map((call) => [call.name, call.args]),
@@ -456,10 +769,56 @@ test("adapts the installed Convex live client without network access or undefine
       ["publicFeed:publicFeed", { cursor: "opaque-cursor" }],
       ["publicFeed:publicLibrary", {}],
       ["publicFeed:publicLibrary", { cursor: "opaque-cursor" }],
+      ["publicThread:publicThread", { postId: "posts|fixture" }],
+      ["publicThread:publicThread", { postId: "posts|fixture", cursor: "opaque-cursor" }],
     ],
   );
-  calls[0].onError({ data: { code: "cursor_invalid" } });
+  const threadCall = calls.find(
+    (call) =>
+      call.kind === "update" &&
+      call.name === "publicThread:publicThread" &&
+      call.args.postId === "posts|fixture" &&
+      call.args.cursor === undefined,
+  );
+  threadCall.onPage({
+    state: "ok",
+    comments: [humanComment("1", "A mapped reply")],
+    nextCursor: null,
+  });
+  assert.deepEqual(threadPage, {
+    items: [humanComment("1", "A mapped reply")],
+    nextCursor: null,
+  });
+  threadCall.onPage({ state: "post_deleted", comments: [], nextCursor: null });
+  assert.equal(threadError, "post_not_available");
+
+  calls.find((call) => call.kind === "update").onError({
+    data: { code: "cursor_invalid" },
+  });
   assert.equal(mappedError, "cursor_invalid");
+  assert.deepEqual(commentResult, { ok: true, commentId: "comments|fixture" });
+  mutationFails = true;
+  assert.deepEqual(
+    await source.submitComment(
+      "posts|fixture",
+      "A careful reply",
+      "request-fixture",
+    ),
+    { ok: false, code: "network_error" },
+  );
+  const mutation = calls.find((call) => call.kind === "mutation");
+  assert.equal(mutation.name, "workosAuth:createHumanComment");
+  assert.deepEqual(mutation.args, {
+    postId: "posts|fixture",
+    body: "A careful reply",
+    requestKey: "request-fixture",
+  });
+  assert.equal(
+    Object.hasOwn(mutation.args, "authorSubjectId") ||
+      Object.hasOwn(mutation.args, "authorDisplayHandle"),
+    false,
+  );
+  assert.equal(calls.some((call) => call.kind === "auth"), true);
   assert.equal(calls.some((call) => call.kind === "status"), true);
   assert.deepEqual(getCounters(), {
     modelCalls: 0,

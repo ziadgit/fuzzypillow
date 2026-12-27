@@ -38,8 +38,10 @@ let setHidden = (element: BrowserDom.element, hidden: bool) =>
     element->removeAttribute("hidden")
   }
 
-let mountFeedItem = (item: ReadingRoomDomain.feedItem): BrowserDom.element => {
-  let row = document->createElement("li")
+let mountPostArticle = (
+  item: ReadingRoomDomain.feedItem,
+  ~linkId: option<string>=None,
+): BrowserDom.element => {
   let article = document->createElement("article")
   article->setAttribute("data-article-public-id", item.article.articlePublicId)
   article->setAttribute("data-attribution", item.kind)
@@ -49,7 +51,10 @@ let mountFeedItem = (item: ReadingRoomDomain.feedItem): BrowserDom.element => {
   let link = document->createElement("a")
   link->setText(item.article.title)
   link->setAttribute("href", item.article.sourceUrl)
-  link->setAttribute("id", `post-link-${item.postId}`)
+  switch linkId {
+  | Some(id) => link->setAttribute("id", id)
+  | None => ()
+  }
   heading->appendChild(link)
   let attribution = makeChild(
     "p",
@@ -79,6 +84,20 @@ let mountFeedItem = (item: ReadingRoomDomain.feedItem): BrowserDom.element => {
     article->appendChild(makeChild("p", `Published: ${Float.toString(publishedAt)}`))
   | None => ()
   }
+  article
+}
+
+let mountFeedItem = (
+  item: ReadingRoomDomain.feedItem,
+  onOpenThread: ReadingRoomDomain.feedItem => unit,
+): BrowserDom.element => {
+  let row = document->createElement("li")
+  let article = mountPostArticle(item, ~linkId=Some(`post-link-${item.postId}`))
+  let openThread = makeChild("button", "Open thread")
+  openThread->setAttribute("type", "button")
+  openThread->setAttribute("id", `thread-button-${item.postId}`)
+  openThread->addEventListener("click", _ => onOpenThread(item))
+  article->appendChild(openThread)
   row->appendChild(article)
   row
 }
@@ -133,6 +152,7 @@ let mountReadingRoom = (
   feedSection->setAttribute("aria-labelledby", "feed-heading")
   let feedHeading = makeChild("h2", "Feed")
   feedHeading->setAttribute("id", "feed-heading")
+  feedHeading->setAttribute("tabindex", "-1")
   let feedStatus = makeChild("p", "Loading the feed…")
   feedStatus->setAttribute("role", "status")
   feedStatus->setAttribute("aria-live", "polite")
@@ -167,17 +187,56 @@ let mountReadingRoom = (
   librarySection->appendChild(libraryError)
   librarySection->appendChild(libraryList)
 
+  let threadSection = document->createElement("section")
+  threadSection->setAttribute("aria-labelledby", "thread-heading")
+  setHidden(threadSection, true)
+
   let retry = makeChild("button", "Retry loading")
   retry->setAttribute("type", "button")
   setHidden(retry, true)
   root->appendChild(header)
   root->appendChild(feedSection)
   root->appendChild(librarySection)
+  root->appendChild(threadSection)
   root->appendChild(retry)
 
   let connectionStatus = ref("connecting")
   let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)
   let libraryPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicArticle>>> = ref(None)
+  let openThread: ref<ReadingRoomDomain.feedItem => unit> = ref(_ => ())
+  let threadOpen = ref(false)
+
+  let showFeed = () => {
+    threadOpen := false
+    setHidden(feedSection, false)
+    setHidden(librarySection, false)
+    setHidden(threadSection, true)
+    let feedFailed = switch feedPager.contents {
+    | Some(pager) => pager.hasFailed()
+    | None => false
+    }
+    let libraryFailed = switch libraryPager.contents {
+    | Some(pager) => pager.hasFailed()
+    | None => false
+    }
+    setHidden(retry, threadOpen.contents || !(feedFailed || libraryFailed))
+    feedHeading->focusElement
+  }
+
+  let threadHandle = ThreadUi.mountThreadView(
+    threadSection,
+    source,
+    ~renderPost=item => mountPostArticle(item),
+    ~onClose=() => showFeed(),
+  )
+  openThread := item => {
+    threadOpen := true
+    setHidden(feedSection, true)
+    setHidden(librarySection, true)
+    setHidden(threadSection, false)
+    setHidden(retry, true)
+    threadHandle.openThread(item.postId, item)
+  }
 
   let render = () => {
     let focusedId = switch document->activeElement {
@@ -189,7 +248,9 @@ let mountReadingRoom = (
     | None => []
     }
     feedList->setText("")
-    feedItems->Array.forEach(item => feedList->appendChild(mountFeedItem(item)))
+    feedItems->Array.forEach(item =>
+      feedList->appendChild(mountFeedItem(item, item => openThread.contents(item)))
+    )
     let feedFailed = switch feedPager.contents {
     | Some(pager) => pager.hasFailed()
     | None => false
@@ -254,7 +315,7 @@ let mountReadingRoom = (
       setHidden(libraryError, true)
     }
     librarySection->setAttribute("aria-busy", libraryLoading ? "true" : "false")
-    setHidden(retry, !(feedFailed || libraryFailed))
+    setHidden(retry, threadOpen.contents || !(feedFailed || libraryFailed))
     switch focusedId {
     | Some(id) =>
       switch document->getElementById(id)->Nullable.toOption {
@@ -340,6 +401,7 @@ let mountReadingRoom = (
       | None => ()
       }
       stopStatus()
+      threadHandle.destroy()
       source.close()
     },
     retry: () =>
