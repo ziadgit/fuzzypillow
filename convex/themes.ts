@@ -40,11 +40,19 @@ export type ThemeErrorCode =
   | "cursor_invalid"
   | "invalid_timestamp";
 
+export type ThemeErrorDetails =
+  | { issues: TokenIssue[] }
+  | { pairs: ContrastPairResult[] };
+
 export class ThemePersistenceError extends Error {
   readonly code: ThemeErrorCode;
-  readonly details?: unknown;
+  readonly details?: ThemeErrorDetails;
 
-  constructor(code: ThemeErrorCode, message: string, details?: unknown) {
+  constructor(
+    code: ThemeErrorCode,
+    message: string,
+    details?: ThemeErrorDetails,
+  ) {
     super(message);
     this.name = "ThemePersistenceError";
     this.code = code;
@@ -55,7 +63,7 @@ export class ThemePersistenceError extends Error {
 const fail = (
   code: ThemeErrorCode,
   message: string,
-  details?: unknown,
+  details?: ThemeErrorDetails,
 ): never => {
   throw new ThemePersistenceError(code, message, details);
 };
@@ -91,7 +99,7 @@ export type ThemeHistoryPage = {
   nextCursor: string | null;
 };
 
-const themeTokensValidator = v.object({
+export const themeTokensValidator = v.object({
   schemaVersion: v.literal(1),
   palette: v.object({
     background: v.string(),
