@@ -5,17 +5,17 @@ import schema from "../.artifacts/convex/schema.mjs";
 import {
   listPublicThread,
   publicThread,
-} from "../.artifacts/convex/public-thread.mjs";
+} from "../.artifacts/convex/publicThread.mjs";
 import {
   publicFeed,
   surfaceLimits,
-} from "../.artifacts/convex/public-feed.mjs";
+} from "../.artifacts/convex/publicFeed.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
   insertOrderedPost,
   makePublicOrderKey,
-} from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 
 const app = defineTestApp({ schema });

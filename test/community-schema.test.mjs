@@ -15,14 +15,14 @@ import {
   prepareApprovedSourceManifest,
   safetyLimits,
   validateAbusePolicyDocument,
-} from "../.artifacts/convex/community-model.mjs";
+} from "../.artifacts/convex/communityModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
   insertOrderedPost,
   prepareCandidateArticle,
   projectPublicArticle,
-} from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
 const makeTest = () => convexTest(schema, modules);

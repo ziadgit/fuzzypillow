@@ -8,7 +8,7 @@ import {
   CommunityModelError,
   prepareApprovedSourceManifest,
   type ApprovedSourceManifestEntry,
-} from "./community-model";
+} from "./communityModel";
 import {
   deriveArticlePublicId,
   importLimits,
@@ -19,7 +19,7 @@ import {
   requireAdmin,
   type IdentityResolver,
 } from "./identity";
-import { insertOrderedCandidateArticle } from "./public-order";
+import { insertOrderedCandidateArticle } from "./publicOrder";
 
 export type ImportDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ImportMutationCtx = GenericMutationCtx<ImportDataModel>;

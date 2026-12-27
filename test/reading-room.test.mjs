@@ -19,7 +19,7 @@ import {
   validateCandidateArticleInput,
   validateCommentInput,
   validatePostInput,
-} from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
 const makeTest = () => convexTest(schema, modules);

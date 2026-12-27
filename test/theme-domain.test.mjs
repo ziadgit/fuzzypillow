@@ -10,7 +10,7 @@ import {
   themeToCssVariables,
   validateThemeTokens,
   validateThemeTokensForPublish,
-} from "../.artifacts/convex/theme-model.mjs";
+} from "../.artifacts/convex/themeModel.mjs";
 import {
   analyzeThemeContrast as analyzeThemeContrastRescript,
   parseTokens as parseTokensRescript,
@@ -453,7 +453,7 @@ test("keeps ReScript and Convex-bundle theme outputs identical and artifacts loc
     "utf8",
   );
   const boundary = await readFile(
-    new URL("../convex/theme-model.ts", import.meta.url),
+    new URL("../convex/themeModel.ts", import.meta.url),
     "utf8",
   );
   const css = await readFile(new URL("../src/theme.css", import.meta.url), "utf8");

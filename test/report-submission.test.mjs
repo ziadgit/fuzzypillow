@@ -3,16 +3,16 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { convexTest } from "convex-test";
 import schema from "../.artifacts/convex/schema.mjs";
-import { configureAbusePolicy } from "../.artifacts/convex/abuse-policy.mjs";
+import { configureAbusePolicy } from "../.artifacts/convex/abusePolicy.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
   insertOrderedPost,
-} from "../.artifacts/convex/reading-room.mjs";
-import { listPublicFeed } from "../.artifacts/convex/public-feed.mjs";
-import { listPublicThread } from "../.artifacts/convex/public-thread.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
+import { listPublicFeed } from "../.artifacts/convex/publicFeed.mjs";
+import { listPublicThread } from "../.artifacts/convex/publicThread.mjs";
 import { submitReport } from "../.artifacts/convex/reports.mjs";
-import { surfaceLimits } from "../.artifacts/convex/public-feed.mjs";
+import { surfaceLimits } from "../.artifacts/convex/publicFeed.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };

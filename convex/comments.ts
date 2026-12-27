@@ -3,7 +3,7 @@ import type {
   GenericMutationCtx,
 } from "convex/server";
 import schema from "./schema";
-import { withAbusePolicy } from "./abuse-policy";
+import { withAbusePolicy } from "./abusePolicy";
 import {
   requireCommentAuthor,
   type IdentityResolver,
@@ -12,8 +12,8 @@ import {
   insertOrderedComment,
   type CommentId,
   type CommentInsert,
-} from "./public-order";
-import { surfaceLimits } from "./public-feed";
+} from "./publicOrder";
+import { surfaceLimits } from "./publicFeed";
 
 export type CommentDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type CommentMutationCtx = GenericMutationCtx<CommentDataModel>;

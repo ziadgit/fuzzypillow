@@ -23,7 +23,7 @@ import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
   insertOrderedPost,
-} from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
 import {
   createDisplayHandle,
   createFakeIdentityResolver,

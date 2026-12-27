@@ -11,7 +11,7 @@ import {
   safetyLimits,
   validateAbusePolicyDocument,
   type AbusePolicyInput,
-} from "./community-model";
+} from "./communityModel";
 import {
   identityLimits,
   requireAdmin,

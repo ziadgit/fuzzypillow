@@ -3,13 +3,13 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { convexTest } from "convex-test";
 import schema from "../.artifacts/convex/schema.mjs";
-import { configureAbusePolicy } from "../.artifacts/convex/abuse-policy.mjs";
+import { configureAbusePolicy } from "../.artifacts/convex/abusePolicy.mjs";
 import {
   reviewSourceSuggestion,
   sourceSuggestionLimits,
   submitSourceSuggestion,
-} from "../.artifacts/convex/source-suggestions.mjs";
-import { insertOrderedCandidateArticle } from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/sourceSuggestions.mjs";
+import { insertOrderedCandidateArticle } from "../.artifacts/convex/readingRoom.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
@@ -368,7 +368,7 @@ test("keeps terminal suggestions closed and creates an explicit new submission",
 
 test("keeps the source-suggestion boundary server-only and inert", async () => {
   const source = await readFile(
-    new URL("../convex/source-suggestions.ts", import.meta.url),
+    new URL("../convex/sourceSuggestions.ts", import.meta.url),
     "utf8",
   );
   assert.doesNotMatch(source, /\b(?:mutationGeneric|defineMutation)\s*\(/);

@@ -4,15 +4,15 @@ import { ConvexError, v } from "convex/values";
 import {
   projectPublicArticle,
   type ReadingRoomDataModel,
-} from "./reading-room";
+} from "./readingRoom";
 import {
   decodePublicCursor,
   encodePublicCursor,
   publicFeedItemValidator,
   surfaceLimits,
   type PublicFeedItem,
-} from "./public-feed";
-import type { CommentId, PostId } from "./public-order";
+} from "./publicFeed";
+import type { CommentId, PostId } from "./publicOrder";
 
 export type PublicThreadArgs = {
   postId: PostId;

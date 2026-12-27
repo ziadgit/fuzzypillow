@@ -5,7 +5,7 @@ import type {
 } from "convex/server";
 import { queryGeneric } from "convex/server";
 import { v } from "convex/values";
-import { hasSavedThemeDraft } from "./community-model";
+import { hasSavedThemeDraft } from "./communityModel";
 import {
   requireAdmin,
   type AuthorizationDecision,
@@ -22,7 +22,7 @@ import {
   type ContrastPairResult,
   type ThemeTokensV1,
   type TokenIssue,
-} from "./theme-model";
+} from "./themeModel";
 
 export type ThemeDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ThemeQueryCtx = GenericQueryCtx<ThemeDataModel>;

@@ -4,7 +4,7 @@ import {
   type ImportBatchCounts,
   type ImportBatchProjection,
   type ImportQueryCtx,
-} from "./import-model";
+} from "./importModel";
 import type { IdentityResolver } from "./identity";
 
 export type ImportProgressProjection = {

@@ -7,12 +7,12 @@ import {
   publicFeed,
   publicLibrary,
   surfaceLimits,
-} from "../.artifacts/convex/public-feed.mjs";
+} from "../.artifacts/convex/publicFeed.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedPost,
   makePublicOrderKey,
-} from "../.artifacts/convex/public-order.mjs";
+} from "../.artifacts/convex/publicOrder.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 
 const publicFeedApp = defineTestApp({ schema });

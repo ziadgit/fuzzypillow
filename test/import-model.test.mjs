@@ -13,9 +13,9 @@ import {
   resumeImportBatch,
   withdrawArticle,
   withdrawArticlesBySource,
-} from "../.artifacts/convex/import-model.mjs";
+} from "../.artifacts/convex/importModel.mjs";
 import { importLimits } from "../.artifacts/convex/catalog.mjs";
-import { insertOrderedCandidateArticle } from "../.artifacts/convex/reading-room.mjs";
+import { insertOrderedCandidateArticle } from "../.artifacts/convex/readingRoom.mjs";
 import { createFakeIdentityResolver } from "./doubles/index.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 
@@ -921,7 +921,7 @@ test("withdraws a source within the bounded scan and refuses an oversized scan",
 
 test("keeps the import protocol local, non-public, and network-free", async () => {
   const source = await readFile(
-    new URL("../convex/import-model.ts", import.meta.url),
+    new URL("../convex/importModel.ts", import.meta.url),
     "utf8",
   );
   assert.doesNotMatch(source, /from ["']\.\/_generated\/server["']/);

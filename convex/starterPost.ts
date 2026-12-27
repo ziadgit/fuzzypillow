@@ -3,9 +3,9 @@ import type {
   GenericMutationCtx,
 } from "convex/server";
 import schema from "./schema";
-import { projectPublicArticle, type PublicArticleProjection } from "./reading-room";
+import { projectPublicArticle, type PublicArticleProjection } from "./readingRoom";
 import { requireAdmin, type IdentityResolver } from "./identity";
-import { insertOrderedPost } from "./public-order";
+import { insertOrderedPost } from "./publicOrder";
 
 export type StarterPostDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type StarterPostMutationCtx = GenericMutationCtx<StarterPostDataModel>;

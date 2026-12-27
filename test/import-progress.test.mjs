@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { convexTest } from "convex-test";
 import schema from "../.artifacts/convex/schema.mjs";
-import { claimImportBatch } from "../.artifacts/convex/import-model.mjs";
+import { claimImportBatch } from "../.artifacts/convex/importModel.mjs";
 import { revokeAdminRole } from "../.artifacts/convex/identity.mjs";
 import {
   readAdminImportProgress,
-} from "../.artifacts/convex/import-progress.mjs";
+} from "../.artifacts/convex/importProgress.mjs";
 import { createFakeIdentityResolver } from "./doubles/index.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
@@ -186,7 +186,7 @@ test("denies progress to non-admins and to a revoked admin on re-run", async () 
 
 test("keeps the progress boundary local and free of public query definitions", async () => {
   const source = await readFile(
-    new URL("../convex/import-progress.ts", import.meta.url),
+    new URL("../convex/importProgress.ts", import.meta.url),
     "utf8",
   );
   assert.doesNotMatch(source, /\b(?:defineQuery|queryGeneric|defineMutation|mutationGeneric)\s*\(/);

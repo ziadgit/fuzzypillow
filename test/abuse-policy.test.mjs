@@ -7,12 +7,12 @@ import {
   configureAbusePolicy,
   enforceAbuseLimit,
   withAbusePolicy,
-} from "../.artifacts/convex/abuse-policy.mjs";
+} from "../.artifacts/convex/abusePolicy.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
   insertOrderedPost,
-} from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
 import { createFakeClock, getCounters } from "./doubles/registry.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
@@ -338,7 +338,7 @@ test("bounds exhaustion scans and leaves wake and ledger paths untouched", async
   );
 
   const wakeSource = await readFile(
-    new URL("../convex/wake-model.ts", import.meta.url),
+    new URL("../convex/wakeModel.ts", import.meta.url),
     "utf8",
   );
   assert.doesNotMatch(wakeSource, /abuse-policy|enforceAbuseLimit|withAbusePolicy/);

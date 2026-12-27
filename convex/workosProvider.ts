@@ -1,0 +1,240 @@
+import { NotFoundException, WorkOS } from "@workos-inc/node";
+
+export type WorkOsRuntimeEnv = {
+  WORKOS_API_KEY?: string;
+  WORKOS_CLIENT_ID?: string;
+};
+
+export type WorkOsConfig = {
+  apiKey: string;
+  clientId: string;
+};
+
+export type WorkOsUser = { id: string };
+export type WorkOsSession = {
+  accessToken: string;
+  refreshToken: string;
+  subjectId: string;
+};
+
+export type WorkOsAuthorizationInput = {
+  redirectUri: string;
+  codeChallenge: string;
+  state: string;
+};
+
+export type WorkOsGateway = {
+  getUser(userId: string): Promise<WorkOsUser>;
+  deleteUser(userId: string): Promise<void>;
+  getAuthorizationUrl(input: WorkOsAuthorizationInput): string;
+  authenticateWithCode(input: {
+    clientId: string;
+    code: string;
+    codeVerifier: string;
+  }): Promise<{
+    user: WorkOsUser;
+    accessToken: string;
+    refreshToken: string;
+  }>;
+  authenticateWithRefreshToken(input: {
+    clientId: string;
+    refreshToken: string;
+  }): Promise<{
+    user: WorkOsUser;
+    accessToken: string;
+    refreshToken: string;
+  }>;
+};
+
+export class WorkOsConfigurationError extends Error {
+  readonly code = "workos_configuration_missing";
+
+  constructor() {
+    super("WorkOS server configuration is missing");
+    this.name = "WorkOsConfigurationError";
+  }
+}
+
+export class WorkOsRequestError extends Error {
+  readonly code: "workos_request_invalid";
+
+  constructor(message: string) {
+    super(message);
+    this.name = "WorkOsRequestError";
+  }
+}
+
+export const readWorkOsConfig = (env: WorkOsRuntimeEnv): WorkOsConfig => {
+  const apiKey = env.WORKOS_API_KEY?.trim();
+  const clientId = env.WORKOS_CLIENT_ID?.trim();
+  if (!apiKey || !clientId) throw new WorkOsConfigurationError();
+  return { apiKey, clientId };
+};
+
+export const readRuntimeWorkOsConfig = (): WorkOsConfig => {
+  const runtime = (
+    globalThis as typeof globalThis & {
+      process?: { env?: WorkOsRuntimeEnv };
+    }
+  ).process;
+  return readWorkOsConfig(runtime?.env ?? {});
+};
+
+export const createWorkOsGateway = (
+  config: WorkOsConfig,
+  fetchFn?: typeof fetch,
+): WorkOsGateway => {
+  const client = new WorkOS({
+    apiKey: config.apiKey,
+    clientId: config.clientId,
+    maxRetries: 0,
+    ...(fetchFn === undefined ? {} : { fetchFn }),
+  });
+  return {
+    getUser: (userId) => client.userManagement.getUser(userId),
+    deleteUser: (userId) => client.userManagement.deleteUser(userId),
+    getAuthorizationUrl: (input) =>
+      client.userManagement.getAuthorizationUrl({
+        clientId: config.clientId,
+        provider: "authkit",
+        screenHint: "sign-up",
+        redirectUri: input.redirectUri,
+        codeChallenge: input.codeChallenge,
+        codeChallengeMethod: "S256",
+        state: input.state,
+      }),
+    authenticateWithCode: (input) =>
+      client.userManagement.authenticateWithCode(input),
+    authenticateWithRefreshToken: (input) =>
+      client.userManagement.authenticateWithRefreshToken(input),
+  };
+};
+
+const isPrintableToken = (value: string): boolean =>
+  value.length > 0 &&
+  value.length <= 512 &&
+  !/[\p{Cc}\p{Cf}\s]/u.test(value);
+
+const isPkceValue = (value: string): boolean =>
+  /^[A-Za-z0-9_-]{43,128}$/.test(value);
+
+const assertValidRedirectUri = (value: string): void => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new WorkOsRequestError("redirect URI is invalid");
+  }
+  const loopback =
+    url.protocol === "http:" &&
+    (url.hostname === "localhost" ||
+      url.hostname === "127.0.0.1" ||
+      url.hostname === "[::1]");
+  if (
+    (url.protocol !== "https:" && !loopback) ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.hash !== ""
+  ) {
+    throw new WorkOsRequestError("redirect URI is invalid");
+  }
+};
+
+export const createWorkOsSignupUrl = (
+  gateway: WorkOsGateway,
+  config: WorkOsConfig,
+  input: WorkOsAuthorizationInput,
+): string => {
+  assertValidRedirectUri(input.redirectUri);
+  if (!isPkceValue(input.codeChallenge) || input.codeChallenge.length !== 43) {
+    throw new WorkOsRequestError("PKCE challenge is invalid");
+  }
+  if (
+    input.state.length < 16 ||
+    input.state.length > 256 ||
+    !/^[A-Za-z0-9._~-]+$/.test(input.state)
+  ) {
+    throw new WorkOsRequestError("OAuth state is invalid");
+  }
+  return gateway.getAuthorizationUrl(input);
+};
+
+export const exchangeWorkOsCode = async (
+  gateway: WorkOsGateway,
+  config: WorkOsConfig,
+  input: { code: string; codeVerifier: string },
+): Promise<WorkOsSession> => {
+  if (!isPrintableToken(input.code)) {
+    throw new WorkOsRequestError("authorization code is invalid");
+  }
+  if (!isPkceValue(input.codeVerifier)) {
+    throw new WorkOsRequestError("PKCE verifier is invalid");
+  }
+  const result = await gateway.authenticateWithCode({
+    clientId: config.clientId,
+    code: input.code,
+    codeVerifier: input.codeVerifier,
+  });
+  if (!result.user.id || !result.accessToken || !result.refreshToken) {
+    throw new WorkOsRequestError("WorkOS session response is invalid");
+  }
+  return {
+    accessToken: result.accessToken,
+    refreshToken: result.refreshToken,
+    subjectId: result.user.id,
+  };
+};
+
+export const refreshWorkOsSession = async (
+  gateway: WorkOsGateway,
+  config: WorkOsConfig,
+  refreshToken: string,
+): Promise<WorkOsSession> => {
+  if (!isPrintableToken(refreshToken)) {
+    throw new WorkOsRequestError("refresh token is invalid");
+  }
+  const result = await gateway.authenticateWithRefreshToken({
+    clientId: config.clientId,
+    refreshToken,
+  });
+  if (!result.user.id || !result.accessToken || !result.refreshToken) {
+    throw new WorkOsRequestError("WorkOS session response is invalid");
+  }
+  return {
+    accessToken: result.accessToken,
+    refreshToken: result.refreshToken,
+    subjectId: result.user.id,
+  };
+};
+
+export const isWorkOsNotFound = (error: unknown): boolean => {
+  if (error instanceof NotFoundException) return true;
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    rawData?: { status?: unknown };
+  };
+  return (
+    candidate.status === 404 ||
+    candidate.statusCode === 404 ||
+    candidate.rawData?.status === 404
+  );
+};
+
+export type WorkOsClosureResult =
+  | { status: "completed" }
+  | { status: "already_closed" }
+  | { status: "failed" };
+
+export const deleteWorkOsAccount = async (
+  gateway: WorkOsGateway,
+  subjectId: string,
+): Promise<WorkOsClosureResult> => {
+  try {
+    await gateway.deleteUser(subjectId);
+    return { status: "completed" };
+  } catch (error) {
+    return { status: isWorkOsNotFound(error) ? "already_closed" : "failed" };
+  }
+};

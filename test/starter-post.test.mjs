@@ -5,12 +5,12 @@ import schema from "../.artifacts/convex/schema.mjs";
 import {
   claimImportBatch,
   importChunk,
-} from "../.artifacts/convex/import-model.mjs";
+} from "../.artifacts/convex/importModel.mjs";
 import {
   projectEditorCuratedFeedItem,
   seedEditorCuratedPost,
-} from "../.artifacts/convex/starter-post.mjs";
-import { insertOrderedCandidateArticle } from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/starterPost.mjs";
+import { insertOrderedCandidateArticle } from "../.artifacts/convex/readingRoom.mjs";
 import { createFakeIdentityResolver } from "./doubles/index.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 

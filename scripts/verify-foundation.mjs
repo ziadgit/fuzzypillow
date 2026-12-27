@@ -16,6 +16,19 @@ assert(
   "src/Rescript must contain hand-authored .res files only",
 );
 
+// Convex derives a module path from every file under convex/ and refuses to
+// deploy a path component containing anything but alphanumeric characters,
+// underscores, or periods. A hyphen in a file name (e.g. "starter-post.ts")
+// makes the whole deployment fail to push, so assert it here instead.
+const convexEntries = await readdir(path.join(root, "convex"), { withFileTypes: true });
+for (const entry of convexEntries) {
+  if (!entry.isFile()) continue;
+  assert(
+    /^[A-Za-z0-9_.]+$/.test(entry.name),
+    `convex module path must contain only alphanumeric characters, underscores, or periods: ${entry.name}`,
+  );
+}
+
 const lockfiles = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock"];
 const presentLockfiles = [];
 for (const lockfile of lockfiles) {

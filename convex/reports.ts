@@ -3,12 +3,12 @@ import type {
   GenericMutationCtx,
 } from "convex/server";
 import schema from "./schema";
-import { withAbusePolicy } from "./abuse-policy";
+import { withAbusePolicy } from "./abusePolicy";
 import {
   requireReader,
   type IdentityResolver,
 } from "./identity";
-import { surfaceLimits } from "./public-feed";
+import { surfaceLimits } from "./publicFeed";
 
 export type ReportDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ReportMutationCtx = GenericMutationCtx<ReportDataModel>;

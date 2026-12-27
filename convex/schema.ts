@@ -9,8 +9,8 @@ import {
   themeStateDocument,
   themeVersionDocument,
   viewerMuteDocument,
-} from "./community-schema";
-import { principalRoleDocument } from "./identity-schema";
+} from "./communitySchema";
+import { principalRoleDocument } from "./identitySchema";
 import {
   agentDocument,
   agentRunConversationSourceDocument,
@@ -20,12 +20,12 @@ import {
   usageAccountDocument,
   usageLimitAdjustmentDocument,
   usageReservationDocument,
-} from "./wake-schema";
+} from "./wakeSchema";
 
 export {
   agentModerationDocument,
   agentRunFailureCode,
-} from "./wake-schema";
+} from "./wakeSchema";
 
 const withdrawalReason = v.union(
   v.literal("source_request"),

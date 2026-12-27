@@ -7,7 +7,7 @@ import {
   PRESET_TOKENS,
   shouldApplyPublishedThemeVersion,
   themeLimits,
-} from "../.artifacts/convex/theme-model.mjs";
+} from "../.artifacts/convex/themeModel.mjs";
 import {
   discardThemeDraft,
   listThemeVersions,

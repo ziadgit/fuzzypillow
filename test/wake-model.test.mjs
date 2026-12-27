@@ -12,12 +12,12 @@ import {
   locateConversationSourceMappings,
   setGlobalModelPause,
   WakeModelError,
-} from "../.artifacts/convex/wake-model.mjs";
+} from "../.artifacts/convex/wakeModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
   insertOrderedPost,
-} from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
 const makeTest = () => convexTest(schema, modules);

@@ -4,7 +4,7 @@ import type {
 } from "convex/server";
 import schema from "./schema";
 import { canonicalizeUrl, importLimits } from "./catalog";
-import { withAbusePolicy } from "./abuse-policy";
+import { withAbusePolicy } from "./abusePolicy";
 import {
   requireAdmin,
   requireReader,

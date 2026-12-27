@@ -108,23 +108,23 @@ test("verifies the foundation outside a git work tree", async () => {
     "export const catalog = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/reading-room.mjs"),
+    path.join(workspace, ".artifacts/convex/readingRoom.mjs"),
     "export const readingRoom = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/public-order.mjs"),
+    path.join(workspace, ".artifacts/convex/publicOrder.mjs"),
     "export const publicOrder = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/public-feed.mjs"),
+    path.join(workspace, ".artifacts/convex/publicFeed.mjs"),
     "export const publicFeed = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/public-thread.mjs"),
+    path.join(workspace, ".artifacts/convex/publicThread.mjs"),
     "export const publicThread = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/wake-model.mjs"),
+    path.join(workspace, ".artifacts/convex/wakeModel.mjs"),
     "export const wakeModel = {};\n",
   );
   await writeFile(
@@ -132,19 +132,19 @@ test("verifies the foundation outside a git work tree", async () => {
     "export const identity = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/import-model.mjs"),
+    path.join(workspace, ".artifacts/convex/importModel.mjs"),
     "export const importModel = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/import-progress.mjs"),
+    path.join(workspace, ".artifacts/convex/importProgress.mjs"),
     "export const importProgress = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/starter-post.mjs"),
+    path.join(workspace, ".artifacts/convex/starterPost.mjs"),
     "export const starterPost = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/abuse-policy.mjs"),
+    path.join(workspace, ".artifacts/convex/abusePolicy.mjs"),
     "export const abusePolicy = {};\n",
   );
   await writeFile(
@@ -156,11 +156,11 @@ test("verifies the foundation outside a git work tree", async () => {
     "export const reports = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/source-suggestions.mjs"),
+    path.join(workspace, ".artifacts/convex/sourceSuggestions.mjs"),
     "export const sourceSuggestions = {};\n",
   );
   await writeFile(
-    path.join(workspace, ".artifacts/convex/theme-model.mjs"),
+    path.join(workspace, ".artifacts/convex/themeModel.mjs"),
     "export const themeModel = {};\n",
   );
   await writeFile(

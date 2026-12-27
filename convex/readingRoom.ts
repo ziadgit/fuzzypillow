@@ -9,7 +9,7 @@ import {
   deriveArticlePublicId,
   importLimits,
 } from "./catalog";
-import { insertOrderedCandidateArticle } from "./public-order";
+import { insertOrderedCandidateArticle } from "./publicOrder";
 
 export { deriveArticlePublicId };
 export {
@@ -17,7 +17,7 @@ export {
   insertOrderedComment,
   insertOrderedPost,
   makePublicOrderKey,
-} from "./public-order";
+} from "./publicOrder";
 
 export type ReadingRoomDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ReadingRoomMutationCtx = GenericMutationCtx<ReadingRoomDataModel>;

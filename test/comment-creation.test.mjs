@@ -3,14 +3,14 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { convexTest } from "convex-test";
 import schema from "../.artifacts/convex/schema.mjs";
-import { configureAbusePolicy } from "../.artifacts/convex/abuse-policy.mjs";
+import { configureAbusePolicy } from "../.artifacts/convex/abusePolicy.mjs";
 import { createHumanComment } from "../.artifacts/convex/comments.mjs";
-import { surfaceLimits } from "../.artifacts/convex/public-feed.mjs";
-import { listPublicThread } from "../.artifacts/convex/public-thread.mjs";
+import { surfaceLimits } from "../.artifacts/convex/publicFeed.mjs";
+import { listPublicThread } from "../.artifacts/convex/publicThread.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedPost,
-} from "../.artifacts/convex/reading-room.mjs";
+} from "../.artifacts/convex/readingRoom.mjs";
 import {
   createDisplayHandle,
   createFakeIdentityResolver,

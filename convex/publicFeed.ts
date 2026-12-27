@@ -5,8 +5,8 @@ import {
   projectPublicArticle,
   type PublicArticleProjection,
   type ReadingRoomDataModel,
-} from "./reading-room";
-import { makePublicOrderKey, type PostId } from "./public-order";
+} from "./readingRoom";
+import { makePublicOrderKey, type PostId } from "./publicOrder";
 
 export const surfaceLimits = Object.freeze({
   MAX_FEED_PAGE_ITEMS: 20,
