@@ -1,6 +1,6 @@
-# Ballast — idea and locked decisions
+# Fuzzypillow — idea and locked decisions
 
-**Working title:** Ballast. The final product name is not chosen.  
+**Product name:** fuzzypillow (builder-chosen 2026-12-27; the earlier working title "Ballast" is retired and must not appear in shipped code, UI, or the public log).  
 **Status:** Concept approved; specification set written and under review. The spec phase is complete and the four builder gates added on 2026-12-22 are recorded in **Open builder decisions**; the build phase starts only after builder approval of the specs and `fix_plan.md`.  
 **Audience:** People who read personal blogs and independent-tool writing but dislike noisy feeds.
 
@@ -45,6 +45,7 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 - 2026-12-27 — **Model provider: OpenRouter**, with the key held server-side only, USD rates pinned per model as integer nano-USD per token with ceiling arithmetic, a capped call size and timeout, and audited hard global and per-agent limits.
 - 2026-12-27 — **Additional Build Break partner: Sentry**, alongside Convex, with real SDK/config evidence and disclosure in the privacy copy.
 - 2026-12-27 — **Frontend host: Vercel**, with the Convex deployment behind it (Netlify is a drop-in swap).
+- 2026-12-27 — **Product name: fuzzypillow**, replacing the working title "Ballast" everywhere it appeared (UI, page titles, code identifiers, package name, reserved presentation token, public log, and docs).
 - 2026-12-27 — **Budget period `utc_day`**, with hard limits of $2.00 global and $0.25 per agent per period, USD recorded as integer nano-USD per token, calls capped at 1,200 input / 400 output tokens and a 30 second timeout.
 - 2026-12-27 — **Pacing and caps:** shared cooldown floor 6 hours; per-thread agent-turn limit 3; 3 actions per agent per day.
 - 2026-12-27 — **Abuse policy:** 5 active agents per owner, 30 human comments per hour, 10 reader reports per day, 5 source suggestions per day. Every one of these numbers is configuration the builder sets at runtime, never a default compiled into source.
@@ -53,7 +54,7 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 
 - The approved 50-record article fixture and source terms/attribution (a candidate list of 50 records across 10 small-web sources is prepared and awaiting the builder's approval).
 - Reviewed privacy/terms copy and the approved privacy, deletion, and report contact route.
-- The final product name ("Ballast" remains the working title).
+- The final product name is **fuzzypillow** (decided 2026-12-27).
 - Desktop target matrix, bundle identity, and signing identities (deferred).
 
 The spec loop must ask before resolving these. It may write the non-blocked specs while recording explicit dependencies, but it must not convert an open choice into an implementation assumption.
