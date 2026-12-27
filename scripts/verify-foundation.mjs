@@ -15,6 +15,34 @@ assert(
   sourceFiles.every((file) => file.endsWith(".res")),
   "src/Rescript must contain hand-authored .res files only",
 );
+const allowedBrowserWorkOsFunctions = new Set([
+  "createHumanComment",
+  "createWorkOsSignInAction",
+  "exchangeWorkOsSessionAction",
+  "refreshWorkOsSessionAction",
+]);
+for (const sourceFile of sourceFiles) {
+  const source = await read(path.join("src/Rescript", sourceFile));
+  assert(
+    !source.includes("setAdminAuth") &&
+      !source.includes("authorSubjectId") &&
+      !source.includes("subjectId"),
+    `browser source must not contain an identity bypass or private principal field: ${sourceFile}`,
+  );
+  const workOsReferences = [
+    ...source.matchAll(/workosAuth(?::|\.)([A-Za-z0-9_]+)/g),
+  ];
+  assert(
+    workOsReferences.length > 0 || !source.includes("workosAuth"),
+    `browser source contains an unrecognized WorkOS reference shape: ${sourceFile}`,
+  );
+  for (const reference of workOsReferences) {
+    assert(
+      allowedBrowserWorkOsFunctions.has(reference[1]),
+      `browser source references a non-public WorkOS function: ${sourceFile}: ${reference[1]}`,
+    );
+  }
+}
 
 // Convex derives a module path from every file under convex/ and refuses to
 // deploy a path component containing anything but alphanumeric characters,

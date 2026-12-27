@@ -170,12 +170,14 @@ test("sets Convex auth from the exchanged WorkOS token and keeps mutations on th
   storage.set("fuzzypillow.workos.pending-state", state);
 
   let authFetcher = null;
+  const authCalls = [];
   const reactiveCalls = [];
   const actionCalls = [];
   const reactiveClient = {
     onUpdate: () => () => {},
-    setAuth: (fetchToken) => {
+    setAuth: (fetchToken, onChange) => {
       authFetcher = fetchToken;
+      authCalls.push({ fetchToken, onChange });
     },
     mutation: async (reference, args) => {
       reactiveCalls.push({ name: getFunctionName(reference), args });
@@ -212,9 +214,15 @@ test("sets Convex auth from the exchanged WorkOS token and keeps mutations on th
   );
   const states = [];
   source.subscribeAuth((status) => states.push(status));
+  assert.equal(authCalls.length, 1);
+  authCalls[0].onChange(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(authCalls.length, 1, "signed-out auth failure must settle");
+
   await source.initializeAuth();
 
   assert.deepEqual(states, ["SignedOut", "SignedIn"]);
+  assert.equal(authCalls.length, 2);
   assert.equal(typeof authFetcher, "function");
   assert.equal(await authFetcher({ forceRefreshToken: false }), accessToken);
   assert.equal(
@@ -228,6 +236,11 @@ test("sets Convex auth from the exchanged WorkOS token and keeps mutations on th
       "workosAuth:refreshWorkOsSessionAction",
     ],
   );
+
+  authCalls.at(-1).onChange(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(states, ["SignedOut", "SignedIn", "SignedOut"]);
+  assert.equal(authCalls.length, 3, "rejected auth installs one clean fallback");
 
   const result = await source.submitComment(
     "posts|fixture",

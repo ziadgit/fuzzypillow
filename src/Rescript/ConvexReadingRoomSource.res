@@ -6,6 +6,7 @@ type threadArgs = {postId: string}
 type threadCursorArgs = {postId: string, cursor: string}
 type publicThreadPayload = {
   state: string,
+  post?: ReadingRoomDomain.feedItem,
   comments: array<ReadingRoomDomain.publicComment>,
   nextCursor: Null.t<string>,
 }
@@ -202,20 +203,32 @@ let makeConvexReadingRoomSource = (
     },
     ~environment,
   )
+  let hadAuth = ref(false)
   let installAuth = () =>
     convexSetAuth(
       client,
       args => session.accessToken(args.forceRefreshToken),
       isAuthenticated =>
         if !isAuthenticated {
-          session.signOut()
+          switch session.status() {
+          | WorkOsSession.SignedOut
+          | WorkOsSession.Working => ()
+          | WorkOsSession.SignedIn
+          | WorkOsSession.Error => session.signOut()
+          }
         },
     )
   installAuth()
   let stopAuthSync = session.subscribe(status =>
     switch status {
-    | WorkOsSession.SignedIn
-    | WorkOsSession.SignedOut => installAuth()
+    | WorkOsSession.SignedIn =>
+      hadAuth := true
+      installAuth()
+    | WorkOsSession.SignedOut =>
+      if hadAuth.contents {
+        hadAuth := false
+        installAuth()
+      }
     | WorkOsSession.Working
     | WorkOsSession.Error => ()
     }
@@ -251,11 +264,12 @@ let makeConvexReadingRoomSource = (
           error => onError(errorCode(error)),
         )
       },
-    subscribeThread: (postId, cursor, onPage, onError) => {
+    subscribeThread: (postId, cursor, onPost, onPage, onError) => {
       let onThread = (payload: publicThreadPayload) => {
         if payload.state == "post_deleted" {
           onError("post_not_available")
         } else {
+          onPost(payload.post)
           onPage({
             items: payload.comments,
             nextCursor: payload.nextCursor,

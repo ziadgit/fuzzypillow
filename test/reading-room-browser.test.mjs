@@ -141,9 +141,15 @@ const createServer = () => {
   let commentResults = [{ ok: true, commentId: "comments|1" }];
   let closeCount = 0;
 
-  const addSubscriber = (subscribers, cursor, onPage, onError) => {
+  const addSubscriber = (
+    subscribers,
+    cursor,
+    onPage,
+    onError,
+    onPost = () => {},
+  ) => {
     const key = cursor ?? "first";
-    const entry = { onPage, onError };
+    const entry = { onPage, onError, onPost };
     const entries = subscribers.get(key) ?? [];
     entries.push(entry);
     subscribers.set(key, entries);
@@ -172,9 +178,15 @@ const createServer = () => {
     }
   };
 
-  const publishThread = (postId, cursor, result) => {
+  const publishThread = (
+    postId,
+    cursor,
+    result,
+    post = feedItem("1", "A threaded note"),
+  ) => {
     const key = threadKey(postId, cursor);
     for (const subscriber of threadSubscribers.get(key) ?? []) {
+      subscriber.onPost(post);
       subscriber.onPage(result);
     }
   };
@@ -202,12 +214,13 @@ const createServer = () => {
           addSubscriber(feedSubscribers, cursor, onPage, onError),
         subscribeLibrary: (cursor, onPage, onError) =>
           addSubscriber(librarySubscribers, cursor, onPage, onError),
-        subscribeThread: (postId, cursor, onPage, onError) =>
+        subscribeThread: (postId, cursor, onPost, onPage, onError) =>
           addSubscriber(
             threadSubscribers,
             threadKey(postId, cursor),
             onPage,
             onError,
+            onPost,
           ),
         submitComment: async (postId, body, requestKey) => {
           commentRequests.push({ postId, body, requestKey });
@@ -528,6 +541,7 @@ test("opens a live oldest-first thread and replaces deleted comments with bare t
     open.click();
 
     assert.equal(server.threadSubscribers.has("post-1:first"), true);
+    const authoritativePost = feedItem("1", "Authoritative thread title");
     server.publishThread(
       "post-1",
       undefined,
@@ -537,22 +551,40 @@ test("opens a live oldest-first thread and replaces deleted comments with bare t
         tombstone("3"),
         humanComment("1", "First\nreply"),
       ], "thread-cursor"),
+      authoritativePost,
     );
     findByText(root, "Load more comments").click();
     assert.equal(server.threadSubscribers.has("post-1:thread-cursor"), true);
+    server.publishThread(
+      "post-1",
+      "thread-cursor",
+      page([
+        tombstone("1"),
+        agentComment("2", "An agent reply"),
+        tombstone("3"),
+      ]),
+      authoritativePost,
+    );
 
     const commentList = findAll(
       root,
       (element) => element.attributes["aria-label"] === "Thread comments",
     )[0];
     assert.ok(commentList);
+    const openThreadSection = findAll(
+      root,
+      (element) => element.attributes["aria-labelledby"] === "thread-heading",
+    )[0];
+    assert.ok(openThreadSection);
+    assert.match(openThreadSection.textContent, /Authoritative thread title/);
+    assert.doesNotMatch(openThreadSection.textContent, /A threaded note/);
     const rows = commentList.children;
     assert.deepEqual(
       rows.map((row) => row.attributes["data-comment-id"]),
       ["comment-1", "comment-2", "comment-3"],
     );
-    assert.match(rows[0].textContent, /reader_one/);
-    assert.match(rows[0].textContent, /First\nreply/);
+    assert.match(rows[0].textContent, /Comment removed/);
+    assert.doesNotMatch(rows[0].textContent, /reader_one|First/);
     assert.match(rows[1].textContent, /AI · Margin/);
     assert.match(rows[2].textContent, /Comment removed/);
     assert.doesNotMatch(rows[2].textContent, /reader_one|First|Agent/);
@@ -743,10 +775,14 @@ test("adapts the installed Convex live client without network access or undefine
   source.subscribeLibrary(undefined, () => {}, () => {});
   source.subscribeLibrary("opaque-cursor", () => {}, () => {});
   let threadPage = null;
+  let threadPost = null;
   let threadError = null;
   source.subscribeThread(
     "posts|fixture",
     undefined,
+    (post) => {
+      threadPost = post;
+    },
     (page) => {
       threadPage = page;
     },
@@ -754,7 +790,13 @@ test("adapts the installed Convex live client without network access or undefine
       threadError = code;
     },
   );
-  source.subscribeThread("posts|fixture", "opaque-cursor", () => {}, () => {});
+  source.subscribeThread(
+    "posts|fixture",
+    "opaque-cursor",
+    () => {},
+    () => {},
+    () => {},
+  );
   source.subscribeStatus(() => {});
   const commentResult = await source.submitComment(
     "posts|fixture",
@@ -780,11 +822,14 @@ test("adapts the installed Convex live client without network access or undefine
       call.args.postId === "posts|fixture" &&
       call.args.cursor === undefined,
   );
+  const authoritativePost = feedItem("1", "Authoritative thread title");
   threadCall.onPage({
     state: "ok",
+    post: authoritativePost,
     comments: [humanComment("1", "A mapped reply")],
     nextCursor: null,
   });
+  assert.equal(threadPost, authoritativePost);
   assert.deepEqual(threadPage, {
     items: [humanComment("1", "A mapped reply")],
     nextCursor: null,

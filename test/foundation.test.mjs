@@ -197,6 +197,24 @@ test("verifies the foundation outside a git work tree", async () => {
   assert.equal(verified.status, 0, verified.stderr || verified.stdout);
   assert.match(verified.stdout, /foundation verified/);
 
+  await writeFile(
+    path.join(workspace, "src/Rescript/BadBrowser.res"),
+    "let bypass = api.workosAuth.grantWorkOsAdmin\n",
+  );
+  const rejectedSource = spawnSync("node", ["scripts/verify-foundation.mjs"], {
+    cwd: workspace,
+    encoding: "utf8",
+  });
+  assert.notEqual(rejectedSource.status, 0);
+  assert.match(
+    `${rejectedSource.stderr}${rejectedSource.stdout}`,
+    /non-public WorkOS function/,
+  );
+  await writeFile(
+    path.join(workspace, "src/Rescript/BadBrowser.res"),
+    "let safeBrowserSource = true\n",
+  );
+
   const forbiddenArtifacts = [
     {
       kind: "javascript",

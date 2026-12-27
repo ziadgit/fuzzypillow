@@ -232,10 +232,13 @@ let makeSession = (
   }
 
   let signOut = () => {
+    let shouldPublish = currentStatus.contents != SignedOut
     accessToken := None
     refreshToken := None
     clearPending()
-    publish(SignedOut)
+    if shouldPublish {
+      publish(SignedOut)
+    }
   }
 
   let subscribe = (notify: authStatus => unit) => {

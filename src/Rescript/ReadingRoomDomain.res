@@ -45,6 +45,7 @@ type pageSubscriber<'item> = (option<string>, page<'item> => unit, string => uni
 type threadSubscriber = (
   string,
   option<string>,
+  (option<feedItem> => unit),
   page<publicComment> => unit,
   string => unit,
 ) => unsubscribe
@@ -76,6 +77,32 @@ let dedupeBy = (items: array<'item>, key: 'item => string): array<'item> => {
     let id = key(item)
     if seen->Array.includes(id) {
       (kept, seen)
+    } else {
+      (Array.concat(kept, [item]), Array.concat(seen, [id]))
+    }
+  })
+  kept
+}
+
+/** Merge duplicate public keys with an explicit, deterministic precedence. */
+let dedupeByMerging = (
+  items: array<'item>,
+  key: 'item => string,
+  merge: ('item, 'item) => 'item,
+): array<'item> => {
+  let (kept, _) = items->Array.reduce(([], []), ((kept, seen), item) => {
+    let id = key(item)
+    if seen->Array.includes(id) {
+      let index = Array.findIndex(kept, existing => key(existing) == id)
+      if index < 0 {
+        (kept, seen)
+      } else {
+        let existing = Array.getUnsafe(kept, index)
+        let merged = merge(existing, item)
+        let before = Array.slice(kept, ~start=0, ~end=index)
+        let after = Array.slice(kept, ~start=index + 1)
+        (Array.concat(before, [merged, ...after]), seen)
+      }
     } else {
       (Array.concat(kept, [item]), Array.concat(seen, [id]))
     }
@@ -147,6 +174,7 @@ type pager<'item> = {
 let makePager = (
   ~subscribe: pageSubscriber<'item>,
   ~key: 'item => string,
+  ~merge: option<('item, 'item) => 'item>=None,
   ~onChange: unit => unit,
 ): pager<'item> => {
   let slots: ref<array<slot<'item>>> = ref([])
@@ -262,9 +290,11 @@ let makePager = (
           !(chain.cursors->Array.some(cursor => sameCursor(cursor, slot.cursor)))
         )
         ->Array.filterMap(slot => slot.page)
-      Array.concat(chain.pages, orphans)
-      ->Array.flatMap(page => page.items)
-      ->dedupeBy(key)
+      let flattened = Array.concat(chain.pages, orphans)->Array.flatMap(page => page.items)
+      switch merge {
+      | Some(mergeItems) => dedupeByMerging(flattened, key, mergeItems)
+      | None => dedupeBy(flattened, key)
+      }
     },
     canLoadMore: () => current().tailNext != None,
     isLoading: () =>

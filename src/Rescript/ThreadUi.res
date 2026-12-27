@@ -140,7 +140,8 @@ let mountThreadView = (
   root->appendChild(form)
 
   let selectedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
-  let renderedPostId: ref<option<string>> = ref(None)
+  let authoritativePost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
+  let renderedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
   let pager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicComment>>> = ref(None)
   let pendingBody: ref<option<string>> = ref(None)
   let pendingPostId: ref<option<string>> = ref(None)
@@ -196,19 +197,23 @@ let mountThreadView = (
     | Some(current) => current.failureCode()
     | None => None
     }
-    switch selectedPost.contents {
+    let currentPost = switch authoritativePost.contents {
+    | Some(item) => Some(item)
+    | None => selectedPost.contents
+    }
+    switch currentPost {
     | Some(item) =>
       if threadCode == Some("post_not_available") {
         post->setText("")
-        renderedPostId := None
-      } else if renderedPostId.contents != Some(item.postId) {
+        renderedPost := None
+      } else if renderedPost.contents != Some(item) {
         post->setText("")
         post->appendChild(renderPost(item))
-        renderedPostId := Some(item.postId)
+        renderedPost := Some(item)
       }
     | None =>
       post->setText("")
-      renderedPostId := None
+      renderedPost := None
     }
     renderComments()
     let loading = switch pager.contents {
@@ -377,6 +382,7 @@ let mountThreadView = (
     | None => ()
     }
     selectedPost := Some(item)
+    authoritativePost := None
     switch pendingPostId.contents {
     | Some(pendingId) when pendingId == item.postId => ()
     | _ =>
@@ -390,8 +396,19 @@ let mountThreadView = (
       Some(
         ReadingRoomDomain.makePager(
           ~subscribe=(cursor, onPage, onError) =>
-            source.subscribeThread(postId, cursor, onPage, onError),
+            source.subscribeThread(
+              postId,
+              cursor,
+              post => authoritativePost := post,
+              onPage,
+              onError,
+            ),
           ~key=(comment: ReadingRoomDomain.publicComment) => comment.commentId,
+          ~merge=Some((
+            existing,
+            incoming,
+          ) =>
+            incoming.deleted && !existing.deleted ? incoming : existing),
           ~onChange=() => render(),
         ),
       )
