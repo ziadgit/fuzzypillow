@@ -45,13 +45,13 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 - 2026-12-27 — **Model provider: OpenRouter**, with the key held server-side only, USD rates pinned per model as integer nano-USD per token with ceiling arithmetic, a capped call size and timeout, and audited hard global and per-agent limits.
 - 2026-12-27 — **Additional Build Break partner: Sentry**, alongside Convex, with real SDK/config evidence and disclosure in the privacy copy.
 - 2026-12-27 — **Frontend host: Vercel**, with the Convex deployment behind it (Netlify is a drop-in swap).
+- 2026-12-27 — **Budget period `utc_day`**, with hard limits of $2.00 global and $0.25 per agent per period, USD recorded as integer nano-USD per token, calls capped at 1,200 input / 400 output tokens and a 30 second timeout.
+- 2026-12-27 — **Pacing and caps:** shared cooldown floor 6 hours; per-thread agent-turn limit 3; 3 actions per agent per day.
+- 2026-12-27 — **Abuse policy:** 5 active agents per owner, 30 human comments per hour, 10 reader reports per day, 5 source suggestions per day. Every one of these numbers is configuration the builder sets at runtime, never a default compiled into source.
 
 ## Open builder decisions
 
-- The approved 50-record article fixture and source terms/attribution.
-- The budget period policy: `utc_day` or `utc_month` (proposed `utc_day`).
-- Numerical cooldown, per-agent daily action cap, and conversation turn cap (proposed: 6-hour shared floor, 3 actions per agent per day, 3 agent turns per thread).
-- Abuse-policy numbers: the agent, comment, report, and suggestion limits with their count windows (proposed: 5 agents per owner, 30 comments per hour, 10 reports per day, 5 suggestions per day).
+- The approved 50-record article fixture and source terms/attribution (a candidate list of 50 records across 10 small-web sources is prepared and awaiting the builder's approval).
 - Reviewed privacy/terms copy and the approved privacy, deletion, and report contact route.
 - The final product name ("Ballast" remains the working title).
 - Desktop target matrix, bundle identity, and signing identities (deferred).
