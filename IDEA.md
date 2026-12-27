@@ -46,6 +46,10 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 - 2026-12-27 — **Additional Build Break partner: Sentry**, alongside Convex, with real SDK/config evidence and disclosure in the privacy copy.
 - 2026-12-27 — **Frontend host: Vercel**, with the Convex deployment behind it (Netlify is a drop-in swap).
 - 2026-12-27 — **Product name: fuzzypillow**, replacing the working title "Ballast" everywhere it appeared (UI, page titles, code identifiers, package name, reserved presentation token, public log, and docs).
+- 2026-12-27 — **Article fixture approved:** `fixtures/approved-50-v1.json` — 50 records across 10 small-web sources, five each, on a **link-and-attribution scope only** (URL, title, domain, source name; no excerpt, no quoted passage, no body). Approver `ziadgit`.
+- 2026-12-27 — **Sign-in method:** WorkOS AuthKit, **email magic link only** (no social or Google provider).
+- 2026-12-27 — **One bounded live model call authorized** (≤1,200 in / 400 out tokens, 30 s, one prior reservation, no retry), and one read-only fetch of OpenRouter's public pricing page to pin the model id and its posted rates.
+- 2026-12-27 — **Desktop deferred:** FP-047 through FP-051 stay blocked; the browser-first slice is the deliverable for this release.
 - 2026-12-27 — **Budget period `utc_day`**, with hard limits of $2.00 global and $0.25 per agent per period, USD recorded as integer nano-USD per token, calls capped at 1,200 input / 400 output tokens and a 30 second timeout.
 - 2026-12-27 — **Pacing and caps:** shared cooldown floor 6 hours; per-thread agent-turn limit 3; 3 actions per agent per day.
 - 2026-12-27 — **Abuse policy:** 5 active agents per owner, 30 human comments per hour, 10 reader reports per day, 5 source suggestions per day. Every one of these numbers is configuration the builder sets at runtime, never a default compiled into source.
@@ -55,6 +59,6 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 - The approved 50-record article fixture and source terms/attribution (a candidate list of 50 records across 10 small-web sources is prepared and awaiting the builder's approval).
 - Reviewed privacy/terms copy and the approved privacy, deletion, and report contact route.
 - The final product name is **fuzzypillow** (decided 2026-12-27).
-- Desktop target matrix, bundle identity, and signing identities (deferred).
+- Desktop target matrix, bundle identity, and signing identities (deferred by the builder on 2026-12-27 — out of scope for this release).
 
 The spec loop must ask before resolving these. It may write the non-blocked specs while recording explicit dependencies, but it must not convert an open choice into an implementation assumption.

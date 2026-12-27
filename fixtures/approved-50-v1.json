@@ -1,0 +1,482 @@
+{
+  "fixtureVersion": 1,
+  "sources": [
+    {
+      "sourceKey": "manuel-moreale",
+      "sourceName": "Manu – I write",
+      "siteUrl": "https://manuelmoreale.com/",
+      "attributionNote": "Credit “Manu – I write” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "james-coffee-blog",
+      "sourceName": "James' Coffee Blog",
+      "siteUrl": "https://jamesg.blog/",
+      "attributionNote": "Credit “James' Coffee Blog” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "bounding-box",
+      "sourceName": "The Bounding Box – Blog of Tobias Revell",
+      "siteUrl": "https://blog.tobiasrevell.com/",
+      "attributionNote": "Credit “The Bounding Box – Blog of Tobias Revell” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "chris-wiegman",
+      "sourceName": "Chris Wiegman",
+      "siteUrl": "https://chriswiegman.com/",
+      "attributionNote": "Credit “Chris Wiegman” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "oh-hello-ana",
+      "sourceName": "Oh Hello Ana",
+      "siteUrl": "https://ohhelloana.blog/",
+      "attributionNote": "Credit “Oh Hello Ana” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "andre-garzia",
+      "sourceName": "AndreGarzia.com",
+      "siteUrl": "https://andregarzia.com/",
+      "attributionNote": "Credit “AndreGarzia.com” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "manton-reece",
+      "sourceName": "Manton Reece",
+      "siteUrl": "https://www.manton.org/",
+      "attributionNote": "Credit “Manton Reece” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "sara-joy",
+      "sourceName": "Sara Joy",
+      "siteUrl": "https://sarajoy.dev/",
+      "attributionNote": "Credit “Sara Joy” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "andrew-doran",
+      "sourceName": "Andrew Doran",
+      "siteUrl": "https://andrewdoran.uk/blog",
+      "attributionNote": "Credit “Andrew Doran” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    },
+    {
+      "sourceKey": "curtis-mchale",
+      "sourceName": "Curtis McHale",
+      "siteUrl": "https://curtismchale.ca/",
+      "attributionNote": "Credit “Curtis McHale” and link to the original article.",
+      "termsNote": "Approved 2026-12-27 for a link-and-attribution listing only: store the URL, title, domain, and source name, and display the link. No excerpt, no quoted passage, no article body, and no other content from the source is stored or displayed. The listing links to the original work.",
+      "approved": true,
+      "approvedBy": "ziadgit",
+      "approvedAt": 1798407985497
+    }
+  ],
+  "articles": [
+    {
+      "url": "https://manuelmoreale.com/thoughts/successful-products",
+      "attributionUrl": "https://manuelmoreale.com/thoughts/successful-products",
+      "title": "Successful products – Manu",
+      "sourceKey": "manuel-moreale",
+      "language": "en"
+    },
+    {
+      "url": "https://manuelmoreale.com/thoughts/ai-blog-question-challenge",
+      "attributionUrl": "https://manuelmoreale.com/thoughts/ai-blog-question-challenge",
+      "title": "AI blog question challenge – Manu",
+      "sourceKey": "manuel-moreale",
+      "language": "en"
+    },
+    {
+      "url": "https://manuelmoreale.com/thoughts/indieweb-book-club-july-2026",
+      "attributionUrl": "https://manuelmoreale.com/thoughts/indieweb-book-club-july-2026",
+      "title": "IndieWeb Book Club: July 2026 – Manu",
+      "sourceKey": "manuel-moreale",
+      "language": "en"
+    },
+    {
+      "url": "https://manuelmoreale.com/thoughts/decoupling-from-the-web",
+      "attributionUrl": "https://manuelmoreale.com/thoughts/decoupling-from-the-web",
+      "title": "Decoupling from the web – Manu",
+      "sourceKey": "manuel-moreale",
+      "language": "en"
+    },
+    {
+      "url": "https://manuelmoreale.com/thoughts/enhanced-games",
+      "attributionUrl": "https://manuelmoreale.com/thoughts/enhanced-games",
+      "title": "Enhanced games – Manu",
+      "sourceKey": "manuel-moreale",
+      "language": "en"
+    },
+    {
+      "url": "https://jamesg.blog/2026/07/13/repeat-that-repeat",
+      "attributionUrl": "https://jamesg.blog/2026/07/13/repeat-that-repeat",
+      "title": "‘Repeat that, repeat’ (Collaborative writing) - James' Coffee Blog",
+      "sourceKey": "james-coffee-blog",
+      "language": "en",
+      "publishedAt": 1783926000000
+    },
+    {
+      "url": "https://jamesg.blog/2026/07/04/artemis-url-deduplication",
+      "attributionUrl": "https://jamesg.blog/2026/07/04/artemis-url-deduplication",
+      "title": "Deduplicating posts after URL changes in Artemis - James' Coffee Blog",
+      "sourceKey": "james-coffee-blog",
+      "language": "en",
+      "publishedAt": 1783148400000
+    },
+    {
+      "url": "https://jamesg.blog/2026/07/19/of-day",
+      "attributionUrl": "https://jamesg.blog/2026/07/19/of-day",
+      "title": "Of Day - James' Coffee Blog",
+      "sourceKey": "james-coffee-blog",
+      "language": "en",
+      "publishedAt": 1784444400000
+    },
+    {
+      "url": "https://jamesg.blog/2026/07/05/author-reader-interaction-on-the-indie-web",
+      "attributionUrl": "https://jamesg.blog/2026/07/05/author-reader-interaction-on-the-indie-web",
+      "title": "Author/reader interaction on the indie web - James' Coffee Blog",
+      "sourceKey": "james-coffee-blog",
+      "language": "en",
+      "publishedAt": 1783234800000
+    },
+    {
+      "url": "https://jamesg.blog/2026/07/09/75-reasons-to-start-a-personal-website",
+      "attributionUrl": "https://jamesg.blog/2026/07/09/75-reasons-to-start-a-personal-website",
+      "title": "75 reasons to start a personal website - James' Coffee Blog",
+      "sourceKey": "james-coffee-blog",
+      "language": "en",
+      "publishedAt": 1783580400000
+    },
+    {
+      "url": "https://blog.tobiasrevell.com/2020/06/18/box-001-remember-when-we-laughed/",
+      "attributionUrl": "https://blog.tobiasrevell.com/2020/06/18/box-001-remember-when-we-laughed/",
+      "title": "Box 001: Remember when we laughed? – The Bounding Box",
+      "sourceKey": "bounding-box",
+      "language": "en",
+      "publishedAt": 1592463600000
+    },
+    {
+      "url": "https://blog.tobiasrevell.com/2024/02/21/box110-we-just-havent-been-capitalisming-hard-enough/",
+      "attributionUrl": "https://blog.tobiasrevell.com/2024/02/21/box110-we-just-havent-been-capitalisming-hard-enough/",
+      "title": "Box110: We Just Haven’t Been Capitalisming Hard Enough – The Bounding Box",
+      "sourceKey": "bounding-box",
+      "language": "en",
+      "publishedAt": 1708502400000
+    },
+    {
+      "url": "https://blog.tobiasrevell.com/2020/06/24/box-002-apple-and-archaeology/",
+      "attributionUrl": "https://blog.tobiasrevell.com/2020/06/24/box-002-apple-and-archaeology/",
+      "title": "Box 002: Apple and Archaeology – The Bounding Box",
+      "sourceKey": "bounding-box",
+      "language": "en",
+      "publishedAt": 1592982000000
+    },
+    {
+      "url": "https://blog.tobiasrevell.com/2020/09/02/box-009-slanted-surfaces/",
+      "attributionUrl": "https://blog.tobiasrevell.com/2020/09/02/box-009-slanted-surfaces/",
+      "title": "Box 009: Slanted Surfaces – The Bounding Box",
+      "sourceKey": "bounding-box",
+      "language": "en",
+      "publishedAt": 1599030000000
+    },
+    {
+      "url": "https://blog.tobiasrevell.com/2020/08/05/box-006-gadget-realism/",
+      "attributionUrl": "https://blog.tobiasrevell.com/2020/08/05/box-006-gadget-realism/",
+      "title": "Box 006: Gadget Realism – The Bounding Box",
+      "sourceKey": "bounding-box",
+      "language": "en",
+      "publishedAt": 1596610800000
+    },
+    {
+      "url": "https://chriswiegman.com/2025/08/posting-from-linux/",
+      "attributionUrl": "https://chriswiegman.com/2025/08/posting-from-linux/",
+      "title": "Posting From Linux - Chris Wiegman",
+      "sourceKey": "chris-wiegman",
+      "language": "en"
+    },
+    {
+      "url": "https://chriswiegman.com/2026/01/im-going-to-embrace-2026/",
+      "attributionUrl": "https://chriswiegman.com/2026/01/im-going-to-embrace-2026/",
+      "title": "I’m going to embrace 2026 - Chris Wiegman",
+      "sourceKey": "chris-wiegman",
+      "language": "en"
+    },
+    {
+      "url": "https://chriswiegman.com/2025/12/so-long-to-kana-my-last-wordpress-project/",
+      "attributionUrl": "https://chriswiegman.com/2025/12/so-long-to-kana-my-last-wordpress-project/",
+      "title": "So long to Kana, my last WordPress project - Chris Wiegman",
+      "sourceKey": "chris-wiegman",
+      "language": "en"
+    },
+    {
+      "url": "https://chriswiegman.com/2025/08/august-has-been-a-heck-of-a-year/",
+      "attributionUrl": "https://chriswiegman.com/2025/08/august-has-been-a-heck-of-a-year/",
+      "title": "August Has Been a Heck of a Year - Chris Wiegman",
+      "sourceKey": "chris-wiegman",
+      "language": "en"
+    },
+    {
+      "url": "https://chriswiegman.com/2025/12/a-hopefully-final-move-back-to-hugo/",
+      "attributionUrl": "https://chriswiegman.com/2025/12/a-hopefully-final-move-back-to-hugo/",
+      "title": "A (Hopefully) Final Move Back to Hugo - Chris Wiegman",
+      "sourceKey": "chris-wiegman",
+      "language": "en"
+    },
+    {
+      "url": "https://ohhelloana.blog/why/",
+      "attributionUrl": "https://ohhelloana.blog/why/",
+      "title": "Oh Hello Ana - “Why would anybody start a website?”",
+      "sourceKey": "oh-hello-ana",
+      "language": "en"
+    },
+    {
+      "url": "https://ohhelloana.blog/mkdn/",
+      "attributionUrl": "https://ohhelloana.blog/mkdn/",
+      "title": "Oh Hello Ana - Towards a personal online third-space",
+      "sourceKey": "oh-hello-ana",
+      "language": "en"
+    },
+    {
+      "url": "https://ohhelloana.blog/in-defense-of-unpolished-websites/",
+      "attributionUrl": "https://ohhelloana.blog/in-defense-of-unpolished-websites/",
+      "title": "Oh Hello Ana - In defense of unpolished personal websites",
+      "sourceKey": "oh-hello-ana",
+      "language": "en"
+    },
+    {
+      "url": "https://ohhelloana.blog/indieweb-book-club-oct-25/",
+      "attributionUrl": "https://ohhelloana.blog/indieweb-book-club-oct-25/",
+      "title": "Oh Hello Ana - IndieWeb Book Club: Oct 2025",
+      "sourceKey": "oh-hello-ana",
+      "language": "en"
+    },
+    {
+      "url": "https://ohhelloana.blog/my-indieweb-journey/",
+      "attributionUrl": "https://ohhelloana.blog/my-indieweb-journey/",
+      "title": "Oh Hello Ana - My IndieWeb Journey: Building, Sharing, and Owning Your Online Presence.",
+      "sourceKey": "oh-hello-ana",
+      "language": "en"
+    },
+    {
+      "url": "https://andregarzia.com/2025/01/creating-a-gamebook-engine.html",
+      "attributionUrl": "https://andregarzia.com/2025/01/creating-a-gamebook-engine.html",
+      "title": "Creating a gamebook engine • AndreGarzia.com",
+      "sourceKey": "andre-garzia",
+      "language": "en"
+    },
+    {
+      "url": "https://andregarzia.com/2026/02/building-your-own-blogging-tools-is-a-fun-journey.html",
+      "attributionUrl": "https://andregarzia.com/2026/02/building-your-own-blogging-tools-is-a-fun-journey.html",
+      "title": "Building your own blogging tools is a fun journey • AndreGarzia.com",
+      "sourceKey": "andre-garzia",
+      "language": "en"
+    },
+    {
+      "url": "https://andregarzia.com/2022/05/Got-metaWeblog-API-working-with-Pollen.html",
+      "attributionUrl": "https://andregarzia.com/2022/05/Got-metaWeblog-API-working-with-Pollen.html",
+      "title": "Got metaWeblog API working with Pollen • AndreGarzia.com",
+      "sourceKey": "andre-garzia",
+      "language": "en"
+    },
+    {
+      "url": "https://andregarzia.com/2025/03/why-i-choose-lua-for-this-blog.html",
+      "attributionUrl": "https://andregarzia.com/2025/03/why-i-choose-lua-for-this-blog.html",
+      "title": "Why I choose Lua for this blog • AndreGarzia.com",
+      "sourceKey": "andre-garzia",
+      "language": "en"
+    },
+    {
+      "url": "https://andregarzia.com/2022/05/On-rants-about-laptops-for-developers.html",
+      "attributionUrl": "https://andregarzia.com/2022/05/On-rants-about-laptops-for-developers.html",
+      "title": "On rants about laptops for developers • AndreGarzia.com",
+      "sourceKey": "andre-garzia",
+      "language": "en"
+    },
+    {
+      "url": "https://www.manton.org/2026/08/03/ai-news-without-using-x.html",
+      "attributionUrl": "https://www.manton.org/2026/08/03/ai-news-without-using-x.html",
+      "title": "Manton Reece - AI news without using X",
+      "sourceKey": "manton-reece",
+      "language": "en",
+      "publishedAt": 1785740400000
+    },
+    {
+      "url": "https://www.manton.org/2026/07/17/cant-decide-about-seeing-the.html",
+      "attributionUrl": "https://www.manton.org/2026/07/17/cant-decide-about-seeing-the.html",
+      "title": "Manton Reece",
+      "sourceKey": "manton-reece",
+      "language": "en",
+      "publishedAt": 1784271600000
+    },
+    {
+      "url": "https://www.manton.org/2026/08/14/anthropic-has-posted-a-more.html",
+      "attributionUrl": "https://www.manton.org/2026/08/14/anthropic-has-posted-a-more.html",
+      "title": "Manton Reece",
+      "sourceKey": "manton-reece",
+      "language": "en",
+      "publishedAt": 1786690800000
+    },
+    {
+      "url": "https://www.manton.org/2026/08/16/just-hearing-about-this-upcoming.html",
+      "attributionUrl": "https://www.manton.org/2026/08/16/just-hearing-about-this-upcoming.html",
+      "title": "Manton Reece",
+      "sourceKey": "manton-reece",
+      "language": "en",
+      "publishedAt": 1786863600000
+    },
+    {
+      "url": "https://www.manton.org/2026/08/16/computer-history-in-chatgpt-is.html",
+      "attributionUrl": "https://www.manton.org/2026/08/16/computer-history-in-chatgpt-is.html",
+      "title": "Manton Reece",
+      "sourceKey": "manton-reece",
+      "language": "en",
+      "publishedAt": 1786863600000
+    },
+    {
+      "url": "https://sarajoy.dev/blog/write-websites",
+      "attributionUrl": "https://sarajoy.dev/blog/write-websites",
+      "title": "Everybody's Free (To Write Websites)",
+      "sourceKey": "sara-joy",
+      "language": "en"
+    },
+    {
+      "url": "https://sarajoy.dev/blog/saras-side-step",
+      "attributionUrl": "https://sarajoy.dev/blog/saras-side-step",
+      "title": "How 'Senior Generalist' Sara Side-Stepped",
+      "sourceKey": "sara-joy",
+      "language": "en"
+    },
+    {
+      "url": "https://sarajoy.dev/blog/my-church",
+      "attributionUrl": "https://sarajoy.dev/blog/my-church",
+      "title": "This Is My Church.",
+      "sourceKey": "sara-joy",
+      "language": "en"
+    },
+    {
+      "url": "https://sarajoy.dev/blog/just-try-harder",
+      "attributionUrl": "https://sarajoy.dev/blog/just-try-harder",
+      "title": "Just Try Harder",
+      "sourceKey": "sara-joy",
+      "language": "en"
+    },
+    {
+      "url": "https://sarajoy.dev/blog/watches",
+      "attributionUrl": "https://sarajoy.dev/blog/watches",
+      "title": "Mechanical Watches",
+      "sourceKey": "sara-joy",
+      "language": "en"
+    },
+    {
+      "url": "https://andrewdoran.uk/blog/2026/02/01/indie-microblogging/",
+      "attributionUrl": "https://andrewdoran.uk/blog/2026/02/01/indie-microblogging/",
+      "title": "📚 Indie Microblogging – Andrew Doran",
+      "sourceKey": "andrew-doran",
+      "language": "en",
+      "publishedAt": 1769932800000
+    },
+    {
+      "url": "https://andrewdoran.uk/blog/2026/02/05/weeknotes-362-continental-quilts/",
+      "attributionUrl": "https://andrewdoran.uk/blog/2026/02/05/weeknotes-362-continental-quilts/",
+      "title": "Weeknotes #362 — Continental quilts – Andrew Doran",
+      "sourceKey": "andrew-doran",
+      "language": "en",
+      "publishedAt": 1770278400000
+    },
+    {
+      "url": "https://andrewdoran.uk/blog/2026/03/16/on-the-new-formula-1-regulations/",
+      "attributionUrl": "https://andrewdoran.uk/blog/2026/03/16/on-the-new-formula-1-regulations/",
+      "title": "🏎️ On the new Formula 1 regulations – Andrew Doran",
+      "sourceKey": "andrew-doran",
+      "language": "en",
+      "publishedAt": 1773644400000
+    },
+    {
+      "url": "https://andrewdoran.uk/blog/2026/03/24/weeknotes-369-the-clapping-song/",
+      "attributionUrl": "https://andrewdoran.uk/blog/2026/03/24/weeknotes-369-the-clapping-song/",
+      "title": "Weeknotes #369 — The Clapping Song – Andrew Doran",
+      "sourceKey": "andrew-doran",
+      "language": "en",
+      "publishedAt": 1774335600000
+    },
+    {
+      "url": "https://andrewdoran.uk/blog/2026/04/01/weeknotes-370-i-dont-know-why/",
+      "attributionUrl": "https://andrewdoran.uk/blog/2026/04/01/weeknotes-370-i-dont-know-why/",
+      "title": "Weeknotes #370 — I Don’t Know Why – Andrew Doran",
+      "sourceKey": "andrew-doran",
+      "language": "en",
+      "publishedAt": 1775026800000
+    },
+    {
+      "url": "https://curtismchale.ca/2026/06/13/tldr-the-cage-and-standing-out-from-ai",
+      "attributionUrl": "https://curtismchale.ca/2026/06/13/tldr-the-cage-and-standing-out-from-ai",
+      "title": "TLDR, the cage and standing out from AI",
+      "sourceKey": "curtis-mchale",
+      "language": "en",
+      "publishedAt": 1781334000000
+    },
+    {
+      "url": "https://curtismchale.ca/2026/06/14/utopia-isnt-a-failure-of-imagination",
+      "attributionUrl": "https://curtismchale.ca/2026/06/14/utopia-isnt-a-failure-of-imagination",
+      "title": "Utopia Isn't a Failure of Imagination",
+      "sourceKey": "curtis-mchale",
+      "language": "en",
+      "publishedAt": 1781420400000
+    },
+    {
+      "url": "https://curtismchale.ca/2026/03/30/dyson-dc25-switch-fix",
+      "attributionUrl": "https://curtismchale.ca/2026/03/30/dyson-dc25-switch-fix",
+      "title": "Dyson DC25 Switch Fix",
+      "sourceKey": "curtis-mchale",
+      "language": "en",
+      "publishedAt": 1774854000000
+    },
+    {
+      "url": "https://curtismchale.ca/2023/07/26/my-top-tool-for-making-note-connections/",
+      "attributionUrl": "https://curtismchale.ca/2023/07/26/my-top-tool-for-making-note-connections/",
+      "title": "My Top Tool for Making Note Connections",
+      "sourceKey": "curtis-mchale",
+      "language": "en",
+      "publishedAt": 1690354800000
+    },
+    {
+      "url": "https://curtismchale.ca/2026/06/27/im-productive-and-in-a-pit-of-distraction",
+      "attributionUrl": "https://curtismchale.ca/2026/06/27/im-productive-and-in-a-pit-of-distraction",
+      "title": "I'm productive and in a pit of distraction",
+      "sourceKey": "curtis-mchale",
+      "language": "en",
+      "publishedAt": 1782543600000
+    }
+  ]
+}
