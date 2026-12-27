@@ -209,7 +209,13 @@ const authorizeReader = async (
   }
   return {
     identity,
-    decision: { allowed: true, subjectId: identity.subjectId },
+    decision: {
+      allowed: true,
+      subjectId: identity.subjectId,
+      ...(identity.publicDisplayHandle === undefined
+        ? {}
+        : { publicDisplayHandle: identity.publicDisplayHandle }),
+    },
   };
 };
 

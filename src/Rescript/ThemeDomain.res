@@ -85,6 +85,12 @@ let spacingKeys = ["scale", "measure"]
 let borderKeys = ["weightPx"]
 let accentsKeys = ["geometry"]
 
+let shouldApplyPublishedThemeVersion = (
+  currentVersionNumber: float,
+  nextVersionNumber: float,
+) =>
+  currentVersionNumber < 1.0 || nextVersionNumber > currentVersionNumber
+
 let presetTokens = (): themeTokens => {
   schemaVersion: 1.0,
   palette: {

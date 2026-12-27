@@ -5,6 +5,7 @@ import {
   PRESET_TOKENS,
   analyzeThemeContrast,
   normalizeThemeTokens,
+  shouldApplyPublishedThemeVersion,
   themeLimits,
   themeToCssVariables,
   validateThemeTokens,
@@ -14,6 +15,7 @@ import {
   analyzeThemeContrast as analyzeThemeContrastRescript,
   parseTokens as parseTokensRescript,
   presetTokens as presetTokensRescript,
+  shouldApplyPublishedThemeVersion as shouldApplyPublishedThemeVersionRescript,
   themeToCssVariables as themeToCssVariablesRescript,
   validateThemeTokens as validateThemeTokensRescript,
   validateThemeTokensForPublish as validateThemeTokensForPublishRescript,
@@ -303,6 +305,25 @@ test("emits exactly 21 fixed CSS variables and byte-identical preset fallback", 
         assert.equal(map[`--b-step-${index}`], `${rounded}rem`);
       }
     }
+  }
+});
+
+test("guards published-theme versions against stale subscription frames", () => {
+  const cases = [
+    [0, 1, true],
+    [1, 1, false],
+    [1, 2, true],
+    [2, 1, false],
+  ];
+  for (const [current, next, expected] of cases) {
+    assert.equal(
+      shouldApplyPublishedThemeVersion(current === 0 ? undefined : current, next),
+      expected,
+    );
+    assert.equal(
+      shouldApplyPublishedThemeVersionRescript(current, next),
+      expected,
+    );
   }
 });
 

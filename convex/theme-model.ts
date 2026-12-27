@@ -2,6 +2,7 @@ import {
   analyzeThemeContrast as analyzeThemeContrastRescript,
   parseTokens as parseTokensRescript,
   presetTokens as presetTokensRescript,
+  shouldApplyPublishedThemeVersion as shouldApplyPublishedThemeVersionRescript,
   themeLimits as themeLimitsRescript,
   themeToCssVariables as themeToCssVariablesRescript,
   validateThemeTokens as validateThemeTokensRescript,
@@ -95,6 +96,15 @@ export const themeLimits = Object.freeze({
   CONTRAST_AAA_INFO: rescriptLimits.contrastAaaInfo,
   MAX_THEME_HISTORY_ITEMS: rescriptLimits.maxThemeHistoryItems,
 });
+
+export const shouldApplyPublishedThemeVersion = (
+  currentVersionNumber: number | undefined,
+  nextVersionNumber: number,
+): boolean =>
+  shouldApplyPublishedThemeVersionRescript(
+    currentVersionNumber === undefined ? 0 : currentVersionNumber,
+    nextVersionNumber,
+  );
 
 export const PRESET_TOKENS = deepFreeze(
   presetTokensRescript() as ThemeTokensV1,
