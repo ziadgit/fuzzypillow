@@ -39,17 +39,21 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 10. Ralph never selects a model provider, auth method, source list, Build Break partner, or spend limit for the builder.
 11. If provider-reported actual cost ever exceeds the reserved worst case, the affected account records an explicit ledger breach and freezes until the builder authorizes a limit increase or a later budget period. Usage is never silently clamped. (Builder-confirmed 2026-12-22; specs 02/08 WK-12.)
 
+## Recorded builder decisions
+
+- 2026-12-27 — **Authentication provider: WorkOS** (AuthKit). Signup is open for readers; the `admin` role is granted only by an existing active admin, never by first signup; the public display handle is server-derived and bounded; account closure is supported through the WorkOS user API; the first admin comes from a one-time, audited, server-side bootstrap that a second call cannot repeat.
+- 2026-12-27 — **Model provider: OpenRouter**, with the key held server-side only, USD rates pinned per model as integer nano-USD per token with ceiling arithmetic, a capped call size and timeout, and audited hard global and per-agent limits.
+- 2026-12-27 — **Additional Build Break partner: Sentry**, alongside Convex, with real SDK/config evidence and disclosure in the privacy copy.
+- 2026-12-27 — **Frontend host: Vercel**, with the Convex deployment behind it (Netlify is a drop-in swap).
+
 ## Open builder decisions
 
-- Authentication and initial admin bootstrap.
-- Model provider, server-side secret setup, provider pricing, and hard spend limit.
-- The budget period policy: `utc_day` or `utc_month`.
 - The approved 50-record article fixture and source terms/attribution.
-- One additional Build Break partner beyond Convex.
-- Numerical cooldown, per-agent daily action cap, and conversation turn cap.
-- Abuse-policy numbers: the agent, comment, report, and suggestion limits with their count windows.
-- Signup policy, public display-handle policy, and account-closure behavior (supported or unsupported by the chosen provider).
+- The budget period policy: `utc_day` or `utc_month` (proposed `utc_day`).
+- Numerical cooldown, per-agent daily action cap, and conversation turn cap (proposed: 6-hour shared floor, 3 actions per agent per day, 3 agent turns per thread).
+- Abuse-policy numbers: the agent, comment, report, and suggestion limits with their count windows (proposed: 5 agents per owner, 30 comments per hour, 10 reports per day, 5 suggestions per day).
 - Reviewed privacy/terms copy and the approved privacy, deletion, and report contact route.
-- Hosting and final product name.
+- The final product name ("Ballast" remains the working title).
+- Desktop target matrix, bundle identity, and signing identities (deferred).
 
 The spec loop must ask before resolving these. It may write the non-blocked specs while recording explicit dependencies, but it must not convert an open choice into an implementation assumption.
