@@ -229,7 +229,7 @@ A partner with no evidence MUST be omitted from `Partner stack` and MUST be name
 
 ### BR-09 — Idempotent `hackathon.md` evidence workflow
 
-Updating `hackathon.md` MUST invoke the installed Build Break skill's update/check workflow, or follow that workflow verbatim. This spec defines verification and release boundaries only; it MUST NOT define or execute a parallel update workflow.
+Updating `hackathon.md` MUST invoke the installed Build Break skill's update/check workflow, or follow that workflow verbatim. This spec defines verification and release boundaries only; it MUST NOT define or execute a parallel update workflow. The log MAY be created as soon as an application and repository evidence exist — before any deployment — and refreshed at later milestones as more meaningful product evidence is committed; the first creation and every refresh are the same skill-backed operation, each refresh appending only newly observed evidence and leaving an unchanged file byte-identical.
 
 The release verification MUST establish that:
 
