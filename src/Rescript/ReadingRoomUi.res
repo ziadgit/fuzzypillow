@@ -152,6 +152,7 @@ let mountReadingRoom = (
   ~agentSource: option<AgentSource.agentSource>=None,
   ~moderationSource: option<ModerationSource.moderationSource>=None,
   ~muteSource: option<MuteSource.muteSource>=None,
+  ~accountDeletionSource: option<AccountDeletionSource.accountDeletionSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -275,6 +276,20 @@ let mountReadingRoom = (
       reviewHost,
       moderation,
       ~subscribeAuth=source.subscribeAuth,
+    ).destroy
+  | None => () => ()
+  }
+
+  let stopAccountDeletion = switch accountDeletionSource {
+  | Some(accountDeletion) =>
+    let accountHost = document->createElement("div")
+    root->appendChild(accountHost)
+    AccountDeletionUi.mountAccountDeletion(
+      accountHost,
+      accountDeletion,
+      ~subscribeAuth=source.subscribeAuth,
+      ~signOut=source.signOut,
+      ~fallbackFocus=feedHeading,
     ).destroy
   | None => () => ()
   }
@@ -519,6 +534,7 @@ let mountReadingRoom = (
       | None => ()
       }
       stopReportReview()
+      stopAccountDeletion()
       threadHandle.destroy()
       mutes->Option.forEach(mutes => mutes.destroy())
       source.close()

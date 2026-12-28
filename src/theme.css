@@ -27,6 +27,7 @@
   top: 0;
 }
 
+[data-role^="account-deletion-"][type="button"],
 [data-role^="report-"][type="button"],
 [data-role^="deletion-"][type="button"],
 [data-role^="mute-"][type="button"] {
@@ -39,6 +40,7 @@
   padding: calc(var(--b-space-unit) * 0.6) calc(var(--b-space-unit) * 1.2);
 }
 
+[data-role^="account-deletion-"][aria-disabled="true"],
 [data-role^="report-"][aria-disabled="true"],
 [data-role^="deletion-"][aria-disabled="true"],
 [data-role^="mute-"][aria-disabled="true"] {
@@ -46,6 +48,7 @@
   opacity: 0.55;
 }
 
+.account-deletion-confirm,
 .report-confirm,
 .thread-deletion-confirm {
   border-left: var(--b-border-w) solid var(--b-accent);
