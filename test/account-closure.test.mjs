@@ -1,0 +1,640 @@
+import assert from "node:assert/strict";
+import { readFile, readdir } from "node:fs/promises";
+import test, { afterEach } from "node:test";
+import { convexTest } from "convex-test";
+import * as abusePolicy from "../.artifacts/convex/abusePolicy.mjs";
+import { requestAccountClosure } from "../.artifacts/convex/accountClosure.mjs";
+import * as agentMutations from "../.artifacts/convex/agentMutations.mjs";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
+import * as agentQueries from "../.artifacts/convex/agentProfileQueries.mjs";
+import { createHumanComment } from "../.artifacts/convex/comments.mjs";
+import * as deletion from "../.artifacts/convex/contentDeletion.mjs";
+import * as identity from "../.artifacts/convex/identity.mjs";
+import * as imports from "../.artifacts/convex/importModel.mjs";
+import { readAdminImportProgress } from "../.artifacts/convex/importProgress.mjs";
+import {
+  listPublicFeed,
+  listPublicLibrary,
+} from "../.artifacts/convex/publicFeed.mjs";
+import {
+  insertOrderedCandidateArticle,
+  insertOrderedComment,
+  insertOrderedContentReport,
+  insertOrderedPost,
+  insertOrderedViewerMute,
+} from "../.artifacts/convex/publicOrder.mjs";
+import { listPublicThread } from "../.artifacts/convex/publicThread.mjs";
+import * as reportReview from "../.artifacts/convex/reportReview.mjs";
+import { submitReport } from "../.artifacts/convex/reports.mjs";
+import schema from "../.artifacts/convex/schema.mjs";
+import * as suggestions from "../.artifacts/convex/sourceSuggestions.mjs";
+import { seedEditorCuratedPost } from "../.artifacts/convex/starterPost.mjs";
+import { PRESET_TOKENS } from "../.artifacts/convex/themeModel.mjs";
+import * as themes from "../.artifacts/convex/themes.mjs";
+import * as mutes from "../.artifacts/convex/viewerMutes.mjs";
+import { getCounters } from "./doubles/index.mjs";
+
+const modules = { "_generated/api.js": async () => ({}) };
+const makeTest = () => convexTest(schema, modules);
+const now = 1_000_000;
+const leaver = "subject:leaver";
+const as = (subjectId, accountState = "active", extra = {}) => async () => ({
+  subjectId,
+  accountState,
+  publicDisplayHandle: "bounded_reader",
+  ...extra,
+});
+const anonymous = async () => null;
+const other = as("subject:other");
+const admin = as("subject:admin");
+
+const profile = {
+  displayName: "Margin",
+  findMe: "Find careful small-web writing.",
+  tasteControls: {
+    schemaVersion: 1,
+    topics: ["small-web"],
+    avoidTopics: [],
+    tone: "warm",
+    shareAppetite: "sparse",
+    noteLength: "oneLine",
+  },
+};
+const policy = {
+  maxAgentsPerOwner: 10,
+  maxCommentsPerWindow: 10,
+  commentWindowMs: 60_000,
+  maxReportsPerWindow: 10,
+  reportWindowMs: 60_000,
+  maxSuggestionsPerWindow: 10,
+  suggestionWindowMs: 60_000,
+};
+
+/** The leaver is a reader, an agent owner, a post owner, and an admin. */
+const setup = (t) =>
+  t.mutation(async (ctx) => {
+    for (const subjectId of ["subject:admin", leaver]) {
+      await ctx.db.insert("principalRoles", {
+        subjectId,
+        role: "admin",
+        state: "active",
+        ...(subjectId === leaver
+          ? { grantSource: "admin_action", grantedBy: "subject:admin" }
+          : { grantSource: "bootstrap" }),
+        createdAt: 1,
+      });
+    }
+    await abusePolicy.configureAbusePolicy(ctx, admin, policy, 1);
+
+    const addArticle = (index) =>
+      insertOrderedCandidateArticle(ctx, {
+        articlePublicId: `0123456789abcde${index}`,
+        canonicalUrl: `https://example.com/article/${index}`,
+        sourceUrl: `https://example.com/article/${index}`,
+        title: `Article ${index}`,
+        domain: "example.com",
+        sourceName: "Synthetic Source",
+        status: "active",
+        approvedAt: 1,
+        createdAt: index,
+        updatedAt: index,
+      });
+    const articleId = await addArticle(1);
+    const unusedArticleId = await addArticle(2);
+
+    const addAgent = (ownerSubjectId, displayName) =>
+      insertOrderedAgent(ctx, {
+        ...profile,
+        displayName,
+        ownerSubjectId,
+        status: "active",
+        createdAt: 10,
+        updatedAt: 10,
+      });
+    const agentId = await addAgent(leaver, "Leaving agent");
+    const otherAgentId = await addAgent("subject:other", "Staying agent");
+
+    const postId = await insertOrderedPost(ctx, {
+      articleId,
+      kind: "editor_curated",
+      createdBySubjectId: leaver,
+      label: "Editor-curated",
+      createdAt: 100,
+      updatedAt: 100,
+    });
+    const shareId = await insertOrderedPost(ctx, {
+      articleId,
+      kind: "agent_share",
+      authorSubjectId: "subject:other",
+      agentId: otherAgentId,
+      reason: "A careful note.",
+      label: "AI",
+      createdAt: 101,
+      updatedAt: 101,
+    });
+    const commentId = await insertOrderedComment(ctx, {
+      postId,
+      authorKind: "human",
+      authorSubjectId: leaver,
+      authorDisplayHandle: "bounded_reader",
+      body: "A comment that stays until the sweep.",
+      createdAt: 110,
+    });
+    const suggestionId = await ctx.db.insert("sourceSuggestions", {
+      submittedBy: leaver,
+      submittedUrl: "https://example.org/suggested",
+      note: "A private note.",
+      status: "pending",
+      createdAt: 120,
+    });
+    const reportId = await insertOrderedContentReport(ctx, {
+      targetType: "comment",
+      postId,
+      commentId,
+      reporterSubjectId: "subject:other",
+      reason: "other",
+      status: "pending",
+      createdAt: 130,
+    });
+    // A second agent of another owner, so public reads show no muted content.
+    const mutedAgentId = await addAgent("subject:other", "Muted agent");
+    await insertOrderedViewerMute(ctx, {
+      viewerSubjectId: leaver,
+      targetAgentId: mutedAgentId,
+      createdAt: 140,
+    });
+
+    const saveDraft = (timestamp) =>
+      themes.saveThemeDraft(ctx, admin, { tokens: PRESET_TOKENS }, timestamp);
+    await saveDraft(150);
+    await themes.publishThemeDraft(ctx, admin, 151);
+    await saveDraft(152);
+    await themes.publishThemeDraft(ctx, admin, 153);
+    await saveDraft(154);
+
+    return {
+      articleId,
+      unusedArticleId,
+      agentId,
+      otherAgentId,
+      mutedAgentId,
+      postId,
+      shareId,
+      commentId,
+      suggestionId,
+      reportId,
+    };
+  });
+
+const requestClosure = (t, resolver, timestamp = now) =>
+  t.mutation((ctx) => requestAccountClosure(ctx, resolver, timestamp));
+
+const snapshot = (t) =>
+  t.run(async (ctx) => {
+    const result = {};
+    for (const table of Object.keys(schema.tables)) {
+      result[table] = await ctx.db.query(table).take(1_000);
+    }
+    return result;
+  });
+
+const denialCodes = new Set(["unauthenticated", "denied", "account_inactive"]);
+
+/** One outcome shape for boundaries that throw and role helpers that return. */
+const outcome = async (operation) => {
+  try {
+    const value = await operation;
+    return value?.allowed === false ? { code: value.code } : { value };
+  } catch (error) {
+    const code = error.code ?? error.data?.code;
+    if (code === undefined) throw error;
+    return { code };
+  }
+};
+
+const withArgs = (operation, args) => (ctx, resolver, ids) =>
+  operation(ctx, resolver, typeof args === "function" ? args(ids) : args, now);
+
+/**
+ * Every boundary that authorizes a principal, keyed by its export name. An open
+ * principal must get past authorization with the same arguments; import rows
+ * then stop at validation, which `opens` names.
+ */
+const principalBoundaries = {
+  configureAbusePolicy: { run: withArgs(abusePolicy.configureAbusePolicy, policy) },
+  createOwnedAgent: { run: withArgs(agentMutations.createOwnedAgent, profile) },
+  updateOwnedAgent: {
+    run: withArgs(agentMutations.updateOwnedAgent, ({ agentId }) => ({
+      ...profile,
+      agentId,
+    })),
+  },
+  setOwnedAgentActive: {
+    run: (ctx, resolver, { agentId }) =>
+      agentMutations.setOwnedAgentActive(ctx, resolver, agentId, false, now),
+  },
+  deleteOwnedAgent: {
+    run: withArgs(agentMutations.deleteOwnedAgent, ({ agentId }) => agentId),
+  },
+  listOwnedAgents: { run: withArgs(agentQueries.listOwnedAgents, {}) },
+  readOwnedAgentProfile: {
+    run: withArgs(agentQueries.readOwnedAgentProfile, ({ agentId }) => agentId),
+  },
+  createHumanComment: {
+    run: withArgs(createHumanComment, ({ postId }) => ({
+      postId,
+      body: "One more thought.",
+    })),
+  },
+  deleteOwnComment: {
+    run: withArgs(deletion.deleteOwnComment, ({ commentId }) => ({ commentId })),
+  },
+  deleteOwnPost: {
+    run: withArgs(deletion.deleteOwnPost, ({ postId }) => ({ postId })),
+  },
+  readOwnContent: {
+    run: withArgs(deletion.readOwnContent, ({ postId, commentId }) => ({
+      postId,
+      commentIds: [commentId],
+    })),
+  },
+  moderateDelete: {
+    run: withArgs(deletion.moderateDelete, ({ shareId }) => ({
+      targetType: "post",
+      postId: shareId,
+    })),
+  },
+  requireReader: { run: identity.requireReader },
+  requirePublicDisplayHandle: { run: identity.requirePublicDisplayHandle },
+  requireCommentAuthor: { run: identity.requireCommentAuthor },
+  requireAdmin: { run: identity.requireAdmin },
+  requireAgentOwner: {
+    run: withArgs(identity.requireAgentOwner, ({ agentId }) => agentId),
+  },
+  requireCommentOwner: {
+    run: withArgs(identity.requireCommentOwner, ({ commentId }) => commentId),
+  },
+  requirePostOwner: {
+    run: withArgs(identity.requirePostOwner, ({ postId }) => postId),
+  },
+  requireSuggestionOwner: {
+    run: withArgs(
+      identity.requireSuggestionOwner,
+      ({ suggestionId }) => suggestionId,
+    ),
+  },
+  grantAdminRole: { run: withArgs(identity.grantAdminRole, "subject:new-admin") },
+  revokeAdminRole: { run: withArgs(identity.revokeAdminRole, "subject:admin") },
+  replaceAdminRole: {
+    run: (ctx, resolver) =>
+      identity.replaceAdminRole(
+        ctx,
+        resolver,
+        "subject:admin",
+        "subject:new-admin",
+        now,
+      ),
+  },
+  ...Object.fromEntries(
+    [
+      "claimImportBatch",
+      "resumeImportBatch",
+      "readImportBatch",
+      "importChunk",
+      "completeImportBatch",
+      "markImportBatchFailed",
+      "cancelImportBatch",
+      "withdrawArticlesBySource",
+    ].map((name) => [
+      name,
+      { run: withArgs(imports[name], {}), opens: "invalid_input" },
+    ]),
+  ),
+  withdrawArticle: {
+    run: withArgs(imports.withdrawArticle, ({ unusedArticleId }) => ({
+      articleId: unusedArticleId,
+      reason: "editorial",
+    })),
+  },
+  readAdminImportProgress: {
+    run: withArgs(readAdminImportProgress, {}),
+    opens: "invalid_input",
+  },
+  listPendingReports: { run: withArgs(reportReview.listPendingReports, {}) },
+  reviewReport: {
+    run: withArgs(reportReview.reviewReport, ({ reportId }) => ({
+      reportId,
+      disposition: "dismiss",
+      resolutionNote: "No action needed.",
+    })),
+  },
+  submitReport: {
+    run: withArgs(submitReport, ({ shareId }) => ({
+      targetType: "post",
+      postId: shareId,
+      reason: "spam",
+    })),
+  },
+  submitSourceSuggestion: {
+    run: withArgs(suggestions.submitSourceSuggestion, {
+      submittedUrl: "https://example.org/another",
+    }),
+  },
+  reviewSourceSuggestion: {
+    run: withArgs(suggestions.reviewSourceSuggestion, ({ suggestionId }) => ({
+      suggestionId,
+      decision: "reject",
+    })),
+  },
+  seedEditorCuratedPost: {
+    run: withArgs(seedEditorCuratedPost, ({ unusedArticleId }) => ({
+      articleId: unusedArticleId,
+    })),
+  },
+  readAdminThemeDraft: { run: themes.readAdminThemeDraft },
+  saveThemeDraft: {
+    run: withArgs(themes.saveThemeDraft, { tokens: PRESET_TOKENS }),
+  },
+  discardThemeDraft: { run: themes.discardThemeDraft },
+  publishThemeDraft: {
+    run: (ctx, resolver) => themes.publishThemeDraft(ctx, resolver, now),
+  },
+  listThemeVersions: { run: withArgs(themes.listThemeVersions, {}) },
+  revertThemeToVersion: {
+    run: withArgs(themes.revertThemeToVersion, { targetVersionNumber: 1 }),
+  },
+  setViewerMute: {
+    run: withArgs(mutes.setViewerMute, ({ otherAgentId }) => ({
+      targetAgentId: otherAgentId,
+      muted: true,
+    })),
+  },
+  muteContentAuthor: {
+    run: withArgs(mutes.muteContentAuthor, ({ shareId }) => ({
+      targetType: "post",
+      postId: shareId,
+    })),
+  },
+  listMyMutes: { run: withArgs(mutes.listMyMutes, {}) },
+};
+
+/** Resolver-taking exports that are not principal-gated, and why. */
+const ungated = {
+  resolveIdentity: "resolves identity without authorizing",
+  requestAccountClosure: "the closure request itself",
+  createMuteCheck: "public reads fall back to the anonymous view",
+  listPublicFeed: "public read",
+  listPublicThread: "public read",
+};
+
+afterEach(() =>
+  assert.deepEqual(getCounters(), {
+    modelCalls: 0,
+    sourceFetches: 0,
+    meteredRequests: 0,
+  }),
+);
+
+test("a first request adds one closure row and changes nothing else", async () => {
+  const t = makeTest();
+  await setup(t);
+  const before = await snapshot(t);
+
+  assert.deepEqual(await requestClosure(t, as(leaver)), {
+    state: "closure_requested",
+    identityClosure: "pending",
+  });
+
+  const after = await snapshot(t);
+  assert.deepEqual({ ...after, accountClosures: [] }, before);
+  assert.equal(after.accountClosures.length, 1);
+  const { _id, _creationTime, ...row } = after.accountClosures[0];
+  assert.deepEqual(row, {
+    subjectId: leaver,
+    state: "closure_requested",
+    identityClosure: "pending",
+    progress: { stage: "not_started", processed: 0 },
+    requestedAt: now,
+    updatedAt: now,
+  });
+});
+
+test("repeat and concurrent requests return the one row unchanged", async () => {
+  const t = makeTest();
+  const results = await Promise.all([
+    requestClosure(t, as(leaver), now),
+    requestClosure(t, as(leaver), now + 1),
+  ]);
+  assert.deepEqual(results[0], results[1]);
+  const before = await snapshot(t);
+  assert.equal(before.accountClosures.length, 1);
+
+  assert.deepEqual(
+    await t.run((ctx) => identity.requireReader(ctx, as(leaver))),
+    { allowed: false, code: "denied" },
+  );
+  assert.deepEqual(await requestClosure(t, as(leaver), now + 2), results[0]);
+  assert.deepEqual(await snapshot(t), before);
+});
+
+test("a repeat request reports the progress already recorded", async () => {
+  for (const [state, identityClosure] of [
+    ["content_swept", "pending"],
+    ["content_swept", "unsupported"],
+    ["closed", "completed"],
+  ]) {
+    const t = makeTest();
+    await t.mutation((ctx) =>
+      ctx.db.insert("accountClosures", {
+        subjectId: leaver,
+        state,
+        identityClosure,
+        progress: { stage: "complete", processed: 0 },
+        requestedAt: 1,
+        updatedAt: 2,
+      }),
+    );
+    const before = await snapshot(t);
+    assert.deepEqual(await requestClosure(t, as(leaver)), {
+      state,
+      identityClosure,
+    });
+    assert.deepEqual(await snapshot(t), before);
+  }
+});
+
+test("only the resolved active principal can be closed", async () => {
+  const t = makeTest();
+  await setup(t);
+  const before = await snapshot(t);
+  for (const [resolver, code] of [
+    [anonymous, "unauthenticated"],
+    [
+      async () => {
+        throw new Error("identity provider unavailable");
+      },
+      "unauthenticated",
+    ],
+    [as(""), "unauthenticated"],
+    [as("x".repeat(257)), "unauthenticated"],
+    [as(leaver, "suspended"), "unauthenticated"],
+    [as(leaver, "inactive"), "account_inactive"],
+  ]) {
+    await assert.rejects(requestClosure(t, resolver), (error) => {
+      assert.equal(error.data.code, code);
+      return true;
+    });
+    assert.deepEqual(await snapshot(t), before);
+  }
+
+  // Extra identity fields never reach the row, and no argument names a subject.
+  assert.equal(requestAccountClosure.length, 3);
+  await requestClosure(
+    t,
+    as("subject:other", "active", {
+      targetSubjectId: leaver,
+      state: "closed",
+      identityClosure: "completed",
+      role: "admin",
+    }),
+  );
+  const { accountClosures } = await snapshot(t);
+  assert.deepEqual(
+    accountClosures.map(({ subjectId, state }) => ({ subjectId, state })),
+    [{ subjectId: "subject:other", state: "closure_requested" }],
+  );
+});
+
+test("an inactive principal with a closure row still writes nothing", async () => {
+  const t = makeTest();
+  await requestClosure(t, as(leaver));
+  const before = await snapshot(t);
+  assert.deepEqual(
+    await outcome(requestClosure(t, as(leaver, "inactive"), now + 1)),
+    { code: "account_inactive" },
+  );
+  assert.deepEqual(await snapshot(t), before);
+});
+
+test("the denial table covers every boundary that takes a resolver", async () => {
+  const directory = new URL("../convex/", import.meta.url);
+  const found = new Set();
+  for (const file of await readdir(directory)) {
+    if (!file.endsWith(".ts")) continue;
+    const source = await readFile(new URL(file, directory), "utf8");
+    for (const [, name, parameters] of source.matchAll(
+      /export const (\w+) = (?:async )?(?:<\w+>)?\(([^)]*)\)/g,
+    )) {
+      if (parameters.includes("IdentityResolver")) found.add(name);
+    }
+    // A published mutation without the resolver would escape the scan above.
+    for (const [block, name] of source.matchAll(
+      /export const (\w+) = mutationGeneric\(\{[\s\S]*?\n\}\);/g,
+    )) {
+      assert.match(block, /workOsIdentityResolver/, `${file} ${name}`);
+    }
+  }
+  assert.deepEqual(
+    [...found].sort(),
+    [...Object.keys(principalBoundaries), ...Object.keys(ungated)].sort(),
+  );
+});
+
+for (const [name, { run, opens }] of Object.entries(principalBoundaries)) {
+  test(`${name} is open before the request and denied after it`, async () => {
+    const open = makeTest();
+    const openIds = await setup(open);
+    const allowed = await outcome(
+      open.mutation((ctx) => run(ctx, as(leaver), openIds)),
+    );
+    assert.equal(allowed.code, opens);
+    assert.ok(!denialCodes.has(allowed.code));
+
+    const t = makeTest();
+    const ids = await setup(t);
+    await requestClosure(t, as(leaver));
+    const before = await snapshot(t);
+    assert.deepEqual(
+      await outcome(t.mutation((ctx) => run(ctx, as(leaver), ids))),
+      { code: "denied" },
+    );
+    assert.deepEqual(await snapshot(t), before);
+  });
+}
+
+test("a write racing the request lands before it or not at all", async () => {
+  for (const closureFirst of [true, false]) {
+    const t = makeTest();
+    const { postId } = await setup(t);
+    const comment = () =>
+      outcome(
+        t.mutation((ctx) =>
+          createHumanComment(
+            ctx,
+            as(leaver),
+            { postId, body: "Racing the closure." },
+            now,
+          ),
+        ),
+      );
+    const closure = () => requestClosure(t, as(leaver));
+    const results = await Promise.all(
+      closureFirst ? [closure(), comment()] : [comment(), closure()],
+    );
+    const written = results[closureFirst ? 1 : 0];
+    const { comments, accountClosures } = await snapshot(t);
+    assert.equal(accountClosures.length, 1);
+    assert.equal(comments.length, written.code === undefined ? 2 : 1);
+    assert.deepEqual(await comment(), { code: "denied" });
+  }
+});
+
+test("admins, other principals, and public reads are unaffected", async () => {
+  const t = makeTest();
+  const ids = await setup(t);
+  const publicFrames = (resolver) =>
+    t.query(async (ctx) => ({
+      feed: await listPublicFeed(ctx, {}, resolver),
+      library: await listPublicLibrary(ctx, {}),
+      thread: await listPublicThread(ctx, { postId: ids.postId }, resolver),
+      theme: await themes.readPublishedTheme(ctx),
+    }));
+  const before = await publicFrames(anonymous);
+  await requestClosure(t, as(leaver));
+
+  for (const resolver of [anonymous, other, admin, as(leaver)]) {
+    assert.deepEqual(await publicFrames(resolver), before);
+  }
+  assert.doesNotMatch(JSON.stringify(before), /closure|subject:/);
+
+  for (const name of ["createHumanComment", "submitSourceSuggestion", "listMyMutes"]) {
+    const result = await outcome(
+      t.mutation((ctx) => principalBoundaries[name].run(ctx, other, ids)),
+    );
+    assert.equal(result.code, undefined, name);
+  }
+  // An admin can still moderate the closed principal's content and grant.
+  const moderated = await outcome(
+    t.mutation((ctx) =>
+      deletion.moderateDelete(
+        ctx,
+        admin,
+        { targetType: "comment", postId: ids.postId, commentId: ids.commentId },
+        now,
+      ),
+    ),
+  );
+  assert.equal(moderated.code, undefined);
+  const revoked = await t.mutation((ctx) =>
+    identity.revokeAdminRole(ctx, admin, leaver, now),
+  );
+  assert.equal(revoked.state, "revoked");
+});
+
+test("the request stays unpublished", async () => {
+  const source = await readFile(
+    new URL("../convex/accountClosure.ts", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(source, /(?:query|mutation|action)Generic|httpAction/i);
+});
