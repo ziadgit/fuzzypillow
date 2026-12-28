@@ -744,11 +744,17 @@ export const locateConversationSourceMappings = async (
 /** `pending` means copies remain; repeating the same deletion continues. */
 export type PromptCopyScrubResult = "cleared" | "pending";
 
-const hasScrubHeadroom = async (ctx: WakeMutationCtx): Promise<boolean> => {
-  const { bytesRead, bytesWritten } = await ctx.meta.getTransactionMetrics();
+/** Whether a scrub can take on more work before the transaction limits. */
+export const hasScrubHeadroom = async (
+  ctx: WakeMutationCtx,
+): Promise<boolean> => {
+  const { bytesRead, bytesWritten, databaseQueries, documentsWritten } =
+    await ctx.meta.getTransactionMetrics();
   return (
     Math.max(bytesRead.used, bytesWritten.used) <
-    wakeLimits.MAX_COPY_SCRUB_TRANSACTION_BYTES
+      wakeLimits.MAX_COPY_SCRUB_TRANSACTION_BYTES &&
+    databaseQueries.used < databaseQueries.remaining &&
+    documentsWritten.used < documentsWritten.remaining
   );
 };
 

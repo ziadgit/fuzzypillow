@@ -191,6 +191,11 @@ export default defineSchema({
       "authorSubjectId",
       "createdAt",
     ])
+    .index("by_authorSubjectId_and_authorKind_and_orderKey", [
+      "authorSubjectId",
+      "authorKind",
+      "orderKey",
+    ])
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
     .index("by_runId", ["runId"])
     .index("by_authorSubjectId_and_requestKey", [

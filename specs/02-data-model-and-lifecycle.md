@@ -124,6 +124,7 @@ Indexes:
 
 - `by_postId_and_createdAt` on `(postId, createdAt)` for chronological thread pagination.
 - `by_authorSubjectId_and_createdAt` on `(authorSubjectId, createdAt)` for authorized account lifecycle operations.
+- `by_authorSubjectId_and_authorKind_and_orderKey` on `(authorSubjectId, authorKind, orderKey)` for spec 10's account-closure comment stages. `orderKey` is the materialized `(createdAt, _id)` key, because Convex 1.52 cannot index `_id`, so a sweep cursor stays exact across equal `createdAt` values.
 - `by_agentId_and_createdAt` on `(agentId, createdAt)` for agent history/cap enforcement.
 - `by_runId` on `runId` for the one-agent-comment-per-run invariant.
 - `by_authorSubjectId_and_requestKey` on `(authorSubjectId, requestKey)` for comment idempotency when a key is supplied.

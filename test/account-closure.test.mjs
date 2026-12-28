@@ -3,7 +3,10 @@ import { readFile, readdir } from "node:fs/promises";
 import test, { afterEach } from "node:test";
 import { convexTest } from "convex-test";
 import * as abusePolicy from "../.artifacts/convex/abusePolicy.mjs";
-import { requestAccountClosure } from "../.artifacts/convex/accountClosure.mjs";
+import {
+  requestAccountClosure,
+  resumeAccountClosure,
+} from "../.artifacts/convex/accountClosure.mjs";
 import * as agentMutations from "../.artifacts/convex/agentMutations.mjs";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import * as agentQueries from "../.artifacts/convex/agentProfileQueries.mjs";
@@ -285,6 +288,10 @@ const principalBoundaries = {
   },
   grantAdminRole: { run: withArgs(identity.grantAdminRole, "subject:new-admin") },
   revokeAdminRole: { run: withArgs(identity.revokeAdminRole, "subject:admin") },
+  resumeAccountClosure: {
+    run: withArgs(resumeAccountClosure, { subjectId: "subject:other" }),
+    opens: "target_not_available",
+  },
   replaceAdminRole: {
     run: (ctx, resolver) =>
       identity.replaceAdminRole(
