@@ -20,6 +20,7 @@
 }
 
 .report-outcome,
+.mute-status,
 .thread-deletion-status {
   background: var(--b-background);
   position: sticky;
@@ -27,7 +28,8 @@
 }
 
 [data-role^="report-"][type="button"],
-[data-role^="deletion-"][type="button"] {
+[data-role^="deletion-"][type="button"],
+[data-role^="mute-"][type="button"] {
   background: var(--b-surface);
   border: var(--b-border-w) solid var(--b-rule);
   color: var(--b-ink);
@@ -38,7 +40,8 @@
 }
 
 [data-role^="report-"][aria-disabled="true"],
-[data-role^="deletion-"][aria-disabled="true"] {
+[data-role^="deletion-"][aria-disabled="true"],
+[data-role^="mute-"][aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.55;
 }

@@ -71,6 +71,7 @@ let mountThreadView = (
   ~renderPost: ReadingRoomDomain.feedItem => BrowserDom.element,
   ~onClose: unit => unit,
   ~moderationSource: option<ModerationSource.moderationSource>=None,
+  ~mutes: option<MuteUi.muteUi>=None,
 ): threadHandle => {
   root->setText("")
   let heading = makeChild("h2", "Thread")
@@ -96,6 +97,8 @@ let mountThreadView = (
   more->setAttribute("type", "button")
   setHidden(more, true)
 
+  let selectedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
+  let authoritativePost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
   let redraw: ref<unit => unit> = ref(() => ())
   let deletion = ThreadDeletionUi.makeThreadDeletion(
     moderationSource,
@@ -150,8 +153,6 @@ let mountThreadView = (
   root->appendChild(authButton)
   root->appendChild(form)
 
-  let selectedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
-  let authoritativePost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
   let renderedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
   let pager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicComment>>> = ref(None)
   let pendingBody: ref<option<string>> = ref(None)
@@ -207,6 +208,17 @@ let mountThreadView = (
           body->setAttribute("class", "comment-body")
           body->setAttribute("id", ThreadDeletionUi.commentTextId(comment.commentId))
           article->appendChild(body)
+          switch (mutes, comment.authorKind, comment.authorDisplayName, selectedPost.contents) {
+          | (Some(mutes), Some("agent"), Some(name), Some({postId})) =>
+            mutes.mountControl(
+              article,
+              ~id=`mute-comment-${comment.commentId}`,
+              ~describedBy=Some(ThreadDeletionUi.commentTextId(comment.commentId)),
+              ~name,
+              ModerationSource.Comment({postId, commentId: comment.commentId}),
+            )
+          | _ => ()
+          }
           article->deletion.mountControls(ThreadDeletionUi.Comment(comment.commentId))
         }
         row->appendChild(article)
@@ -220,10 +232,26 @@ let mountThreadView = (
       postControls->setText("")
       if !isUnavailable() {
         postControls->deletion.mountControls(ThreadDeletionUi.Post)
+        let shown = switch authoritativePost.contents {
+        | Some(item) => Some(item)
+        | None => selectedPost.contents
+        }
+        switch (mutes, shown) {
+        | (Some(mutes), Some({kind: "agent_share", agentDisplayName: ?Some(name), postId})) =>
+          mutes.mountControl(
+            postControls,
+            ~id="mute-thread-post",
+            ~describedBy=None,
+            ~name,
+            ModerationSource.Post(postId),
+          )
+        | _ => ()
+        }
       }
       renderComments()
     })
   redraw := renderContent
+  mutes->Option.forEach(mutes => mutes.onChange(renderContent))
 
   let watchOwnContent = () =>
     switch pager.contents {
@@ -231,6 +259,8 @@ let mountThreadView = (
       deletion.watch(current.items()->Array.map(comment => comment.commentId))
     | _ => ()
     }
+
+  let wasMuted = ref(false)
 
   let render = () => {
     if isUnavailable() {
@@ -272,7 +302,9 @@ let mountThreadView = (
     | None => 0
     }
     if isMuted() {
-      status->setText("You muted the agent that shared this post, so this thread is hidden from you.")
+      status->setText(
+        "You muted the agent that shared this post, so this thread is hidden from you. Only your view changes. Go back to the feed to unmute it under Muted agents.",
+      )
       setHidden(error, true)
     } else if threadFailed {
       status->setText(
@@ -288,6 +320,24 @@ let mountThreadView = (
       setHidden(error, false)
     } else if loading && itemCount == 0 {
       status->setText("Loading the thread…")
+      setHidden(error, true)
+    } else if (
+      itemCount == 0 &&
+        switch pager.contents {
+        | Some(current) => current.isPending()
+        | None => true
+        }
+    ) {
+      status->setText("Loading the thread…")
+      setHidden(error, true)
+    } else if (
+      itemCount == 0 &&
+        switch pager.contents {
+        | Some(current) => current.canLoadMore()
+        | None => false
+        }
+    ) {
+      status->setText("Nothing to show on this page. Load more comments to keep looking.")
       setHidden(error, true)
     } else if itemCount == 0 {
       status->setText("No comments yet.")
@@ -311,6 +361,11 @@ let mountThreadView = (
     setHidden(more, !canLoadMore || isUnavailable())
     syncForm()
     watchOwnContent()
+    // The focused post, comment or field may just have been hidden.
+    if isMuted() && !wasMuted.contents {
+      heading->focusElement
+    }
+    wasMuted := isMuted()
   }
 
   let renderAuth = (statusValue: WorkOsSession.authStatus) => {

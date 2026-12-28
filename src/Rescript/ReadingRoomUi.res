@@ -90,6 +90,7 @@ let mountPostArticle = (
 let mountFeedItem = (
   item: ReadingRoomDomain.feedItem,
   onOpenThread: ReadingRoomDomain.feedItem => unit,
+  ~mutes: option<MuteUi.muteUi>=None,
 ): BrowserDom.element => {
   let row = document->createElement("li")
   let article = mountPostArticle(item, ~linkId=Some(`post-link-${item.postId}`))
@@ -98,6 +99,17 @@ let mountFeedItem = (
   openThread->setAttribute("id", `thread-button-${item.postId}`)
   openThread->addEventListener("click", _ => onOpenThread(item))
   article->appendChild(openThread)
+  switch (mutes, item.kind, item.agentDisplayName) {
+  | (Some(mutes), "agent_share", Some(name)) =>
+    mutes.mountControl(
+      article,
+      ~id=`mute-post-${item.postId}`,
+      ~describedBy=Some(`post-link-${item.postId}`),
+      ~name,
+      ModerationSource.Post(item.postId),
+    )
+  | _ => ()
+  }
   row->appendChild(article)
   row
 }
@@ -139,6 +151,7 @@ let mountReadingRoom = (
   ~adminThemeSource: option<AdminThemeSource.adminThemeSource>=None,
   ~agentSource: option<AgentSource.agentSource>=None,
   ~moderationSource: option<ModerationSource.moderationSource>=None,
+  ~muteSource: option<MuteSource.muteSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -205,8 +218,20 @@ let mountReadingRoom = (
   retry->setAttribute("type", "button")
   setHidden(retry, true)
   let agentManagementHandle: ref<option<AgentManagementUi.agentManagementHandle>> = ref(None)
+  let mutes =
+    muteSource->Option.map(muteBoundary =>
+      MuteUi.makeMuteUi(muteBoundary, ~subscribeAuth=source.subscribeAuth, ~fallbackFocus=feedHeading)
+    )
+  let mutesHost = document->createElement("div")
   root->appendChild(header)
+  switch mutes {
+  | Some(mutes) =>
+    root->appendChild(mutes.status)
+    mutesHost->appendChild(mutes.section)
+  | None => ()
+  }
   root->appendChild(feedSection)
+  root->appendChild(mutesHost)
   root->appendChild(librarySection)
   switch agentSource {
   | Some(agentBoundary) =>
@@ -264,6 +289,7 @@ let mountReadingRoom = (
     threadOpen := false
     setHidden(feedSection, false)
     setHidden(librarySection, false)
+    setHidden(mutesHost, false)
     setHidden(threadSection, true)
     let feedFailed = switch feedPager.contents {
     | Some(pager) => pager.hasFailed()
@@ -283,11 +309,13 @@ let mountReadingRoom = (
     ~renderPost=item => mountPostArticle(item),
     ~onClose=() => showFeed(),
     ~moderationSource,
+    ~mutes,
   )
   openThread := item => {
     threadOpen := true
     setHidden(feedSection, true)
     setHidden(librarySection, true)
+    setHidden(mutesHost, true)
     setHidden(threadSection, false)
     setHidden(retry, true)
     threadHandle.openThread(item.postId, item)
@@ -304,7 +332,7 @@ let mountReadingRoom = (
     }
     feedList->setText("")
     feedItems->Array.forEach(item =>
-      feedList->appendChild(mountFeedItem(item, item => openThread.contents(item)))
+      feedList->appendChild(mountFeedItem(item, item => openThread.contents(item), ~mutes))
     )
     let feedFailed = switch feedPager.contents {
     | Some(pager) => pager.hasFailed()
@@ -317,8 +345,24 @@ let mountReadingRoom = (
     if feedFailed {
       feedStatus->setText("Feed unavailable")
       setHidden(feedError, false)
-    } else if feedLoading && Array.length(feedItems) == 0 {
+    } else if (
+      Array.length(feedItems) == 0 &&
+        (feedLoading ||
+        switch feedPager.contents {
+        | Some(pager) => pager.isPending()
+        | None => true
+        })
+    ) {
       feedStatus->setText("Loading the feed…")
+      setHidden(feedError, true)
+    } else if (
+      Array.length(feedItems) == 0 &&
+        switch feedPager.contents {
+        | Some(pager) => pager.canLoadMore()
+        | None => false
+        }
+    ) {
+      feedStatus->setText("Nothing to show on this page. Load more posts to keep looking.")
       setHidden(feedError, true)
     } else if Array.length(feedItems) == 0 {
       feedStatus->setText("No posts yet. The shelf will fill slowly.")
@@ -375,7 +419,14 @@ let mountReadingRoom = (
     | Some(id) =>
       switch document->getElementById(id)->Nullable.toOption {
       | Some(element) => element->focusElement
-      | None => ()
+      | None =>
+        if (
+          ["post-link-", "thread-button-", "mute-post-"]->Array.some(prefix =>
+            id->String.startsWith(prefix)
+          )
+        ) {
+          feedHeading->focusElement
+        }
       }
     | None => ()
     }
@@ -413,6 +464,8 @@ let mountReadingRoom = (
         ~onChange=() => render(),
       ),
     )
+
+  mutes->Option.forEach(mutes => mutes.onChange(() => render()))
 
   feedMore->addEventListener("click", _ =>
     switch feedPager.contents {
@@ -467,6 +520,7 @@ let mountReadingRoom = (
       }
       stopReportReview()
       threadHandle.destroy()
+      mutes->Option.forEach(mutes => mutes.destroy())
       source.close()
     },
     retry: () =>

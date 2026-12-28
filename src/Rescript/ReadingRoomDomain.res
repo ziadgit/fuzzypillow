@@ -161,6 +161,8 @@ type pager<'item> = {
   destroy: unit => unit,
   items: unit => array<'item>,
   canLoadMore: unit => bool,
+  /** A requested page, first or later, has not arrived yet. */
+  isPending: unit => bool,
   isLoading: unit => bool,
   hasFailed: unit => bool,
   failureCode: unit => option<string>,
@@ -299,6 +301,7 @@ let makePager = (
       }
     },
     canLoadMore: () => current().tailNext != None,
+    isPending: () => !failed.contents && current().pending,
     isLoading: () =>
       !failed.contents &&
       !(slots.contents->Array.some(slot => slot.cursor == None && slot.page != None)),
