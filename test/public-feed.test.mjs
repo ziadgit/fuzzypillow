@@ -8,6 +8,7 @@ import {
   publicLibrary,
   surfaceLimits,
 } from "../.artifacts/convex/publicFeed.mjs";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedPost,
@@ -82,7 +83,7 @@ test("materializes exact id ordering and returns bounded public projections", as
   });
   const articleId = await insertArticle(t, 1);
   const agentId = await t.mutation(async (ctx) =>
-    ctx.db.insert("agents", {
+    insertOrderedAgent(ctx, {
       ownerSubjectId: "subject:owner",
       displayName: "Marginalia",
       findMe: "Find careful small-web writing.",

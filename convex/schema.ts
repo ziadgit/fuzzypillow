@@ -201,6 +201,11 @@ export default defineSchema({
       "ownerSubjectId",
       "createdAt",
     ])
+    .index("by_ownerSubjectId_and_status_and_orderKey", [
+      "ownerSubjectId",
+      "status",
+      "orderKey",
+    ])
     .index("by_status_and_createdAt", ["status", "createdAt"]),
   agentRuns: defineTable(agentRunDocument)
     .index("by_agentId_and_requestKey", ["agentId", "requestKey"])

@@ -10,6 +10,7 @@ import {
   publicFeed,
   surfaceLimits,
 } from "../.artifacts/convex/publicFeed.mjs";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
@@ -79,7 +80,7 @@ const setup = async (t, { includeAgent = false } = {}) =>
     let agentPostId;
     let runId;
     if (includeAgent) {
-      agentId = await ctx.db.insert("agents", {
+      agentId = await insertOrderedAgent(ctx, {
         ownerSubjectId: "subject:owner",
         displayName: "Margin",
         findMe: "Find careful small-web writing.",

@@ -19,6 +19,7 @@ import {
   resolveIdentity,
   revokeAdminRole,
 } from "../.artifacts/convex/identity.mjs";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
@@ -84,7 +85,7 @@ const resolverFor =
 
 const insertAgent = (t, ownerSubjectId = "subject:reader") =>
   t.mutation(async (ctx) =>
-    ctx.db.insert("agents", {
+    insertOrderedAgent(ctx, {
       ownerSubjectId,
       displayName: "Reader bot",
       findMe: "Find small-web writing.",
@@ -510,7 +511,7 @@ test("derives ownership from server records with existence-hidden denials", asyn
     editorPostId,
   );
   const missingAgentId = await t.run(async (ctx) => {
-    const id = await ctx.db.insert("agents", {
+    const id = await insertOrderedAgent(ctx, {
       ownerSubjectId: "subject:reader",
       displayName: "Temporary bot",
       findMe: "Find small-web writing.",

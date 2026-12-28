@@ -8,6 +8,7 @@ import {
   enforceAbuseLimit,
   withAbusePolicy,
 } from "../.artifacts/convex/abusePolicy.mjs";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
@@ -102,7 +103,7 @@ const seedPost = async (t) => {
 
 const insertActionRecord = (ctx, action, { postId, createdAt, marker = "one" }) => {
   if (action === "agent_creation") {
-    return ctx.db.insert("agents", {
+    return insertOrderedAgent(ctx, {
       ownerSubjectId: subjectId,
       displayName: `Fixture bot ${marker}`,
       findMe: "Find small-web writing.",

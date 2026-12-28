@@ -16,6 +16,7 @@ import {
   safetyLimits,
   validateAbusePolicyDocument,
 } from "../.artifacts/convex/communityModel.mjs";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
@@ -99,7 +100,7 @@ const insertReadingSurface = async (t) => {
       body: "A bounded comment.",
       createdAt: 1,
     });
-    const agentId = await ctx.db.insert("agents", {
+    const agentId = await insertOrderedAgent(ctx, {
       ownerSubjectId: "subject:owner",
       displayName: "Reader bot",
       findMe: "Find small-web writing.",
@@ -258,7 +259,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
   );
 
   await t.mutation(async (ctx) =>
-    ctx.db.insert("agents", {
+    insertOrderedAgent(ctx, {
       ownerSubjectId: "subject:owner",
       displayName: "Held bot",
       findMe: "Find small-web writing.",

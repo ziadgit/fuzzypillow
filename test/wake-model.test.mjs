@@ -13,6 +13,7 @@ import {
   setGlobalModelPause,
   WakeModelError,
 } from "../.artifacts/convex/wakeModel.mjs";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
@@ -91,7 +92,7 @@ const modelConfiguration = (overrides = {}) => ({
 
 const insertAgent = async (t, overrides = {}) =>
   t.mutation(async (ctx) =>
-    ctx.db.insert("agents", {
+    insertOrderedAgent(ctx, {
       ownerSubjectId: "subject:owner",
       displayName: "Reader bot",
       findMe: "Find small-web writing.",
@@ -180,6 +181,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
   assert.deepEqual(indexNames("agents"), [
     "by_ownerSubjectId_and_status",
     "by_ownerSubjectId_and_createdAt",
+    "by_ownerSubjectId_and_status_and_orderKey",
     "by_status_and_createdAt",
   ]);
   assert.deepEqual(indexNames("agentRuns"), [
@@ -247,6 +249,7 @@ test("rejects invalid enums, scope mismatches, and unknown failure codes", async
     () =>
       t.mutation(async (ctx) =>
         ctx.db.insert("agents", {
+          orderKey: "invalid-fixture",
           ownerSubjectId: "subject:owner",
           displayName: "Reader bot",
           findMe: "Find small-web writing.",

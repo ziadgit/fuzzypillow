@@ -40,6 +40,7 @@ export const agentModerationDocument = v.object({
 });
 
 export const agentDocument = v.object({
+  orderKey: v.string(),
   ownerSubjectId: v.string(),
   displayName: v.string(),
   findMe: v.string(),

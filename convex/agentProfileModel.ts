@@ -1,4 +1,7 @@
-import type { DataModelFromSchemaDefinition } from "convex/server";
+import type {
+  DataModelFromSchemaDefinition,
+  GenericMutationCtx,
+} from "convex/server";
 import { v } from "convex/values";
 import {
   agentProfileLimits as agentProfileLimitsRescript,
@@ -6,6 +9,7 @@ import {
   validateProfile as validateProfileRescript,
   validateTasteControls as validateTasteControlsRescript,
 } from "../lib/es6/src/Rescript/AgentProfileDomain.res.mjs";
+import { makePublicOrderKey } from "./publicOrder";
 import schema from "./schema";
 import { tasteControlsDocument } from "./wakeSchema";
 
@@ -200,6 +204,26 @@ export const buildAgentProfilePreview = (
 
 type AgentDataModel = DataModelFromSchemaDefinition<typeof schema>;
 type AgentDocument = AgentDataModel["agents"]["document"];
+export type AgentMutationCtx = GenericMutationCtx<AgentDataModel>;
+export type AgentInsert = Omit<
+  AgentDocument,
+  "_id" | "_creationTime" | "orderKey"
+>;
+
+/** Insert an agent with the materialized canonical owner-list ordering key. */
+export const insertOrderedAgent = async (
+  ctx: AgentMutationCtx,
+  document: AgentInsert,
+): Promise<AgentDocument["_id"]> => {
+  const agentId = await ctx.db.insert("agents", {
+    ...document,
+    orderKey: "",
+  });
+  await ctx.db.patch("agents", agentId, {
+    orderKey: makePublicOrderKey(document.createdAt, agentId),
+  });
+  return agentId;
+};
 
 export type OwnedAgentSummary = {
   agentId: string;

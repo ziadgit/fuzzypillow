@@ -6,6 +6,7 @@ import {
   agentProfileLimits,
   buildAgentProfilePreview,
   createAgentArgs,
+  insertOrderedAgent,
   projectOwnedAgentProfile,
   projectOwnedAgentSummary,
   requireValidAgentProfile,
@@ -350,7 +351,7 @@ test("keeps owner projections private and leaves pause, runs, reservations, and 
     }),
   );
   const agentId = await t.run((ctx) =>
-    ctx.db.insert("agents", {
+    insertOrderedAgent(ctx, {
       ownerSubjectId: "subject:owner",
       displayName: "Quiet Reader",
       findMe: "Find small-web writing.",
