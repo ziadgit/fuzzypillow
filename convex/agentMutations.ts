@@ -1,0 +1,166 @@
+import type {
+  DataModelFromSchemaDefinition,
+  GenericMutationCtx,
+} from "convex/server";
+import schema from "./schema";
+import { withAbusePolicy } from "./abusePolicy";
+import { requireReader, type IdentityResolver } from "./identity";
+import {
+  AgentProfileError,
+  insertOrderedAgent,
+  requireValidAgentProfile,
+  type NormalizedAgentProfile,
+} from "./agentProfileModel";
+
+export type AgentMutationDataModel = DataModelFromSchemaDefinition<typeof schema>;
+export type AgentMutationCtx = GenericMutationCtx<AgentMutationDataModel>;
+export type AgentId = AgentMutationDataModel["agents"]["document"]["_id"];
+
+export type CreateOwnedAgentResult = { agentId: AgentId };
+export type UpdateOwnedAgentResult = { updatedAt: number };
+
+export type AgentMutationErrorCode =
+  | "unauthenticated"
+  | "denied"
+  | "account_inactive"
+  | "agent_deleted";
+
+/** Authorization and lifecycle failures; profile and policy errors keep their own types. */
+export class AgentMutationError extends Error {
+  readonly code: AgentMutationErrorCode;
+
+  constructor(code: AgentMutationErrorCode, message: string) {
+    super(message);
+    this.name = "AgentMutationError";
+    this.code = code;
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const requireNow = (now: number): void => {
+  if (!Number.isSafeInteger(now) || now < 0) {
+    throw new Error("now must be a non-negative safe integer");
+  }
+};
+
+const requireActiveReader = async (
+  ctx: AgentMutationCtx,
+  resolver: IdentityResolver,
+): Promise<string> => {
+  const decision = await requireReader(ctx, resolver);
+  if (!decision.allowed) {
+    throw new AgentMutationError(
+      decision.code,
+      "agent changes are not authorized",
+    );
+  }
+  return decision.subjectId;
+};
+
+const validateProfile = (rawProfile: unknown): NormalizedAgentProfile =>
+  requireValidAgentProfile(rawProfile);
+
+const validateUpdateTarget = async (
+  ctx: AgentMutationCtx,
+  ownerSubjectId: string,
+  rawArgs: unknown,
+): Promise<AgentId> => {
+  if (!isRecord(rawArgs) || !Object.hasOwn(rawArgs, "agentId")) {
+    throw new AgentProfileError("The agent profile is invalid.", [
+      { path: "agentId", code: "missing_key" },
+    ]);
+  }
+  const rawAgentId = rawArgs.agentId;
+  if (
+    typeof rawAgentId !== "string" ||
+    rawAgentId.length === 0 ||
+    rawAgentId.length > 128
+  ) {
+    throw new AgentProfileError("The agent profile is invalid.", [
+      { path: "agentId", code: "bad_enum" },
+    ]);
+  }
+  const agentId = ctx.db.normalizeId("agents", rawAgentId);
+  if (agentId === null) {
+    throw new AgentMutationError("denied", "agent is not available");
+  }
+  const agent = await ctx.db.get("agents", agentId);
+  if (agent === null || agent.ownerSubjectId !== ownerSubjectId) {
+    // Missing and cross-owner targets are deliberately indistinguishable.
+    throw new AgentMutationError("denied", "agent is not available");
+  }
+  if (agent.status === "deleted") {
+    throw new AgentMutationError("agent_deleted", "agent has been deleted");
+  }
+  return agentId;
+};
+
+/**
+ * Create one active agent owned by the resolved reader. The profile gate and
+ * active-agent limit run in the same transaction as the insert.
+ */
+export const createOwnedAgent = async (
+  ctx: AgentMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<CreateOwnedAgentResult> => {
+  requireNow(now);
+  const ownerSubjectId = await requireActiveReader(ctx, resolver);
+  const profile = validateProfile(rawArgs);
+
+  return withAbusePolicy(
+    ctx,
+    "agent_creation",
+    ownerSubjectId,
+    now,
+    async () => {
+      const agentId = await insertOrderedAgent(ctx, {
+        ownerSubjectId,
+        displayName: profile.displayName,
+        findMe: profile.findMe,
+        tasteControls: profile.tasteControls,
+        ...(profile.advancedPersonality === undefined
+          ? {}
+          : { advancedPersonality: profile.advancedPersonality }),
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { agentId };
+    },
+  );
+};
+
+/**
+ * Replace an owned agent profile wholesale. Server-owned ownership, status,
+ * capability, moderation, scheduling, ordering, and creation fields stay put.
+ */
+export const updateOwnedAgent = async (
+  ctx: AgentMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<UpdateOwnedAgentResult> => {
+  requireNow(now);
+  const ownerSubjectId = await requireActiveReader(ctx, resolver);
+  const agentId = await validateUpdateTarget(ctx, ownerSubjectId, rawArgs);
+
+  const rawProfile = isRecord(rawArgs)
+    ? Object.fromEntries(
+        Object.entries(rawArgs).filter(([key]) => key !== "agentId"),
+      )
+    : rawArgs;
+  const profile = validateProfile(rawProfile);
+
+  await ctx.db.patch("agents", agentId, {
+    displayName: profile.displayName,
+    findMe: profile.findMe,
+    tasteControls: profile.tasteControls,
+    advancedPersonality: profile.advancedPersonality,
+    updatedAt: now,
+  });
+  return { updatedAt: now };
+};

@@ -215,20 +215,18 @@ const requireConfiguredPolicy = async (
   );
 };
 
+// G-ABUSE counts active agents, not lifetime agent rows. Paused and deleted
+// records remain retained but do not consume the owner's active allowance.
 const countAgentRecords = async (
   ctx: AbusePolicyMutationCtx,
   subjectId: string,
-  now: number,
   limit: number,
 ): Promise<number> => {
   const scanLimit = Math.min(safetyLimits.MAX_ABUSE_WINDOW_SCAN, limit);
   const records = await ctx.db
     .query("agents")
-    .withIndex("by_ownerSubjectId_and_createdAt", (query) =>
-      query
-        .eq("ownerSubjectId", subjectId)
-        .gte("createdAt", 0)
-        .lte("createdAt", now),
+    .withIndex("by_ownerSubjectId_and_status", (query) =>
+      query.eq("ownerSubjectId", subjectId).eq("status", "active"),
     )
     .take(scanLimit);
   return records.length;
@@ -317,7 +315,7 @@ export const enforceAbuseLimit = async (
           : policy.maxSuggestionsPerWindow;
   const count =
     action === "agent_creation"
-      ? await countAgentRecords(ctx, subjectId, now, limit)
+      ? await countAgentRecords(ctx, subjectId, limit)
       : await countWindowedRecords(
           ctx,
           action,
