@@ -1,0 +1,122 @@
+import { wakeLimits } from "./wakeModel";
+
+export type ProviderRequest = {
+  prompt: string;
+  maxOutputTokens: number;
+  timeoutMs: number;
+};
+
+export type ProviderUsage = { inputTokens: number; outputTokens: number };
+
+export type ProviderOutcome =
+  | { kind: "ok"; rawOutput: string; usage: ProviderUsage }
+  | { kind: "definitive_failure"; evidenceClass: string }
+  | {
+      kind: "unknown";
+      stage:
+        | "timeout"
+        | "connection"
+        | "ambiguous_status"
+        | "adapter_error"
+        | "missing_usage";
+    };
+
+/** The only path that may contact a model provider; call it from actions only. */
+export type ModelProvider = {
+  generateOnce(request: ProviderRequest): Promise<ProviderOutcome>;
+};
+
+/**
+ * What a vendor transport observed. Report `rejected_before_execution` only when
+ * the provider proves that nothing ran or was priced.
+ */
+export type ProviderTermination =
+  | { kind: "completed"; rawOutput: unknown; usage: unknown }
+  | { kind: "rejected_before_execution"; evidenceClass: string }
+  | { kind: "connection_lost" }
+  | { kind: "ambiguous_status" };
+
+export type ProviderTransport = (
+  request: ProviderRequest,
+  signal: AbortSignal,
+) => Promise<ProviderTermination>;
+
+type UnknownStage = Extract<ProviderOutcome, { kind: "unknown" }>["stage"];
+
+const unknown = (stage: UnknownStage): ProviderOutcome => ({
+  kind: "unknown",
+  stage,
+});
+
+// A closed shape keeps provider messages, and any secret in them, out of records.
+const evidenceClassPattern = /^[a-z_]{1,64}$/;
+
+const isCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+const classify = (termination: ProviderTermination): ProviderOutcome => {
+  switch (termination?.kind) {
+    case "completed": {
+      const usage = termination.usage as Partial<ProviderUsage> | null;
+      const inputTokens = usage?.inputTokens;
+      const outputTokens = usage?.outputTokens;
+      if (!isCount(inputTokens) || !isCount(outputTokens)) {
+        return unknown("missing_usage");
+      }
+      return typeof termination.rawOutput === "string"
+        ? {
+            kind: "ok",
+            rawOutput: termination.rawOutput,
+            usage: { inputTokens, outputTokens },
+          }
+        : unknown("adapter_error");
+    }
+    case "rejected_before_execution":
+      return evidenceClassPattern.test(termination.evidenceClass)
+        ? {
+            kind: "definitive_failure",
+            evidenceClass: termination.evidenceClass,
+          }
+        : unknown("adapter_error");
+    case "connection_lost":
+      return unknown("connection");
+    default:
+      return unknown("ambiguous_status");
+  }
+};
+
+const isValidRequest = (request: ProviderRequest): boolean =>
+  request.prompt.length > 0 &&
+  isCount(request.maxOutputTokens) &&
+  request.maxOutputTokens > 0 &&
+  isCount(request.timeoutMs) &&
+  request.timeoutMs >= wakeLimits.MIN_MODEL_CALL_TIMEOUT_MS &&
+  request.timeoutMs <= wakeLimits.MAX_MODEL_CALL_TIMEOUT_MS;
+
+export const createModelProvider = (
+  transport: ProviderTransport,
+): ModelProvider => ({
+  async generateOnce(request) {
+    if (!isValidRequest(request)) {
+      return { kind: "definitive_failure", evidenceClass: "invalid_request" };
+    }
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<ProviderOutcome>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(unknown("timeout"));
+        controller.abort();
+      }, request.timeoutMs);
+    });
+    try {
+      return await Promise.race([
+        transport(request, controller.signal).then(classify),
+        timedOut,
+      ]);
+    } catch {
+      return unknown("adapter_error");
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+});

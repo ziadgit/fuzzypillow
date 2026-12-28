@@ -26,6 +26,8 @@ export const wakeLimits = {
   MAX_CONVERSATION_SOURCE_LOOKUP: 100,
   MAX_COPY_SCRUB_TRANSACTION_BYTES: 8 * 1024 * 1024,
   PROFILE_COPY_SCRUB_BATCH: 50,
+  MIN_MODEL_CALL_TIMEOUT_MS: 1_000,
+  MAX_MODEL_CALL_TIMEOUT_MS: 120_000,
 } as const;
 
 export class WakeModelError extends Error {

@@ -220,11 +220,11 @@ export function createScriptedModelProvider({ script = [], outputCap, timeoutMs 
     get requests() {
       return clone(requests);
     },
-    async complete(request = {}) {
+    async generateOnce(request = {}) {
       if ("secret" in request || "apiKey" in request) {
         throw new TypeError("model provider secrets must not enter the double");
       }
-      const cap = request.outputCap ?? outputCap;
+      const cap = request.maxOutputTokens ?? outputCap;
       const timeout = request.timeoutMs ?? timeoutMs;
       if (!Number.isInteger(cap) || cap < 1 || !Number.isInteger(timeout) || timeout < 1) {
         throw new TypeError("fake provider output cap and timeout are required");

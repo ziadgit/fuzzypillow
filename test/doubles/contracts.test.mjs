@@ -86,9 +86,9 @@ describe("D-PROV scripted model provider", () => {
         { kind: "unknown", stage: "missing_usage" },
       ],
     });
-    assert.deepEqual((await provider.complete({ prompt: "synthetic" })).kind, "ok");
-    assert.deepEqual((await provider.complete({ prompt: "synthetic" })).kind, "definitive_failure");
-    assert.deepEqual((await provider.complete({ prompt: "synthetic" })).kind, "unknown");
+    assert.deepEqual((await provider.generateOnce({ prompt: "synthetic" })).kind, "ok");
+    assert.deepEqual((await provider.generateOnce({ prompt: "synthetic" })).kind, "definitive_failure");
+    assert.deepEqual((await provider.generateOnce({ prompt: "synthetic" })).kind, "unknown");
     assert.equal(provider.attempts, 3);
     assert.deepEqual(provider.requests[0], { outputCap: 32, timeoutMs: 250 });
   });
@@ -96,7 +96,7 @@ describe("D-PROV scripted model provider", () => {
   it("rejects secrets without making an attempt", async () => {
     const provider = createScriptedModelProvider({ outputCap: 8, timeoutMs: 10 });
     await assert.rejects(
-      () => provider.complete({ prompt: "synthetic", secret: "not-a-real-secret" }),
+      () => provider.generateOnce({ prompt: "synthetic", secret: "not-a-real-secret" }),
       /secrets must not enter/,
     );
     assert.equal(provider.attempts, 0);
