@@ -135,6 +135,7 @@ test("defines the theme, source, report, import, and safety schema indexes", () 
     "by_reporter_and_target",
     "by_reporterSubjectId_and_createdAt",
     "by_status_and_createdAt",
+    "by_status_and_orderKey",
     "by_postId",
   ]);
   assert.deepEqual(indexNames("importBatches"), [
@@ -208,6 +209,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
   const { postId, commentId, agentId } = await insertReadingSurface(t);
   await t.mutation(async (ctx) =>
     ctx.db.insert("contentReports", {
+      orderKey: "report-order",
       targetType: "post",
       postId,
       reporterSubjectId: "subject:reader",
@@ -218,6 +220,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
   );
   await t.mutation(async (ctx) =>
     ctx.db.insert("contentReports", {
+      orderKey: "report-order",
       targetType: "comment",
       postId,
       commentId,
@@ -232,6 +235,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
     () =>
       t.mutation(async (ctx) =>
         ctx.db.insert("contentReports", {
+          orderKey: "report-order",
           targetType: "post",
           postId,
           commentId,
@@ -247,6 +251,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
     () =>
       t.mutation(async (ctx) =>
         ctx.db.insert("contentReports", {
+          orderKey: "report-order",
           targetType: "comment",
           postId,
           reporterSubjectId: "subject:reader",
@@ -502,6 +507,7 @@ test("omits report, mute, policy, and closure data from public projections", asy
   const { articleId, postId, agentId } = await insertReadingSurface(t);
   await t.mutation(async (ctx) =>
     ctx.db.insert("contentReports", {
+      orderKey: "report-order",
       targetType: "post",
       postId,
       reporterSubjectId: "subject:private-reporter",

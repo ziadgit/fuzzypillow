@@ -125,6 +125,7 @@ const insertActionRecord = (ctx, action, { postId, createdAt, marker = "one" }) 
   }
   if (action === "report_submission") {
     return ctx.db.insert("contentReports", {
+      orderKey: "report-order",
       targetType: "post",
       postId,
       reporterSubjectId: subjectId,

@@ -191,6 +191,7 @@ test("creates one private pending report without changing its public target", as
   assert.deepEqual(stored, {
     _id: result.reportId,
     _creationTime: stored._creationTime,
+    orderKey: `${String(now).padStart(16, "0")}:${result.reportId}`,
     targetType: "post",
     postId,
     reporterSubjectId: readerSubjectId,

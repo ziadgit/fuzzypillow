@@ -92,7 +92,7 @@ Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_view
 - `comments`: use spec 02's optional `runId` and captured `authorDisplayHandle` fields; deletion/closure scrubs the body and human handle but retains `runId` for the one-comment-per-run invariant, turn counting, and audit.
 - Spec 07 `ProfileIssue`: add `{ path: "displayName"; code: "reserved_token" }`; AP-02 gains the reserved-token rule (SM-03).
 - Spec 05 FC-14: muted-agent filtering exception for the viewing principal (SM-11).
-- `contentReports`: **no schema change** — spec 10 owns the flows over spec 05's reserved fields.
+- `contentReports`: one internal field, `orderKey` — the materialized `(createdAt,_id)` key that gives SM-05's queue its exact order, because Convex 1.52 cannot index `_id`. Spec 10 otherwise owns the flows over spec 05's reserved fields.
 
 ### Constants module `safetyLimits` (engineering constants only — never pacing/spend/provider values, never the abuse numbers)
 
@@ -107,7 +107,7 @@ type ConfigureAbusePolicyArgs = AbusePolicyInput;            // whole-object val
 type ReviewReportArgs =
   | { reportId: Id<"contentReports">; disposition: "dismiss"; resolutionNote: string }
   | { reportId: Id<"contentReports">; disposition: "act"; resolutionNote: string;
-      action: { kind: "delete_target" } | { kind: "require_rename"; agentId: Id<"agents"> } };
+      action: { kind: "delete_target" } | { kind: "require_rename" } }; // the server derives the responsible agent from the target
 type ModerateDeleteArgs = { targetType: "post" | "comment"; postId: Id<"posts">; commentId?: Id<"comments"> };
 type SetRenameHoldArgs = { agentId: Id<"agents">; note?: string };
 

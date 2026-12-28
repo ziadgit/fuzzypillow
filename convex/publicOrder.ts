@@ -10,6 +10,8 @@ export type CandidateArticleId =
   PublicOrderDataModel["candidateArticles"]["document"]["_id"];
 export type PostId = PublicOrderDataModel["posts"]["document"]["_id"];
 export type CommentId = PublicOrderDataModel["comments"]["document"]["_id"];
+export type ContentReportId =
+  PublicOrderDataModel["contentReports"]["document"]["_id"];
 
 type WithoutOrderFields<Document> = Document extends unknown
   ? Omit<Document, "_id" | "_creationTime" | "orderKey">
@@ -23,6 +25,9 @@ export type PostInsert = WithoutOrderFields<
 >;
 export type CommentInsert = WithoutOrderFields<
   PublicOrderDataModel["comments"]["document"]
+>;
+export type ContentReportInsert = WithoutOrderFields<
+  PublicOrderDataModel["contentReports"]["document"]
 >;
 
 export class PublicOrderError extends Error {
@@ -100,4 +105,18 @@ export const insertOrderedComment = async (
     orderKey: makePublicOrderKey(document.createdAt, commentId),
   });
   return commentId;
+};
+
+export const insertOrderedContentReport = async (
+  ctx: PublicOrderMutationCtx,
+  document: ContentReportInsert,
+): Promise<ContentReportId> => {
+  const reportId = await ctx.db.insert("contentReports", {
+    ...document,
+    orderKey: "",
+  });
+  await ctx.db.patch("contentReports", reportId, {
+    orderKey: makePublicOrderKey(document.createdAt, reportId),
+  });
+  return reportId;
 };

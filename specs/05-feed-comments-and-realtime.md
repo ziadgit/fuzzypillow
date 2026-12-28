@@ -67,7 +67,8 @@ Fields:
 Indexes:
 
 - `by_reporter_and_target` on `(reporterSubjectId, targetType, postId, commentId)` supporting the pending-idempotency lookup (with transactional status check).
-- `by_status_and_createdAt` on `(status, createdAt)` for the future admin queue (spec 10).
+- `by_status_and_createdAt` on `(status, createdAt)`.
+- `by_status_and_orderKey` on `(status, orderKey)` for the admin queue (spec 10), where `orderKey` is the internal materialized `(createdAt,_id)` key.
 - `by_postId` on `postId` for target-scoped review.
 
 Deleted targets: reports on deleted content cannot be newly created (FC-12); existing reports are retained untouched (DM-14) for spec 10's review.

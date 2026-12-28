@@ -266,6 +266,7 @@ export default defineSchema({
       "createdAt",
     ])
     .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_status_and_orderKey", ["status", "orderKey"])
     .index("by_postId", ["postId"]),
   importBatches: defineTable(importBatchDocument)
     .index("by_batchKey", ["batchKey"])

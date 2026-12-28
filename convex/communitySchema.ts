@@ -48,6 +48,7 @@ export const sourceSuggestionDocument = v.object({
 });
 
 const contentReportBaseFields = {
+  orderKey: v.string(),
   reporterSubjectId: v.string(),
   reason: v.union(
     v.literal("spam"),

@@ -9,6 +9,7 @@ import {
   type IdentityResolver,
 } from "./identity";
 import { surfaceLimits } from "./publicFeed";
+import { insertOrderedContentReport } from "./publicOrder";
 
 export type ReportDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type ReportMutationCtx = GenericMutationCtx<ReportDataModel>;
@@ -245,8 +246,8 @@ export const submitReport = async (
     reporterSubjectId,
     now,
     async () => {
-      const reportId = await ctx.db.insert(
-        "contentReports",
+      const reportId = await insertOrderedContentReport(
+        ctx,
         args.targetType === "post"
           ? {
               targetType: "post",

@@ -274,6 +274,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/abusePolicy.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/comments.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/reports.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/reportReview.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/contentDeletion.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/sourceSuggestions.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/themeModel.mjs")) &&
@@ -283,7 +284,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuthConfig.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, content-deletion, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, report-review, content-deletion, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
 );
 const allowedServerDependencyMarkers = [
   "-----BEGIN " + "PRIVATE KEY-----",
