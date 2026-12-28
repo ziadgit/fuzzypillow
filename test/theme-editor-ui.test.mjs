@@ -1,0 +1,839 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test, { afterEach, beforeEach } from "node:test";
+import { getFunctionName } from "convex/server";
+import { getCounters } from "./doubles/registry.mjs";
+
+class FakeElement {
+  constructor(tagName, ownerDocument = null) {
+    this.tagName = tagName;
+    this.ownerDocument = ownerDocument;
+    this.children = [];
+    this.attributes = {};
+    this.ownText = "";
+    this.value = "";
+    this.listeners = new Map();
+    this.properties = {};
+    this.style = {
+      setProperty: (name, value) => {
+        this.properties[name] = value;
+      },
+    };
+  }
+
+  set textContent(value) {
+    this.ownText = value;
+    this.children = [];
+  }
+
+  get textContent() {
+    return this.ownText + this.children.map((child) => child.textContent).join("");
+  }
+
+  appendChild(child) {
+    this.children.push(child);
+    return child;
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+    if (name === "id" && this.ownerDocument !== null) {
+      this.ownerDocument._register(value, this);
+    }
+  }
+
+  removeAttribute(name) {
+    delete this.attributes[name];
+  }
+
+  get id() {
+    return this.attributes.id;
+  }
+
+  focus() {
+    if (this.ownerDocument !== null) {
+      this.ownerDocument.activeElement = this;
+    }
+  }
+
+  addEventListener(name, listener) {
+    const listeners = this.listeners.get(name) ?? [];
+    listeners.push(listener);
+    this.listeners.set(name, listeners);
+  }
+
+  click() {
+    for (const listener of this.listeners.get("click") ?? []) {
+      listener({ type: "click", preventDefault() {} });
+    }
+  }
+
+  change() {
+    for (const listener of this.listeners.get("change") ?? []) {
+      listener({ type: "change", preventDefault() {} });
+    }
+  }
+}
+
+const findAll = (element, predicate, matches = []) => {
+  if (predicate(element)) matches.push(element);
+  for (const child of element.children) {
+    findAll(child, predicate, matches);
+  }
+  return matches;
+};
+
+const findByAttribute = (root, name, value) =>
+  findAll(root, (element) => element.attributes[name] === value)[0] ?? null;
+
+const findById = (root, id) => findByAttribute(root, "id", id);
+
+const findByText = (root, text) =>
+  findAll(root, (element) => element.textContent === text)[0] ?? null;
+
+const installDom = () => {
+  const previousDocument = globalThis.document;
+  const elements = new Map();
+  const fakeDocument = {
+    activeElement: undefined,
+    createElement: (tagName) => new FakeElement(tagName, fakeDocument),
+    getElementById: (id) => elements.get(id) ?? null,
+    _register: (id, element) => elements.set(id, element),
+  };
+  globalThis.document = fakeDocument;
+  return () => {
+    globalThis.document = previousDocument;
+  };
+};
+
+const createReadingServer = () => {
+  const themeSubscribers = new Set();
+  const authSubscribers = new Set();
+  const statusSubscribers = new Set();
+  let authStatus = "SignedIn";
+  let closeCount = 0;
+  const source = () => ({
+    subscribeFeed: () => () => {},
+    subscribeLibrary: () => () => {},
+    subscribeThread: () => () => {},
+    subscribePublishedTheme: (onFrame) => {
+      themeSubscribers.add(onFrame);
+      return () => themeSubscribers.delete(onFrame);
+    },
+    submitComment: async () => ({ ok: false, code: "network_error" }),
+    subscribeStatus: (onStatus) => {
+      statusSubscribers.add(onStatus);
+      return () => statusSubscribers.delete(onStatus);
+    },
+    subscribeAuth: (onStatus) => {
+      authSubscribers.add(onStatus);
+      onStatus(authStatus);
+      return () => authSubscribers.delete(onStatus);
+    },
+    initializeAuth: async () => {},
+    signIn: async () => {
+      authStatus = "Working";
+      for (const subscriber of authSubscribers) subscriber(authStatus);
+    },
+    signOut: () => {
+      authStatus = "SignedOut";
+      for (const subscriber of authSubscribers) subscriber(authStatus);
+    },
+    close: () => {
+      closeCount += 1;
+    },
+  });
+  return {
+    source,
+    publishTheme: (frame) => {
+      for (const subscriber of themeSubscribers) subscriber(frame);
+    },
+    setAuthStatus: (status) => {
+      authStatus = status;
+      for (const subscriber of authSubscribers) subscriber(status);
+    },
+    get closeCount() {
+      return closeCount;
+    },
+  };
+};
+
+const createAdminServer = ({ draftFrame, history = [], draftError } = {}) => {
+  const calls = {
+    save: [],
+    discard: 0,
+    publish: 0,
+    revert: [],
+  };
+  let saveResult = {
+    ok: true,
+    value: { draftUpdatedAt: 1, warnings: [] },
+  };
+  let deferNextSave = false;
+  let resolveDeferredSave = null;
+  let publishResult = {
+    ok: true,
+    value: { versionNumber: 1, publishedAt: 1 },
+  };
+  let revertResult = {
+    ok: true,
+    value: { versionNumber: 2, revertedFromVersionId: "themeVersions|old" },
+  };
+  const draftSubscribers = new Set();
+  const source = {
+    subscribeDraft: (onDraft, onError) => {
+      const entry = { onDraft, onError };
+      draftSubscribers.add(entry);
+      if (draftError !== undefined) onError(draftError);
+      else if (draftFrame !== undefined) onDraft(draftFrame);
+      return () => {
+        draftSubscribers.delete(entry);
+      };
+    },
+    listHistory: async () => ({
+      ok: true,
+      value: { items: history, nextCursor: null },
+    }),
+    saveDraft: (tokens) => {
+      calls.save.push(tokens);
+      if (deferNextSave) {
+        deferNextSave = false;
+        return new Promise((resolve) => {
+          resolveDeferredSave = () => resolve(saveResult);
+        });
+      }
+      return Promise.resolve(saveResult);
+    },
+    discardDraft: async () => {
+      calls.discard += 1;
+      return { ok: true, value: { state: "discarded" } };
+    },
+    publishDraft: async () => {
+      calls.publish += 1;
+      return publishResult;
+    },
+    revertVersion: async (versionNumber) => {
+      calls.revert.push(versionNumber);
+      return revertResult;
+    },
+  };
+  return {
+    source,
+    calls,
+    setSaveResult: (result) => {
+      saveResult = result;
+    },
+    deferSave: () => {
+      deferNextSave = true;
+    },
+    resolveSave: () => {
+      resolveDeferredSave?.();
+      resolveDeferredSave = null;
+    },
+    setPublishResult: (result) => {
+      publishResult = result;
+    },
+    setRevertResult: (result) => {
+      revertResult = result;
+    },
+    failDraft: (failure) => {
+      for (const subscriber of draftSubscribers) subscriber.onError(failure);
+    },
+  };
+};
+
+const preset = () => ({
+  schemaVersion: 1,
+  palette: {
+    background: "#F5EFE3",
+    surface: "#FCF8EE",
+    ink: "#191512",
+    inkMuted: "#4E463A",
+    accent: "#9C2F1D",
+    accentInk: "#F5EFE3",
+    rule: "#3A342B",
+    focus: "#1C4B9B",
+  },
+  typography: {
+    heading: "geometric",
+    body: "sans",
+    scaleRatio: 1.25,
+    baseFontSizePx: 16,
+  },
+  spacing: { scale: "normal", measure: "normal" },
+  border: { weightPx: 2 },
+  density: "comfortable",
+  accents: { geometry: "circle" },
+});
+
+const flushPromises = async () => {
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+};
+
+let originalFetch;
+let blockedNetworkCalls = 0;
+
+beforeEach(() => {
+  originalFetch = globalThis.fetch;
+  blockedNetworkCalls = 0;
+  globalThis.fetch = async () => {
+    blockedNetworkCalls += 1;
+    throw new Error("network access is forbidden in theme editor tests");
+  };
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  assert.equal(blockedNetworkCalls, 0);
+  assert.deepEqual(getCounters(), {
+    modelCalls: 0,
+    sourceFetches: 0,
+    meteredRequests: 0,
+  });
+});
+
+test("composes the public and admin theme sources over one authenticated client", async () => {
+  const appSources = await import(
+    "../lib/es6/src/Rescript/ConvexAppSource.res.mjs"
+  );
+  const updates = [];
+  const client = {
+    onUpdate(reference) {
+      updates.push(getFunctionName(reference));
+      return () => {};
+    },
+    setAuth() {},
+    subscribeToConnectionState() {
+      return () => {};
+    },
+    close: async () => {},
+  };
+  const sources = appSources.makeConvexAppSource(client, client);
+  const stopPublic = sources.readingRoom.subscribePublishedTheme(() => {}, () => {});
+  const stopAdmin = sources.adminTheme.subscribeDraft(() => {}, () => {});
+  assert.deepEqual(updates, [
+    "themes:publishedTheme",
+    "adminThemes:adminThemeDraft",
+  ]);
+  stopPublic();
+  stopAdmin();
+});
+
+test("keeps the working-copy preview local and renders every representative surface", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    const admin = createAdminServer();
+    const root = new FakeElement("main");
+    const observerRoot = new FakeElement("main");
+    const handle = ui.mountReadingRoom(root, reading.source(), admin.source);
+    const observerHandle = ui.mountReadingRoom(observerRoot, reading.source());
+    await flushPromises();
+    const publishedTokens = preset();
+    publishedTokens.palette.background = "#FFFFFF";
+    publishedTokens.palette.surface = "#FFFFFF";
+    reading.publishTheme({
+      state: "published",
+      versionNumber: 1,
+      tokens: publishedTokens,
+      publishedAt: 1,
+    });
+
+    const preview = findByAttribute(root, "data-theme-preview", "true");
+    assert.ok(preview);
+    const warningPanel = findByAttribute(root, "data-role", "theme-contrast-warnings");
+    assert.match(warningPanel.textContent, /AAA information target is 7:1/);
+    assert.equal(Object.keys(preview.properties).length, 21);
+    assert.equal(root.properties["--b-background"], "#FFFFFF");
+    assert.equal(observerRoot.properties["--b-background"], "#FFFFFF");
+
+    const background = findById(root, "theme-background");
+    assert.ok(background);
+    background.value = "#EEEAE0";
+    background.change();
+
+    assert.equal(preview.properties["--b-background"], "#EEEAE0");
+    assert.equal(root.properties["--b-background"], "#FFFFFF");
+    assert.equal(observerRoot.properties["--b-background"], "#FFFFFF");
+    assert.equal(admin.calls.save.length, 0);
+    assert.equal(admin.calls.publish, 0);
+    assert.match(
+      findAll(root, (element) => element.attributes.role === "status").find(
+        (element) => element.textContent === "Preview updated.",
+      ).textContent,
+      /Preview updated/,
+    );
+
+    admin.deferSave();
+    findByText(root, "Save draft").click();
+    await flushPromises();
+    const surface = findById(root, "theme-surface");
+    surface.value = "#EEEEEE";
+    surface.change();
+    admin.resolveSave();
+    await flushPromises();
+    assert.equal(admin.calls.save[0].palette.background, "#EEEAE0");
+    assert.equal(admin.calls.save[0].palette.surface, "#FFFFFF");
+    assert.equal(admin.calls.save[0].schemaVersion, 1);
+    assert.deepEqual(Object.keys(admin.calls.save[0]).sort(), [
+      "accents",
+      "border",
+      "density",
+      "palette",
+      "schemaVersion",
+      "spacing",
+      "typography",
+    ]);
+    assert.equal(findByText(root, "Publish saved draft").attributes.disabled, "");
+    findByText(root, "Discard saved draft").click();
+    await flushPromises();
+    assert.equal(admin.calls.discard, 1);
+    assert.equal(preview.properties["--b-background"], "#FFFFFF");
+    assert.equal(findByText(root, "Publish saved draft").attributes.disabled, "");
+
+    for (const role of [
+      "preview-heading",
+      "preview-feed-item",
+      "preview-source-link",
+      "preview-source-name",
+      "preview-domain",
+      "preview-label",
+      "preview-reason",
+      "preview-comment-count",
+      "preview-library-row",
+      "preview-accent-control",
+      "preview-focus-sample",
+      "preview-rule-separator",
+      "preview-geometry-accent",
+    ]) {
+      assert.ok(findByAttribute(root, "data-role", role), role);
+    }
+    const feed = findByAttribute(root, "data-role", "preview-feed-item");
+    assert.match(feed.textContent, /A quiet tool worth reading/);
+    assert.match(feed.textContent, /Sample Notes/);
+    assert.match(feed.textContent, /sample\.invalid/);
+    assert.match(feed.textContent, /AI agent/);
+    assert.match(feed.textContent, /restrained reason/);
+    assert.match(feed.textContent, /2 comments/);
+    const geometry = findByAttribute(root, "data-role", "preview-geometry-accent");
+    assert.equal(geometry.attributes["aria-hidden"], "true");
+
+    handle.destroy();
+    observerHandle.destroy();
+    assert.equal(reading.closeCount, 2);
+  } finally {
+    restore();
+  }
+});
+
+test("exposes named keyboard controls, readable contrast feedback, and reduced motion", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    const admin = createAdminServer();
+    const root = new FakeElement("main");
+    const handle = ui.mountReadingRoom(root, reading.source(), admin.source);
+    await flushPromises();
+
+    const panel = findById(root, "theme-editor-panel");
+    assert.ok(panel);
+    const labels = findAll(panel, (element) => element.tagName === "label");
+    const editorControls = findAll(
+      panel,
+      (element) => element.tagName === "input" || element.tagName === "select",
+    );
+    for (const control of editorControls) {
+      const label = labels.find((candidate) => candidate.attributes.for === control.id);
+      assert.ok(label, `missing label for ${control.id}`);
+      assert.ok(label.textContent.trim().length > 0);
+      assert.equal(control.attributes.tabindex, undefined);
+      control.focus();
+      assert.equal(globalThis.document.activeElement, control);
+    }
+    const editorButtons = findAll(panel, (element) => element.tagName === "button");
+    for (const button of editorButtons) {
+      assert.ok(button.textContent.trim().length > 0);
+      assert.ok(["button", "submit"].includes(button.attributes.type));
+      button.focus();
+      assert.equal(globalThis.document.activeElement, button);
+    }
+    assert.ok(editorControls.length >= 17);
+    assert.ok(editorButtons.length >= 8);
+
+    const focusSample = findByAttribute(panel, "data-role", "preview-focus-sample");
+    focusSample.focus();
+    assert.equal(globalThis.document.activeElement, focusSample);
+
+    const background = findById(root, "theme-background");
+    background.value = "#FFFFFF";
+    background.change();
+    const ink = findById(root, "theme-ink");
+    ink.value = "#777777";
+    ink.change();
+    const errors = findByAttribute(root, "data-role", "theme-errors");
+    assert.match(errors.textContent, /ink\/background/);
+    assert.match(errors.textContent, /\d+\.\d+:1/);
+    assert.match(errors.textContent, /minimum is 4\.5:1/);
+
+    background.value = "url(https://example.invalid/font.woff2)";
+    background.change();
+    const preview = findByAttribute(root, "data-theme-preview", "true");
+    assert.equal(preview.properties["--b-background"], "#F5EFE3");
+    assert.match(errors.textContent, /Token palette\.background/);
+    assert.match(errors.textContent, /six-digit hex color/);
+
+    admin.setSaveResult({
+      ok: false,
+      failure: {
+        kind: "TokensInvalid",
+        code: "tokens_invalid",
+        message: "The theme tokens are invalid.",
+        details: {
+          issues: [{ path: "palette.accent", code: "bad_color" }],
+        },
+      },
+    });
+    findByText(root, "Save draft").click();
+    await flushPromises();
+    assert.match(errors.textContent, /Token palette\.accent/);
+    assert.match(errors.textContent, /six-digit hex color/);
+    assert.doesNotMatch(errors.textContent, /^bad_color$/m);
+
+    const css = await readFile(new URL("../src/theme.css", import.meta.url), "utf8");
+    assert.match(css, /prefers-reduced-motion:\s*reduce/);
+    assert.match(css, /outline:\s*2px solid var\(--b-focus\)/);
+    assert.doesNotMatch(css, /transition:\s*(?!none)/i);
+    assert.doesNotMatch(css, /@import|@font-face|url\s*\(/i);
+
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("renders history state and sends publish/revert updates to two live observers", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    const publishedTokens = preset();
+    publishedTokens.palette.background = "#FFFFFF";
+    publishedTokens.palette.surface = "#FFFFFF";
+    const oldTokens = preset();
+    const revertedTokens = preset();
+    revertedTokens.palette.background = "#EEEAE0";
+    revertedTokens.palette.surface = "#EEEAE0";
+    const history = [
+      {
+        versionNumber: 2,
+        publishedAt: 2,
+        tokens: publishedTokens,
+        isCurrent: true,
+      },
+      {
+        versionNumber: 1,
+        publishedAt: 1,
+        tokens: revertedTokens,
+        isCurrent: false,
+      },
+    ];
+    const admin = createAdminServer({
+      draftFrame: {
+        state: "saved",
+        draftTokens: oldTokens,
+        draftUpdatedAt: 1,
+        draftUpdatedByHandle: "reader_fixture",
+      },
+      history,
+    });
+    const firstRoot = new FakeElement("main");
+    const secondRoot = new FakeElement("main");
+    const firstHandle = ui.mountReadingRoom(
+      firstRoot,
+      reading.source(),
+      admin.source,
+    );
+    const secondHandle = ui.mountReadingRoom(secondRoot, reading.source());
+    await flushPromises();
+
+    const historyList = findByAttribute(firstRoot, "data-role", "theme-history");
+    assert.match(historyList.textContent, /Version 2 \(current\)/);
+    assert.match(historyList.textContent, /Version 1/);
+    const currentRow = findByAttribute(historyList, "data-version-number", "2");
+    const currentButton = findAll(
+      currentRow,
+      (element) => element.attributes["data-role"] === "revert-theme-version",
+    )[0];
+    assert.equal(currentButton.attributes.disabled, "");
+
+    const publish = findByText(firstRoot, "Publish saved draft");
+    assert.equal(publish.attributes.disabled, undefined);
+    publish.click();
+    await flushPromises();
+    assert.equal(admin.calls.publish, 1);
+    reading.publishTheme({
+      state: "published",
+      versionNumber: 3,
+      tokens: oldTokens,
+      publishedAt: 3,
+    });
+    assert.equal(firstRoot.properties["--b-background"], "#F5EFE3");
+    assert.equal(secondRoot.properties["--b-background"], "#F5EFE3");
+
+    const oldRow = findByAttribute(historyList, "data-version-number", "1");
+    const revert = findAll(
+      oldRow,
+      (element) => element.attributes["data-role"] === "revert-theme-version",
+    )[0];
+    revert.click();
+    await flushPromises();
+    assert.deepEqual(admin.calls.revert, [1]);
+    reading.publishTheme({
+      state: "published",
+      versionNumber: 4,
+      tokens: revertedTokens,
+      publishedAt: 4,
+    });
+    assert.equal(firstRoot.properties["--b-background"], "#EEEAE0");
+    assert.equal(secondRoot.properties["--b-background"], "#EEEAE0");
+
+    firstHandle.destroy();
+    secondHandle.destroy();
+    assert.equal(reading.closeCount, 2);
+  } finally {
+    restore();
+  }
+});
+
+test("defers admin reads until signed in and clears privileged state on sign-out or denial", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    reading.setAuthStatus("SignedOut");
+    const savedTokens = preset();
+    savedTokens.palette.background = "#EEEAE0";
+    const history = [
+      { versionNumber: 1, publishedAt: 1, tokens: preset(), isCurrent: true },
+    ];
+    const admin = createAdminServer({
+      draftFrame: {
+        state: "saved",
+        draftTokens: savedTokens,
+        draftUpdatedAt: 1,
+        draftUpdatedByHandle: "reader_fixture",
+      },
+      history,
+    });
+    let historyReads = 0;
+    let draftSubscriptions = 0;
+    const source = {
+      ...admin.source,
+      subscribeDraft: (...args) => {
+        draftSubscriptions += 1;
+        return admin.source.subscribeDraft(...args);
+      },
+      listHistory: (...args) => {
+        historyReads += 1;
+        return admin.source.listHistory(...args);
+      },
+    };
+    const root = new FakeElement("main");
+    const handle = ui.mountReadingRoom(root, reading.source(), source);
+    await flushPromises();
+    assert.equal(historyReads, 0);
+    assert.equal(draftSubscriptions, 0);
+    assert.equal(findByText(root, "Publish saved draft").attributes.disabled, "");
+
+    reading.setAuthStatus("SignedIn");
+    await flushPromises();
+    assert.equal(historyReads, 1);
+    assert.equal(draftSubscriptions, 1);
+    assert.equal(findByText(root, "Discard saved draft").attributes.disabled, undefined);
+    assert.match(
+      findByAttribute(root, "data-role", "theme-history").textContent,
+      /Version 1 \(current\)/,
+    );
+    const preview = findByAttribute(root, "data-theme-preview", "true");
+    assert.equal(preview.properties["--b-background"], "#EEEAE0");
+
+    reading.setAuthStatus("SignedOut");
+    await flushPromises();
+    assert.equal(findByText(root, "Discard saved draft").attributes.disabled, "");
+    assert.equal(findByText(root, "Publish saved draft").attributes.disabled, "");
+    assert.equal(findByAttribute(root, "data-role", "theme-history").textContent, "");
+    assert.equal(preview.properties["--b-background"], "#F5EFE3");
+
+    reading.setAuthStatus("SignedIn");
+    await flushPromises();
+    admin.failDraft({
+      kind: "Denied",
+      code: "denied",
+      message: "Administrator access is required.",
+    });
+    assert.equal(findByText(root, "Discard saved draft").attributes.disabled, "");
+    assert.equal(findByAttribute(root, "data-role", "theme-history").textContent, "");
+    assert.match(
+      findByAttribute(root, "data-role", "theme-errors").textContent,
+      /Administrator access is required/,
+    );
+    const retry = findByText(root, "Retry administrator access");
+    assert.equal(retry.attributes.hidden, undefined);
+    reading.setAuthStatus("SignedOut");
+    await flushPromises();
+    assert.equal(retry.attributes.hidden, "");
+    reading.setAuthStatus("SignedIn");
+    await flushPromises();
+    admin.failDraft({
+      kind: "Denied",
+      code: "denied",
+      message: "Administrator access is required.",
+    });
+    assert.equal(retry.attributes.hidden, undefined);
+    retry.click();
+    await flushPromises();
+    assert.equal(retry.attributes.hidden, "");
+    assert.match(
+      findByAttribute(root, "data-role", "theme-history").textContent,
+      /Version 1 \(current\)/,
+    );
+    assert.equal(preview.properties["--b-background"], "#EEEAE0");
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("applies history current state and its version floor atomically", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    const historyTokens = preset();
+    historyTokens.palette.background = "#EEEAE0";
+    historyTokens.palette.surface = "#EEEAE0";
+    const admin = createAdminServer({
+      history: [
+        {
+          versionNumber: 4,
+          publishedAt: 4,
+          tokens: historyTokens,
+          isCurrent: true,
+        },
+      ],
+    });
+    const root = new FakeElement("main");
+    const handle = ui.mountReadingRoom(root, reading.source(), admin.source);
+    await flushPromises();
+    const preview = findByAttribute(root, "data-theme-preview", "true");
+    assert.equal(preview.properties["--b-background"], "#EEEAE0");
+    assert.equal(findById(root, "theme-background").value, "#EEEAE0");
+    const older = preset();
+    older.palette.background = "#FFFFFF";
+    older.palette.surface = "#FFFFFF";
+    reading.publishTheme({
+      state: "published",
+      versionNumber: 5,
+      tokens: { schemaVersion: 2 },
+      publishedAt: 5,
+    });
+    assert.equal(preview.properties["--b-background"], "#F5EFE3");
+    reading.publishTheme({
+      state: "published",
+      versionNumber: 3,
+      tokens: older,
+      publishedAt: 3,
+    });
+    assert.equal(preview.properties["--b-background"], "#F5EFE3");
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("ignores stale public frames and falls back to the preset for invalid frames in the editor", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    const admin = createAdminServer();
+    const root = new FakeElement("main");
+    const handle = ui.mountReadingRoom(root, reading.source(), admin.source);
+    await flushPromises();
+    const preview = findByAttribute(root, "data-theme-preview", "true");
+    const newer = preset();
+    newer.palette.background = "#FFFFFF";
+    newer.palette.surface = "#FFFFFF";
+    const older = preset();
+    older.palette.background = "#EEEAE0";
+    older.palette.surface = "#EEEAE0";
+    reading.publishTheme({ state: "published", versionNumber: 2, tokens: newer, publishedAt: 2 });
+    assert.equal(preview.properties["--b-background"], "#FFFFFF");
+    reading.publishTheme({ state: "published", versionNumber: 1, tokens: older, publishedAt: 1 });
+    assert.equal(preview.properties["--b-background"], "#FFFFFF");
+    reading.publishTheme({
+      state: "published",
+      versionNumber: 3,
+      tokens: { schemaVersion: 2 },
+      publishedAt: 3,
+    });
+    assert.equal(preview.properties["--b-background"], "#F5EFE3");
+    reading.publishTheme({
+      state: "published",
+      versionNumber: 2,
+      tokens: older,
+      publishedAt: 2,
+    });
+    assert.equal(preview.properties["--b-background"], "#F5EFE3");
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("disables every revert control while an action is pending and sends one revert", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    const history = [
+      { versionNumber: 3, publishedAt: 3, tokens: preset(), isCurrent: true },
+      { versionNumber: 2, publishedAt: 2, tokens: preset(), isCurrent: false },
+      { versionNumber: 1, publishedAt: 1, tokens: preset(), isCurrent: false },
+    ];
+    const admin = createAdminServer({ history });
+    let release;
+    admin.source.revertVersion = (versionNumber) => {
+      admin.calls.revert.push(versionNumber);
+      return new Promise((resolve) => {
+        release = () =>
+          resolve({
+            ok: true,
+            value: { versionNumber: 4, revertedFromVersionId: "themeVersions|two" },
+          });
+      });
+    };
+    const root = new FakeElement("main");
+    const handle = ui.mountReadingRoom(root, reading.source(), admin.source);
+    await flushPromises();
+    const reverts = findAll(
+      root,
+      (element) => element.attributes["data-role"] === "revert-theme-version",
+    );
+    const enabled = reverts.filter((button) => button.attributes.disabled === undefined);
+    assert.equal(enabled.length, 2);
+    enabled[0].click();
+    enabled[0].click();
+    enabled[1].click();
+    assert.deepEqual(admin.calls.revert, [2]);
+    assert.ok(reverts.every((button) => button.attributes.disabled === ""));
+    release();
+    await flushPromises();
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});

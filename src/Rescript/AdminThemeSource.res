@@ -45,7 +45,7 @@ type revertThemeToVersionValue = {
   revertedFromVersionId: string,
 }
 
-type tokenIssue = {path: string, code: string}
+type tokenIssue = ThemeDomain.tokenIssue
 
 type themeFailureDetails = {
   issues?: array<tokenIssue>,

@@ -1,0 +1,54 @@
+type convexClient = ConvexReadingRoomSource.convexClient
+
+type appSource = {
+  readingRoom: ReadingRoomDomain.readingRoomSource,
+  adminTheme: AdminThemeSource.adminThemeSource,
+}
+
+@module("convex/browser")
+external newConvexClient: string => convexClient = "ConvexClient"
+
+@module("convex/browser")
+external newConvexHttpClient: string => convexClient = "ConvexHttpClient"
+
+@val external globalObject: dict<JSON.t> = "globalThis"
+
+@val @scope("import.meta.env") external configuredConvexUrl: option<string> = "VITE_CONVEX_URL"
+
+/** Compose the public and admin sources over one WorkOS-authenticated client. */
+let makeConvexAppSource = (
+  client: convexClient,
+  actionClient: convexClient,
+): appSource => {
+  let readingRoom = ConvexReadingRoomSource.makeConvexReadingRoomSource(
+    client,
+    actionClient,
+  )
+  let adminTheme = AdminThemeSource.makeConvexAdminThemeSource(client)
+  {readingRoom, adminTheme}
+}
+
+let runtimeAddress = (): option<string> =>
+  switch Dict.get(globalObject, "FUZZYPILLOW_CONVEX_URL") {
+  | Some(JSON.String(address)) => Some(address)
+  | _ =>
+    try {
+      configuredConvexUrl
+    } catch {
+    | _ => None
+    }
+  }
+
+/** Create the browser app sources for the selected non-secret deployment address. */
+let runtimeAppSource = (): option<appSource> =>
+  switch runtimeAddress() {
+  | Some(address) =>
+    if address == "" {
+      None
+    } else {
+      let reactiveClient = newConvexClient(address)
+      let actionClient = newConvexHttpClient(address)
+      Some(makeConvexAppSource(reactiveClient, actionClient))
+    }
+  | None => None
+  }

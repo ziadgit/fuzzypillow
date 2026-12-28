@@ -19,6 +19,169 @@
   overflow-wrap: anywhere;
 }
 
+.theme-editor {
+  border-top: var(--b-border-w) solid var(--b-rule);
+  margin-top: calc(var(--b-space-unit) * 4);
+  padding: calc(var(--b-space-unit) * 3) 0;
+}
+
+.theme-editor-controls {
+  display: grid;
+  gap: var(--b-space-unit);
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+}
+
+.theme-editor fieldset {
+  border: var(--b-border-w) solid var(--b-rule);
+  margin: 0;
+  min-width: 0;
+  padding: var(--b-space-unit);
+}
+
+.theme-editor legend,
+.theme-editor h2,
+.theme-editor h3 {
+  font-family: var(--b-font-heading);
+}
+
+.theme-field {
+  align-items: center;
+  display: grid;
+  gap: var(--b-space-unit);
+  grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 1fr);
+  margin-top: var(--b-space-unit);
+}
+
+.theme-field label,
+.theme-field input,
+.theme-field select {
+  font: inherit;
+}
+
+.theme-field select {
+  background: var(--b-surface);
+  border: var(--b-border-w) solid var(--b-rule);
+  color: var(--b-ink);
+  min-height: 2.25rem;
+  padding: 0 calc(var(--b-space-unit) * 0.5);
+}
+
+.theme-field input[type="color"] {
+  background: var(--b-surface);
+  border: var(--b-border-w) solid var(--b-rule);
+  height: 2.25rem;
+  padding: 0;
+  width: 100%;
+}
+
+.theme-editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--b-space-unit);
+  margin: calc(var(--b-space-unit) * 2) 0;
+}
+
+.theme-editor button {
+  background: var(--b-surface);
+  border: var(--b-border-w) solid var(--b-rule);
+  color: var(--b-ink);
+  cursor: pointer;
+  font: inherit;
+  padding: calc(var(--b-space-unit) * 0.75) calc(var(--b-space-unit) * 1.5);
+}
+
+.theme-editor button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+[data-theme-preview] {
+  background: var(--b-background);
+  border: var(--b-border-w) solid var(--b-rule);
+  color: var(--b-ink);
+  font-family: var(--b-font-body);
+  margin: calc(var(--b-space-unit) * 2) 0;
+  max-width: var(--b-measure);
+  padding: var(--b-row-pad);
+}
+
+[data-theme-preview] h2,
+[data-theme-preview] h3,
+[data-theme-preview] h4 {
+  font-family: var(--b-font-heading);
+}
+
+[data-theme-preview] [data-role="preview-feed-item"] {
+  background: var(--b-surface);
+  border-bottom: var(--b-border-w) solid var(--b-rule);
+  padding: var(--b-row-pad);
+}
+
+[data-theme-preview] [data-role="preview-label"] {
+  border: var(--b-border-w) solid var(--b-accent);
+  color: var(--b-accent);
+  display: inline-block;
+  font-size: var(--b-step-0);
+  margin: var(--b-space-unit) 0;
+  padding: 0 calc(var(--b-space-unit) * 0.5);
+}
+
+[data-theme-preview] [data-role="preview-comment-count"],
+[data-theme-preview] [data-role="preview-focus-sample"],
+[data-theme-preview] [data-role="preview-accent-control"] {
+  border: var(--b-border-w) solid var(--b-rule);
+  cursor: pointer;
+  font: inherit;
+  padding: calc(var(--b-space-unit) * 0.5) calc(var(--b-space-unit) * 1);
+}
+
+[data-theme-preview] [data-role="preview-comment-count"],
+[data-theme-preview] [data-role="preview-focus-sample"] {
+  background: var(--b-surface);
+  color: var(--b-ink);
+}
+
+[data-theme-preview] [data-role="preview-accent-control"] {
+  background: var(--b-accent);
+  color: var(--b-accent-ink);
+}
+
+[data-theme-preview] [data-role="preview-library-row"] {
+  list-style: none;
+  margin: var(--b-space-unit) 0;
+  padding: 0;
+}
+
+[data-theme-preview] [data-role="preview-rule-separator"] {
+  border: 0;
+  border-top: var(--b-border-w) solid var(--b-rule);
+  margin: calc(var(--b-space-unit) * 2) 0;
+}
+
+.theme-geometry-accent {
+  background: var(--b-accent);
+  display: inline-block;
+  height: calc(var(--b-space-unit) * 4);
+  width: calc(var(--b-space-unit) * 4);
+}
+
+[data-theme-preview][data-geometry="none"] .theme-geometry-accent {
+  display: none;
+}
+
+[data-theme-preview][data-geometry="circle"] .theme-geometry-accent {
+  border-radius: 50%;
+}
+
+[data-theme-preview][data-geometry="bar"] .theme-geometry-accent {
+  height: calc(var(--b-space-unit) * 1);
+  width: calc(var(--b-space-unit) * 8);
+}
+
+[data-theme-preview][data-geometry="quarterArc"] .theme-geometry-accent {
+  border-radius: 100% 0 0 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   [data-fuzzypillow-theme],
   [data-fuzzypillow-theme] * {

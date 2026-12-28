@@ -25,6 +25,62 @@ type themeTokens = {
   accents: {geometry: string},
 }
 
+/** Encode the closed typed token object without introducing an open shape. */
+let themeTokensToJson = (tokens: themeTokens): JSON.t =>
+  JSON.Encode.object(
+    Dict.fromArray([
+      ("schemaVersion", JSON.Encode.float(tokens.schemaVersion)),
+      (
+        "palette",
+        JSON.Encode.object(
+          Dict.fromArray([
+            ("background", JSON.Encode.string(tokens.palette.background)),
+            ("surface", JSON.Encode.string(tokens.palette.surface)),
+            ("ink", JSON.Encode.string(tokens.palette.ink)),
+            ("inkMuted", JSON.Encode.string(tokens.palette.inkMuted)),
+            ("accent", JSON.Encode.string(tokens.palette.accent)),
+            ("accentInk", JSON.Encode.string(tokens.palette.accentInk)),
+            ("rule", JSON.Encode.string(tokens.palette.rule)),
+            ("focus", JSON.Encode.string(tokens.palette.focus)),
+          ]),
+        ),
+      ),
+      (
+        "typography",
+        JSON.Encode.object(
+          Dict.fromArray([
+            ("heading", JSON.Encode.string(tokens.typography.heading)),
+            ("body", JSON.Encode.string(tokens.typography.body)),
+            ("scaleRatio", JSON.Encode.float(tokens.typography.scaleRatio)),
+            ("baseFontSizePx", JSON.Encode.float(tokens.typography.baseFontSizePx)),
+          ]),
+        ),
+      ),
+      (
+        "spacing",
+        JSON.Encode.object(
+          Dict.fromArray([
+            ("scale", JSON.Encode.string(tokens.spacing.scale)),
+            ("measure", JSON.Encode.string(tokens.spacing.measure)),
+          ]),
+        ),
+      ),
+      (
+        "border",
+        JSON.Encode.object(
+          Dict.fromArray([("weightPx", JSON.Encode.float(tokens.border.weightPx))]),
+        ),
+      ),
+      ("density", JSON.Encode.string(tokens.density)),
+      (
+        "accents",
+        JSON.Encode.object(
+          Dict.fromArray([("geometry", JSON.Encode.string(tokens.accents.geometry))]),
+        ),
+      ),
+    ]),
+  )
+
 type tokenIssue = {path: string, code: string}
 type contrastPairResult = {pair: string, ratio: float, floor: float, pass: bool}
 type parsedTokens = {tokens: option<themeTokens>, issues: array<tokenIssue>}

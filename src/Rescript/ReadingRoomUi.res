@@ -136,6 +136,7 @@ let mountLibraryItem = (item: ReadingRoomDomain.publicArticle): BrowserDom.eleme
 let mountReadingRoom = (
   root: BrowserDom.element,
   source: ReadingRoomDomain.readingRoomSource,
+  ~adminThemeSource: option<AdminThemeSource.adminThemeSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -206,6 +207,24 @@ let mountReadingRoom = (
   root->appendChild(librarySection)
   root->appendChild(threadSection)
   root->appendChild(retry)
+
+  let themeEditorHandle: ref<option<ThemeEditorUi.themeEditorHandle>> = ref(None)
+  switch adminThemeSource {
+  | Some(adminSource) =>
+    let details = document->createElement("details")
+    details->setAttribute("class", "theme-editor")
+    details->setAttribute("data-theme-editor-entry", "true")
+    let summary = makeChild("summary", "Theme editor (admin)")
+    summary->setAttribute("id", "theme-editor-summary")
+    summary->setAttribute("aria-controls", "theme-editor-panel")
+    let editorHost = document->createElement("div")
+    editorHost->setAttribute("id", "theme-editor-panel")
+    details->appendChild(summary)
+    details->appendChild(editorHost)
+    root->appendChild(details)
+    themeEditorHandle := Some(ThemeEditorUi.mountThemeEditor(editorHost, source, adminSource))
+  | None => ()
+  }
 
   let connectionStatus = ref("connecting")
   let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)
@@ -409,6 +428,10 @@ let mountReadingRoom = (
       }
       stopStatus()
       stopTheme()
+      switch themeEditorHandle.contents {
+      | Some(handle) => handle.destroy()
+      | None => ()
+      }
       threadHandle.destroy()
       source.close()
     },

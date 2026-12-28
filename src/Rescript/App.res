@@ -10,10 +10,14 @@ let mount = () => {
   | Some(root) =>
     ThemeBrowser.applyPresetTheme(root)
     root->setText("")
-    switch ConvexReadingRoomSource.runtimeReadingRoomSource() {
+    switch ConvexAppSource.runtimeAppSource() {
     | Some(source) =>
-      let _ = ReadingRoomUi.mountReadingRoom(root, source)
-      let _ = source.initializeAuth()
+      let _ = ReadingRoomUi.mountReadingRoom(
+        root,
+        source.readingRoom,
+        ~adminThemeSource=Some(source.adminTheme),
+      )
+      let _ = source.readingRoom.initializeAuth()
     | None =>
       let section = document->createElement("section")
       section->setAttribute("data-state", "configuration-required")
