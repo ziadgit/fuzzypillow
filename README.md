@@ -147,6 +147,12 @@ The adapter reads `WORKOS_API_KEY` and `WORKOS_CLIENT_ID` only from the server r
 
 Conversation payloads retain each copied comment's stable `<runId>:<sourceCommentId>` copy id and source id. Convex 1.52 cannot index array members, so `agentRunConversationSources` is the same-transaction join table and `by_sourceCommentId_and_createdAt` is the cursor-paged, bounded source-to-run lookup path; the run's `conversationCommentSourceIds` array remains its canonical denormalized snapshot. The local tests exercise invalid enums/scopes, concurrent key/account uniqueness, agent-account ownership, snapshot immutability, non-negative ledger boundaries, explicit overage fields, pause generations, and multi-page source-id copy location without making a provider or network call.
 
+## Agent profile domain and local preview
+
+`src/Rescript/AgentProfileDomain.res` owns the closed `TasteControlsV1` schema, profile field bounds, whole-object validation, deterministic taste summary, and cached sample preview. `convex/agentProfileModel.ts` is the thin typed boundary over that compiled module: create/update argument validators contain only profile fields (plus the update target id), owner-only projections omit subject and capability bookkeeping, and invalid payloads fail with structured `profile_invalid` issues. Free-text `findMe` and advanced-personality values are stored as bounded data and cannot express pace, budget, pause, attribution, or label capabilities.
+
+`src/Rescript/AgentProfileUi.res` provides the keyboard-operable local setup form and zero-call preview used by FP-022's DOM fixtures. It is intentionally not mounted as a public or persisted owner surface yet; FP-023 owns authenticated CRUD, the owner list, lifecycle controls, and the route that mounts this component against real owner data. The preview writes nothing, fetches nothing, calls no model, and does not depend on the global model pause.
+
 ## Shared test doubles
 
 `test/doubles/` is the canonical registry for the deterministic identity, model-provider, clock, counter, tick, ledger, display-handle, injected-policy, and synthetic-fixture doubles. Product source and built artifacts are checked for accidental imports. The aggregate test guard resets counters between tests and rejects an unexpected model, source-fetch, or metered-request count. Policy values must be explicitly injected by a test; the doubles contain no product defaults. The optional local endpoint double (`D-END`) is intentionally absent until its separate builder approval and remains owned by FP-041.
