@@ -189,9 +189,10 @@ test("concurrent attempts on one run reserve once", async () => {
 });
 
 test("the pause generation current at reservation is recorded", async () => {
-  const { t, runId } = await setup();
+  const { t } = await setup();
   await setPause(t, true);
   await setPause(t, false);
+  const runId = await claim(t, await insertAgent(t, "Other Reader"));
   assert.equal((await reserve(t, runId)).outcome, "reserved");
   assert.equal((await readRun(t, runId)).globalPauseGeneration, 1);
 });

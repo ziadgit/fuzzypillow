@@ -629,7 +629,7 @@ test("keeps the lifecycle boundary local, indexed, and call-free", async () => {
   assert.doesNotMatch(agentSource, /\bfetch\s*\(|\bmodelCall\b/);
   assert.doesNotMatch(wakeSource, /\bfetch\s*\(|\bmodelCall\b/);
   assert.match(agentSource, /"agent_resume"/);
-  assert.match(agentSource, /releaseHeldUsageReservation/);
+  assert.match(agentSource, /cancelPreCallRun/);
   assert.match(schemaSource, /by_agentId_and_state/);
   assert.deepEqual(getCounters(), {
     modelCalls: 0,

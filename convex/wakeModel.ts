@@ -16,6 +16,7 @@ type AgentDocument = WakeDataModel["agents"]["document"];
 type AgentRunInsert = WithoutSystemFields<
   WakeDataModel["agentRuns"]["document"]
 >;
+type AgentRun = WakeDataModel["agentRuns"]["document"];
 type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
 type ArticleId = WakeDataModel["candidateArticles"]["document"]["_id"];
 type CommentId = WakeDataModel["comments"]["document"]["_id"];
@@ -38,6 +39,7 @@ export const wakeLimits = {
   MAX_PERIOD_KEY_CHARS: 64,
   MAX_CURRENCY_CHARS: 16,
   MAX_PRICE_VERSION_CHARS: 128,
+  MAX_PAUSE_CANCEL_SCAN: 100,
   MAX_ROLLOVER_CARRY_SCAN: 100,
   MAX_CONVERSATION_SOURCE_LOOKUP: 100,
   MAX_COPY_SCRUB_TRANSACTION_BYTES: 8 * 1024 * 1024,
@@ -695,6 +697,55 @@ export const releaseHeldUsageReservation = async (
   return { state: "released" };
 };
 
+/** The run's reservation, or null when it has none. */
+export const loadRunReservation = async (
+  ctx: WakeQueryCtx,
+  run: AgentRun,
+): Promise<UsageReservation | null> => {
+  const reservation = await ctx.db
+    .query("usageReservations")
+    .withIndex("by_runId", (query) => query.eq("runId", run._id))
+    .unique();
+  if (
+    run.reservationId !== undefined &&
+    reservation?._id !== run.reservationId
+  ) {
+    throw new WakeModelError(
+      "invalid_run_reservation",
+      "an agent run references a missing or conflicting reservation",
+    );
+  }
+  return reservation;
+};
+
+/**
+ * Cancel one claimed or reserved run and release its unsettled hold. The caller
+ * checks the state. Every check here runs before the first write.
+ */
+export const cancelPreCallRun = async (
+  ctx: WakeMutationCtx,
+  run: AgentRun,
+  failureCode: "paused" | "cancelled",
+  now: number,
+): Promise<void> => {
+  const reservation = await loadRunReservation(ctx, run);
+  if (reservation !== null) {
+    const release = await releaseHeldUsageReservation(ctx, reservation._id, now);
+    if (release.state === "not_releasable") {
+      throw new WakeModelError(
+        "invalid_run_reservation",
+        "a pre-call run has a settled or unknown reservation",
+      );
+    }
+  }
+  await ctx.db.patch("agentRuns", run._id, {
+    state: "cancelled",
+    failureCode,
+    updatedAt: now,
+    finishedAt: now,
+  });
+};
+
 export type UsageLimitAdjustmentInput = {
   scope: "global" | "agent";
   agentId?: AgentId;
@@ -753,6 +804,37 @@ export const readModelControlState = (
     )
     .unique();
 
+/**
+ * Cancel pre-call runs within one bounded scan (WK-14). Claimed runs go first:
+ * a reserved run the scan misses is still stopped by `beginModelCall`.
+ */
+const cancelRunsForGlobalPause = async (
+  ctx: WakeMutationCtx,
+  now: number,
+): Promise<void> => {
+  let remaining = wakeLimits.MAX_PAUSE_CANCEL_SCAN;
+  for (const state of ["claimed", "reserved"] as const) {
+    const runs = ctx.db
+      .query("agentRuns")
+      .withIndex("by_state_and_updatedAt", (query) => query.eq("state", state));
+    for await (const run of runs) {
+      if (!(await hasScrubHeadroom(ctx))) return;
+      try {
+        await cancelPreCallRun(ctx, run, "paused", now);
+      } catch (error) {
+        // One inconsistent ledger row must not keep the pause from turning on.
+        if (!(error instanceof WakeModelError)) throw error;
+      }
+      remaining -= 1;
+      if (remaining === 0) return;
+    }
+  }
+};
+
+/**
+ * Set the standing pause. Repeating an active pause keeps its generation and
+ * cancels pre-call runs an earlier scan did not reach.
+ */
 export const setGlobalModelPause = async (
   ctx: WakeMutationCtx,
   paused: boolean,
@@ -762,26 +844,27 @@ export const setGlobalModelPause = async (
   requireText(updatedBy, "updatedBy", 256);
   requireSafeInteger(now, "now");
   const existing = await readModelControlState(ctx);
-  if (existing === null) {
-    return ctx.db.insert("modelControlState", {
-      singletonKey: "modelControl",
-      globalPaused: paused,
-      globalPauseGeneration: paused ? 1 : 0,
-      updatedAt: now,
-      updatedBy,
-    });
-  }
-  const generation =
-    paused && !existing.globalPaused
-      ? requireSafeInteger(existing.globalPauseGeneration + 1, "globalPauseGeneration")
-      : existing.globalPauseGeneration;
-  await ctx.db.patch("modelControlState", existing._id, {
+  const previousGeneration = existing?.globalPauseGeneration ?? 0;
+  const fields = {
     globalPaused: paused,
-    globalPauseGeneration: generation,
+    globalPauseGeneration:
+      paused && !existing?.globalPaused
+        ? requireSafeInteger(previousGeneration + 1, "globalPauseGeneration")
+        : previousGeneration,
     updatedAt: now,
     updatedBy,
-  });
-  return existing._id;
+  };
+  let controlId = existing?._id;
+  if (controlId === undefined) {
+    controlId = await ctx.db.insert("modelControlState", {
+      singletonKey: "modelControl",
+      ...fields,
+    });
+  } else {
+    await ctx.db.patch("modelControlState", controlId, fields);
+  }
+  if (paused) await cancelRunsForGlobalPause(ctx, now);
+  return controlId;
 };
 
 export const locateConversationSourceMappings = async (

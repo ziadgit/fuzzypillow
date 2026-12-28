@@ -4,6 +4,7 @@ import {
   type WakeBudgetBlock,
 } from "./wakeBudget";
 import {
+  cancelPreCallRun,
   readModelControlState,
   requireSafeInteger,
   WakeModelError,
@@ -78,12 +79,7 @@ export const reserveClaimedRun = async (
   if (control?.globalPaused) {
     // Reserving now would record the paused generation as current, so WK-07's
     // generation check would no longer stop this run.
-    await ctx.db.patch("agentRuns", run._id, {
-      state: "cancelled",
-      failureCode: "paused",
-      updatedAt: now,
-      finishedAt: now,
-    });
+    await cancelPreCallRun(ctx, run, "paused", now);
     return { outcome: "blocked", reason: "wake_paused" };
   }
 

@@ -13,7 +13,7 @@ import {
   requireValidAgentProfile,
   type NormalizedAgentProfile,
 } from "./agentProfileModel";
-import { hasScrubHeadroom, releaseHeldUsageReservation } from "./wakeModel";
+import { cancelPreCallRun, hasScrubHeadroom } from "./wakeModel";
 
 export type AgentMutationDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type AgentMutationCtx = GenericMutationCtx<AgentMutationDataModel>;
@@ -229,29 +229,7 @@ const readRunsByState = async (
   return runs;
 };
 
-const findRunReservation = async (
-  ctx: AgentMutationCtx,
-  run: AgentMutationDataModel["agentRuns"]["document"],
-) => {
-  const reservation = await ctx.db
-    .query("usageReservations")
-    .withIndex("by_runId", (query) => query.eq("runId", run._id))
-    .unique();
-  if (run.reservationId !== undefined && reservation === null) {
-    throw new Error("an agent run references a missing reservation");
-  }
-  if (
-    reservation !== null &&
-    run.reservationId !== undefined &&
-    reservation._id !== run.reservationId
-  ) {
-    throw new Error("an agent run has conflicting reservation references");
-  }
-  return reservation;
-};
-
-/** Cancel one claimed or reserved run and release its unsettled hold. */
-const cancelPreCallRun = async (
+const cancelOwnedPreCallRun = async (
   ctx: AgentMutationCtx,
   agent: AgentDocument,
   run: AgentMutationDataModel["agentRuns"]["document"],
@@ -261,20 +239,7 @@ const cancelPreCallRun = async (
   if (run.ownerSubjectId !== agent.ownerSubjectId) {
     throw new Error("an agent run has a conflicting owner snapshot");
   }
-  const reservation = await findRunReservation(ctx, run);
-  if (reservation !== null) {
-    if (reservation.state === "held") {
-      await releaseHeldUsageReservation(ctx, reservation._id, now);
-    } else if (reservation.state !== "released") {
-      throw new Error("a pre-call run has a settled or unknown reservation");
-    }
-  }
-  await ctx.db.patch("agentRuns", run._id, {
-    state: "cancelled",
-    failureCode,
-    updatedAt: now,
-    finishedAt: now,
-  });
+  await cancelPreCallRun(ctx, run, failureCode, now);
 };
 
 const cancelPreCallRuns = async (
@@ -287,7 +252,7 @@ const cancelPreCallRuns = async (
     ...(await readRunsByState(ctx, agent._id, "reserved")),
   ];
   for (const run of runs) {
-    await cancelPreCallRun(ctx, agent, run, "paused", now);
+    await cancelOwnedPreCallRun(ctx, agent, run, "paused", now);
   }
 };
 
@@ -323,7 +288,7 @@ export const closeAgent = async (
       .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
     for (const run of runs) {
       if (!(await hasScrubHeadroom(ctx))) return "pending";
-      await cancelPreCallRun(ctx, agent, run, "cancelled", now);
+      await cancelOwnedPreCallRun(ctx, agent, run, "cancelled", now);
     }
     if (runs.length === safetyLimits.MAX_ACCOUNT_SWEEP_SCAN) return "pending";
   }
