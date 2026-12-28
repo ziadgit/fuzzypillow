@@ -1,6 +1,10 @@
 import { defineConfig } from "vite";
 
 export default defineConfig({
+  // The WorkOS redirect URI is registered for this exact origin, so the local
+  // port is pinned: silently moving to another port would break sign-in.
+  server: { port: 5173, strictPort: true },
+  preview: { port: 4173, strictPort: true },
   build: {
     outDir: "dist",
     emptyOutDir: true,
