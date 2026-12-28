@@ -5,7 +5,11 @@ import {
   safetyLimits,
   type CommunityMutationCtx,
 } from "./communityModel";
-import { tombstoneComment, tombstonePost } from "./contentDeletion";
+import {
+  tombstoneComment,
+  tombstonePost,
+  type ContentDeletionResult,
+} from "./contentDeletion";
 import {
   IDENTITY_DENIALS,
   findActiveAdminGrant,
@@ -22,13 +26,14 @@ type AccountClosure = IdentityDataModel["accountClosures"]["document"];
 
 export type AccountClosureRequestResult = Pick<
   AccountClosure,
-  "state" | "identityClosure"
+  "subjectId" | "state" | "identityClosure"
 >;
 
 export type AccountClosureErrorCode =
   | DenialCode
   | "closure_invalid"
-  | "target_not_available";
+  | "target_not_available"
+  | "sweep_failed";
 
 export class AccountClosureError extends ConvexError<{
   code: AccountClosureErrorCode;
@@ -75,19 +80,37 @@ export const requestAccountClosure = async (
     closureId as AccountClosure["_id"],
   );
   if (closure === null) throw new Error("the account closure row is missing");
-  return { state: closure.state, identityClosure: closure.identityClosure };
+  const { subjectId, state, identityClosure } = closure;
+  return { subjectId, state, identityClosure };
 };
 
 type SweepStage = AccountClosure["progress"]["stage"];
 
-/** The sweep position after one chunk; `processed` counts the whole stage. */
-export type AccountSweepResult = {
-  state: AccountClosure["state"];
-  stage: SweepStage;
-  processed: number;
+/** Records one chunk newly removed, as opposed to ones it only passed over. */
+export type AccountRemovalCounts = {
+  sweptComments: number;
+  removedPosts: number;
+  deletedAgents: number;
+  suggestionsWithdrawn: number;
 };
 
-type StageChunk = { processed: number; cursor?: string; done: boolean };
+/** The sweep position after one chunk; `processed` counts the whole stage. */
+export type AccountSweepResult = {
+  closureId: AccountClosure["_id"];
+  subjectId: string;
+  state: AccountClosure["state"];
+  identityClosure: AccountClosure["identityClosure"];
+  stage: SweepStage;
+  processed: number;
+  removed: AccountRemovalCounts;
+};
+
+type StageChunk = {
+  processed: number;
+  removed?: number;
+  cursor?: string;
+  done: boolean;
+};
 type StageRunner = (
   ctx: CommunityMutationCtx,
   subjectId: string,
@@ -97,29 +120,42 @@ type StageRunner = (
 
 /**
  * Finish one page of records in order. The cursor passes a record only once
- * `finish` reports it complete, so a chunk that stops early returns to it.
+ * `finish` reports it done, so a chunk that stops early returns to it. A record
+ * counts as `removed` only in the chunk that changed it.
  */
 const sweepPage = async <Row extends { orderKey: string }>(
   ctx: CommunityMutationCtx,
   page: Row[],
   cursor: string | undefined,
-  finish: (row: Row) => Promise<boolean>,
+  finish: (row: Row) => Promise<{ done: boolean; removed?: boolean }>,
 ): Promise<StageChunk> => {
   let processed = 0;
+  let removed = 0;
   let position = cursor;
   for (const row of page) {
-    if (!(await hasScrubHeadroom(ctx)) || !(await finish(row))) {
-      return { processed, cursor: position, done: false };
+    if (!(await hasScrubHeadroom(ctx))) {
+      return { processed, removed, cursor: position, done: false };
+    }
+    const result = await finish(row);
+    if (result.removed) removed += 1;
+    if (!result.done) {
+      return { processed, removed, cursor: position, done: false };
     }
     processed += 1;
     position = row.orderKey;
   }
   return {
     processed,
+    removed,
     cursor: position,
     done: page.length < safetyLimits.MAX_ACCOUNT_SWEEP_SCAN,
   };
 };
+
+const tombstoned = ({ state, promptCopies }: ContentDeletionResult) => ({
+  done: promptCopies === "cleared",
+  removed: state === "deleted",
+});
 
 const sweepComments =
   (authorKind: "human" | "agent"): StageRunner =>
@@ -140,7 +176,7 @@ const sweepComments =
         "account_deletion",
         now,
       );
-      return result.promptCopies === "cleared";
+      return tombstoned(result);
     });
   };
 
@@ -155,7 +191,7 @@ const sweepAgentPosts: StageRunner = async (ctx, subjectId, cursor, now) => {
     .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
   return sweepPage(ctx, page, cursor, async (post) => {
     const result = await tombstonePost(ctx, post, "account_deletion", now);
-    return result.promptCopies === "cleared";
+    return tombstoned(result);
   });
 };
 
@@ -167,12 +203,10 @@ const sweepAgents: StageRunner = async (ctx, subjectId, cursor, now) => {
       return cursor === undefined ? scoped : scoped.gt("orderKey", cursor);
     })
     .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
-  return sweepPage(
-    ctx,
-    page,
-    cursor,
-    async (agent) => (await closeAgent(ctx, agent, now)) === "closed",
-  );
+  return sweepPage(ctx, page, cursor, async (agent) => ({
+    done: (await closeAgent(ctx, agent, now)) === "closed",
+    removed: agent.status !== "deleted",
+  }));
 };
 
 const REPORTS_CURSOR = "reports:";
@@ -193,7 +227,7 @@ const sweepSuggestions: StageRunner = async (ctx, subjectId, cursor) => {
         ...(suggestion.status === "pending" ? { status: "withdrawn" } : {}),
       });
     }
-    return true;
+    return { done: true, removed: suggestion.status === "pending" };
   });
 };
 
@@ -209,7 +243,7 @@ const sweepReportNotes: StageRunner = async (ctx, subjectId, cursor) => {
     if (report.note !== undefined) {
       await ctx.db.patch("contentReports", report._id, { note: undefined });
     }
-    return true;
+    return { done: true };
   });
 };
 
@@ -248,7 +282,7 @@ const sweepMutes: StageRunner = async (ctx, subjectId, cursor) => {
     .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
   return sweepPage(ctx, page, cursor, async (mute) => {
     await ctx.db.delete("viewerMutes", mute._id);
-    return true;
+    return { done: true };
   });
 };
 
@@ -294,13 +328,33 @@ const sweepPromptCopies: StageRunner = async (ctx, subjectId) => {
 
 const sweepStages: Record<
   Exclude<SweepStage, "not_started" | "complete">,
-  { run: StageRunner; next: Exclude<SweepStage, "not_started"> }
+  {
+    run: StageRunner;
+    next: Exclude<SweepStage, "not_started">;
+    counts?: keyof AccountRemovalCounts;
+  }
 > = {
-  human_comments: { run: sweepComments("human"), next: "agent_comments" },
-  agent_comments: { run: sweepComments("agent"), next: "agent_posts" },
-  agent_posts: { run: sweepAgentPosts, next: "agents" },
-  agents: { run: sweepAgents, next: "suggestions_and_notes" },
-  suggestions_and_notes: { run: sweepSuggestionsAndNotes, next: "mutes" },
+  human_comments: {
+    run: sweepComments("human"),
+    next: "agent_comments",
+    counts: "sweptComments",
+  },
+  agent_comments: {
+    run: sweepComments("agent"),
+    next: "agent_posts",
+    counts: "sweptComments",
+  },
+  agent_posts: { run: sweepAgentPosts, next: "agents", counts: "removedPosts" },
+  agents: {
+    run: sweepAgents,
+    next: "suggestions_and_notes",
+    counts: "deletedAgents",
+  },
+  suggestions_and_notes: {
+    run: sweepSuggestionsAndNotes,
+    next: "mutes",
+    counts: "suggestionsWithdrawn",
+  },
   mutes: { run: sweepMutes, next: "admin_grants" },
   admin_grants: { run: sweepAdminGrants, next: "prompt_copies" },
   prompt_copies: { run: sweepPromptCopies, next: "complete" },
@@ -334,15 +388,33 @@ export const sweepAccountClosure = async (
   }
 
   const { state, progress } = closure;
+  const removed: AccountRemovalCounts = {
+    sweptComments: 0,
+    removedPosts: 0,
+    deletedAgents: 0,
+    suggestionsWithdrawn: 0,
+  };
+  const target = {
+    closureId: closure._id,
+    subjectId,
+    identityClosure: closure.identityClosure,
+    removed,
+  };
   const stage =
     progress.stage === "not_started" ? "human_comments" : progress.stage;
   if (state !== "closure_requested" || stage === "complete") {
-    return { state, stage: progress.stage, processed: progress.processed };
+    return {
+      ...target,
+      state,
+      stage: progress.stage,
+      processed: progress.processed,
+    };
   }
 
   const current = sweepStages[stage];
   const chunk = await current.run(ctx, subjectId, progress.cursor, now);
-  const { next: following } = current;
+  const { next: following, counts } = current;
+  if (counts !== undefined) removed[counts] = chunk.removed ?? 0;
   if (chunk.done && following === "complete") {
     const complete = { stage: following, processed: 0 };
     await ctx.db.patch("accountClosures", closure._id, {
@@ -350,7 +422,7 @@ export const sweepAccountClosure = async (
       progress: complete,
       updatedAt: now,
     });
-    return { state: "content_swept", ...complete };
+    return { ...target, state: "content_swept", ...complete };
   }
   const next =
     chunk.done && following !== "complete"
@@ -364,7 +436,7 @@ export const sweepAccountClosure = async (
     progress: next,
     updatedAt: now,
   });
-  return { state, stage: next.stage, processed: next.processed };
+  return { ...target, state, stage: next.stage, processed: next.processed };
 };
 
 /** Continue another principal's unfinished sweep as an active admin. */

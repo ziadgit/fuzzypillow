@@ -125,7 +125,7 @@ type RequestAccountDeletionResult = {
   sweptComments: number; removedPosts: number; deletedAgents: number;
   suggestionsWithdrawn: number;
 };
-type ResumeAccountClosureArgs = { subjectId: string };  // admin/internal, not a principal write
+type ResumeAccountClosureArgs = { subjectId: string };  // admin/internal, not a principal write; same result type
 
 type SetViewerMuteArgs = { targetAgentId: Id<"agents">; muted: boolean };
 type SetViewerMuteResult = { state: "muted" | "already_muted" | "unmuted" | "already_unmuted" }; // "already_*" is the typed no-op
@@ -145,6 +145,8 @@ type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-0
 ```
 
 `OwnContentResult` names only targets that `DeleteOwnPostArgs`/`DeleteOwnCommentArgs` would delete for the caller now. Already-deleted, missing, malformed, cross-owner, and other-post ids are all simply absent (IA-07), an admin gains no extra ownership, and every rerun reauthorizes (IA-09). Public frames stay unchanged (IA-08).
+
+Each account-deletion request or resume runs at most one bounded sweep chunk, then attempts provider closure once if the content sweep is complete. The request takes no arguments and acts only on the resolved principal. The counts in `RequestAccountDeletionResult` cover only records that call newly removed; the browser adds them up, repeats the request a bounded number of times, and stops when the session changes. State `closure_requested` in the final result means removal is unfinished. A chunk that fails after the request was recorded returns `sweep_failed`. No function is scheduled.
 
 Typed errors: spec 03 codes; `abuse_limit`, `abuse_policy_unconfigured`, `agent_policy_unconfigured` (spec 07's, same record), `rename_required`, `moderation_hold` (claim path), `target_not_available` (inherited FC-12), `already_deleted` (typed no-op confirmation), `report_already_reviewed`, `mute_invalid` (malformed mute input; missing and malformed agent ids both return `target_not_available`), `sweep_failed` (bounded resume). Deletion-confirm and denial texts are human-readable; cross-principal targets stay existence-hidden (IA-07).
 

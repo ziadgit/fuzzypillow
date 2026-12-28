@@ -167,6 +167,11 @@ assert(
     !browserBundle.includes("viewerSubjectId"),
   "the shipped browser artifact must contain the real mute transport and no private viewer field",
 );
+assert(
+  browserBundle.includes("accountClosureBrowser:requestAccountDeletion") &&
+    !browserBundle.includes("resumeAccountDeletion"),
+  "the shipped browser artifact must contain the real account-deletion transport and no operator resume",
+);
 const allowedWorkOsReferences = new Set([
   "workosAuth:createHumanComment",
   "workosAuth:createWorkOsSignInAction",
@@ -296,11 +301,14 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/agentBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/moderationBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/muteBrowser.mjs")) &&
+    convexArtifactFiles.some((file) =>
+      file.endsWith("/accountClosureBrowser.mjs"),
+    ) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuth.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuthConfig.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, mute-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, mute-browser, account-closure-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
 );
 const allowedServerDependencyMarkers = [
   "-----BEGIN " + "PRIVATE KEY-----",

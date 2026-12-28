@@ -200,10 +200,22 @@ const snapshot = async (t) => {
   }
   return result;
 };
-const sweep = (t, timestamp = now) =>
-  t.mutation((ctx) => sweepAccountClosure(ctx, leaver, timestamp));
-const resume = (t, resolver, args = { subjectId: leaver }, timestamp = now) =>
-  t.mutation((ctx) => resumeAccountClosure(ctx, resolver, args, timestamp));
+const position = ({ state, stage, processed }) => ({ state, stage, processed });
+const sweep = async (t, timestamp = now) =>
+  position(
+    await t.mutation((ctx) => sweepAccountClosure(ctx, leaver, timestamp)),
+  );
+const resume = async (
+  t,
+  resolver,
+  args = { subjectId: leaver },
+  timestamp = now,
+) =>
+  position(
+    await t.mutation((ctx) =>
+      resumeAccountClosure(ctx, resolver, args, timestamp),
+    ),
+  );
 const closureRow = (t) =>
   t.run((ctx) => ctx.db.query("accountClosures").first());
 const code = (expected) => (error) => {
@@ -274,8 +286,10 @@ test("the comment stages scrub only the closed principal, in order", async () =>
   const reads = [];
 
   assert.deepEqual(
-    await t.mutation((ctx) =>
-      sweepAccountClosure(wrapDb(ctx, { reads }), leaver, now),
+    position(
+      await t.mutation((ctx) =>
+        sweepAccountClosure(wrapDb(ctx, { reads }), leaver, now),
+      ),
     ),
     { state: "closure_requested", stage: "agent_comments", processed: 0 },
   );
@@ -1277,8 +1291,10 @@ test("the last stage clears profile copies and completes in one step", async () 
 
   const reads = [];
   assert.deepEqual(
-    await t.mutation((ctx) =>
-      sweepAccountClosure(wrapDb(ctx, { reads }), leaver, now),
+    position(
+      await t.mutation((ctx) =>
+        sweepAccountClosure(wrapDb(ctx, { reads }), leaver, now),
+      ),
     ),
     swept,
   );

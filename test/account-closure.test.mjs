@@ -409,6 +409,7 @@ test("a first request adds one closure row and changes nothing else", async () =
   const before = await snapshot(t);
 
   assert.deepEqual(await requestClosure(t, as(leaver)), {
+    subjectId: leaver,
     state: "closure_requested",
     identityClosure: "pending",
   });
@@ -464,6 +465,7 @@ test("a repeat request reports the progress already recorded", async () => {
     );
     const before = await snapshot(t);
     assert.deepEqual(await requestClosure(t, as(leaver)), {
+      subjectId: leaver,
       state,
       identityClosure,
     });
