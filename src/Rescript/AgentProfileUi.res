@@ -7,14 +7,16 @@
 @send external addEventListener: (
   BrowserDom.element,
   string,
-  (unknown => unit),
+  (BrowserDom.event => unit),
 ) => unit = "addEventListener"
+@send external preventDefault: BrowserDom.event => unit = "preventDefault"
+@send external focusElement: BrowserDom.element => unit = "focus"
 @get external elementValue: BrowserDom.element => string = "value"
 @set external setValue: (BrowserDom.element, string) => unit = "value"
 @get external elementChecked: BrowserDom.element => bool = "checked"
 @set external setChecked: (BrowserDom.element, bool) => unit = "checked"
 
-type agentProfilePreviewHandle = {destroy: unit => unit}
+type agentProfileEditorHandle = {destroy: unit => unit, focus: unit => unit}
 
 type formState = {
   displayName: string,
@@ -128,7 +130,7 @@ let stateToJson = (state: formState): JSON.t =>
     ]),
   )
 
-let issueText = (issue: AgentProfileDomain.profileIssue): string => {
+let profileIssueText = (issue: AgentProfileDomain.profileIssue): string => {
   let reason = switch issue.code {
   | "unknown_key" => "is not an allowed field"
   | "missing_key" => "is required"
@@ -147,18 +149,23 @@ let issueText = (issue: AgentProfileDomain.profileIssue): string => {
 }
 
 /** Mount a local, zero-call agent profile editor and deterministic sample preview. */
-let mountAgentProfilePreview = (
+let mountAgentProfileEditor = (
   root: BrowserDom.element,
   ~initial=AgentProfileDomain.defaultProfile(),
-): agentProfilePreviewHandle => {
+  ~onSubmit: option<(AgentProfileDomain.normalizedProfile => unit)>=None,
+  ~submitLabel="Save profile",
+  ~headingText="Agent profile preview",
+  ~headingLevel="h2",
+): agentProfileEditorHandle => {
   root->setText("")
   let state = ref(stateFromProfile(initial))
 
-  let heading = makeChild("h2", "Agent profile preview")
+  let heading = makeChild(headingLevel, headingText)
   heading->setAttribute("id", "agent-profile-preview-heading")
+  heading->setAttribute("data-role", "agent-profile-heading")
   let introduction = makeChild(
     "p",
-    "Adjust a local sample to see the taste summary and attribution. Nothing is saved or sent to a model.",
+    "Adjust a local sample to see the taste summary and attribution. The preview is local and never sends anything to a model.",
   )
   let status = makeChild("p", "Preview updated.")
   status->setAttribute("role", "status")
@@ -168,6 +175,14 @@ let mountAgentProfilePreview = (
   let form = document->createElement("form")
   form->setAttribute("class", "agent-profile-form")
   form->setAttribute("aria-labelledby", "agent-profile-preview-heading")
+  let submitButton = switch onSubmit {
+  | Some(_) =>
+    let submitButton = makeChild("button", submitLabel)
+    submitButton->setAttribute("type", "submit")
+    submitButton->setAttribute("data-role", "agent-profile-submit")
+    Some(submitButton)
+  | None => None
+  }
 
   let basics = document->createElement("fieldset")
   basics->appendChild(makeChild("legend", "Profile"))
@@ -227,6 +242,10 @@ let mountAgentProfilePreview = (
   form->appendChild(basics)
   form->appendChild(taste)
   form->appendChild(topics)
+  switch submitButton {
+  | Some(submitButton) => form->appendChild(submitButton)
+  | None => ()
+  }
   root->appendChild(heading)
   root->appendChild(introduction)
   root->appendChild(form)
@@ -250,7 +269,7 @@ let mountAgentProfilePreview = (
       status->setText("Preview updated.")
     | None =>
       validation.errors->Array.forEach(issue =>
-        errorList->appendChild(makeChild("li", issueText(issue)))
+        errorList->appendChild(makeChild("li", profileIssueText(issue)))
       )
       setHidden(errors, false)
       setHidden(preview, true)
@@ -458,6 +477,28 @@ let mountAgentProfilePreview = (
     )
   })
 
+  form->addEventListener("submit", event => {
+    event->preventDefault
+    switch AgentProfileDomain.validateProfile(stateToJson(state.contents)).profile {
+    | Some(profile) =>
+      switch onSubmit {
+      | Some(submit) => submit(profile)
+      | None => ()
+      }
+      status->setText("Profile is valid and ready to save.")
+    | None => render()
+    }
+  })
+
   render()
-  {destroy: () => root->setText("")}
+  {
+    destroy: () => root->setText(""),
+    focus: () => heading->focusElement,
+  }
 }
+
+/** Mount the preview-only editor with no save path. */
+let mountAgentProfilePreview = (
+  root: BrowserDom.element,
+  ~initial=AgentProfileDomain.defaultProfile(),
+): agentProfileEditorHandle => mountAgentProfileEditor(root, ~initial)

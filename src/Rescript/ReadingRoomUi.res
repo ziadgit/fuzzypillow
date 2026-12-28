@@ -137,6 +137,7 @@ let mountReadingRoom = (
   root: BrowserDom.element,
   source: ReadingRoomDomain.readingRoomSource,
   ~adminThemeSource: option<AdminThemeSource.adminThemeSource>=None,
+  ~agentSource: option<AgentSource.agentSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -202,9 +203,19 @@ let mountReadingRoom = (
   let retry = makeChild("button", "Retry loading")
   retry->setAttribute("type", "button")
   setHidden(retry, true)
+  let agentManagementHandle: ref<option<AgentManagementUi.agentManagementHandle>> = ref(None)
   root->appendChild(header)
   root->appendChild(feedSection)
   root->appendChild(librarySection)
+  switch agentSource {
+  | Some(agentBoundary) =>
+    let agentHost = document->createElement("div")
+    root->appendChild(agentHost)
+    agentManagementHandle := Some(
+      AgentManagementUi.mountAgentManagement(agentHost, agentBoundary, source),
+    )
+  | None => ()
+  }
   root->appendChild(threadSection)
   root->appendChild(retry)
 
@@ -429,6 +440,10 @@ let mountReadingRoom = (
       stopStatus()
       stopTheme()
       switch themeEditorHandle.contents {
+      | Some(handle) => handle.destroy()
+      | None => ()
+      }
+      switch agentManagementHandle.contents {
       | Some(handle) => handle.destroy()
       | None => ()
       }

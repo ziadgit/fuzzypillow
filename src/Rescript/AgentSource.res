@@ -26,10 +26,7 @@ type agentProfile = {
   configuredDailyActionLimit?: float,
 }
 
-type agentListPage = {
-  items: array<agentSummary>,
-  nextCursor: Null.t<string>,
-}
+type agentListPage = ReadingRoomDomain.page<agentSummary>
 
 type agentIdResult = {agentId: string}
 type updatedAtResult = {updatedAt: float}

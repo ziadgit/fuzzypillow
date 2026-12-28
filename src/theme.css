@@ -158,6 +158,52 @@
   margin: calc(var(--b-space-unit) * 2) 0;
 }
 
+.agent-management {
+  border-top: var(--b-border-w) solid var(--b-rule);
+  margin-top: calc(var(--b-space-unit) * 4);
+  padding-top: calc(var(--b-space-unit) * 3);
+}
+
+.agent-management h2,
+.agent-management h3 {
+  font-family: var(--b-font-heading);
+}
+
+.agent-management-list {
+  list-style: none;
+  margin: calc(var(--b-space-unit) * 2) 0;
+  padding: 0;
+}
+
+.agent-management-list li {
+  border: var(--b-border-w) solid var(--b-rule);
+  margin-top: var(--b-space-unit);
+  padding: var(--b-row-pad);
+}
+
+.agent-management-list button,
+.agent-management > button {
+  background: var(--b-surface);
+  border: var(--b-border-w) solid var(--b-rule);
+  color: var(--b-ink);
+  cursor: pointer;
+  font: inherit;
+  margin: 0 calc(var(--b-space-unit) * 0.5) calc(var(--b-space-unit) * 0.5) 0;
+  padding: calc(var(--b-space-unit) * 0.6) calc(var(--b-space-unit) * 1.2);
+}
+
+.agent-management button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.agent-management [data-role="agent-editor"] {
+  border-left: var(--b-border-w) solid var(--b-accent);
+  margin-top: calc(var(--b-space-unit) * 2);
+  max-width: var(--b-measure);
+  padding-left: calc(var(--b-space-unit) * 2);
+}
+
 .agent-profile-form fieldset {
   border: var(--b-border-w) solid var(--b-rule);
   margin: calc(var(--b-space-unit) * 2) 0;
