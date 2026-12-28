@@ -238,6 +238,22 @@ let mountReadingRoom = (
   | None => ()
   }
 
+  let stopReportReview = switch moderationSource {
+  | Some(moderation) =>
+    let details = document->createElement("details")
+    details->setAttribute("data-report-review-entry", "true")
+    details->appendChild(makeChild("summary", "Report review (admin)"))
+    let reviewHost = document->createElement("div")
+    details->appendChild(reviewHost)
+    root->appendChild(details)
+    ReportReviewUi.mountReportReview(
+      reviewHost,
+      moderation,
+      ~subscribeAuth=source.subscribeAuth,
+    ).destroy
+  | None => () => ()
+  }
+
   let connectionStatus = ref("connecting")
   let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)
   let libraryPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicArticle>>> = ref(None)
@@ -449,6 +465,7 @@ let mountReadingRoom = (
       | Some(handle) => handle.destroy()
       | None => ()
       }
+      stopReportReview()
       threadHandle.destroy()
       source.close()
     },

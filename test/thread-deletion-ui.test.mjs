@@ -62,6 +62,13 @@ class FakeElement {
     return node === this.ownerDocument.body;
   }
 
+  contains(other) {
+    for (let node = other; node !== null; node = node.parent) {
+      if (node === this) return true;
+    }
+    return false;
+  }
+
   appendChild(child) {
     child.parent = this;
     this.children.push(child);

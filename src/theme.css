@@ -19,12 +19,14 @@
   overflow-wrap: anywhere;
 }
 
+.report-outcome,
 .thread-deletion-status {
   background: var(--b-background);
   position: sticky;
   top: 0;
 }
 
+[data-role^="report-"][type="button"],
 [data-role^="deletion-"][type="button"] {
   background: var(--b-surface);
   border: var(--b-border-w) solid var(--b-rule);
@@ -35,14 +37,43 @@
   padding: calc(var(--b-space-unit) * 0.6) calc(var(--b-space-unit) * 1.2);
 }
 
+[data-role^="report-"][aria-disabled="true"],
 [data-role^="deletion-"][aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.55;
 }
 
+.report-confirm,
 .thread-deletion-confirm {
   border-left: var(--b-border-w) solid var(--b-accent);
   padding-left: calc(var(--b-space-unit) * 2);
+}
+
+.report-review h2,
+.report-review h3 {
+  font-family: var(--b-font-heading);
+}
+
+.report-review li {
+  border-bottom: var(--b-border-w) solid var(--b-rule);
+  overflow-wrap: anywhere;
+  padding: var(--b-row-pad);
+}
+
+.report-review label {
+  display: block;
+}
+
+.report-review input {
+  background: var(--b-surface);
+  border: var(--b-border-w) solid var(--b-rule);
+  box-sizing: border-box;
+  color: var(--b-ink);
+  font: inherit;
+  max-width: var(--b-measure);
+  min-height: 2.25rem;
+  padding: calc(var(--b-space-unit) * 0.5);
+  width: 100%;
 }
 
 .theme-editor {
