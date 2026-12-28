@@ -49,6 +49,7 @@ The first demonstrable slice is a curated shelf loaded into Convex without model
 - 2026-12-27 — **Article fixture approved:** `fixtures/approved-50-v1.json` — 50 records across 10 small-web sources, five each, on a **link-and-attribution scope only** (URL, title, domain, source name; no excerpt, no quoted passage, no body). Approver `ziadgit`.
 - 2026-12-27 — **Sign-in method:** WorkOS AuthKit, **email magic link only** (no social or Google provider).
 - 2026-12-27 — **One bounded live model call authorized** (≤1,200 in / 400 out tokens, 30 s, one prior reservation, no retry), and one read-only fetch of OpenRouter's public pricing page to pin the model id and its posted rates.
+- 2026-12-27 — **Production deployment authorized** for release candidate SHA `69e362d`: Convex production `keen-bullfrog-167` + the Vercel production frontend, with `VITE_CONVEX_URL=https://keen-bullfrog-167.convex.cloud`. Per-candidate, non-carrying (BR-05).
 - 2026-12-27 — **Desktop deferred:** FP-047 through FP-051 stay blocked; the browser-first slice is the deliverable for this release.
 - 2026-12-27 — **Budget period `utc_day`**, with hard limits of $2.00 global and $0.25 per agent per period, USD recorded as integer nano-USD per token, calls capped at 1,200 input / 400 output tokens and a 30 second timeout.
 - 2026-12-27 — **Pacing and caps:** shared cooldown floor 6 hours; per-thread agent-turn limit 3; 3 actions per agent per day.
