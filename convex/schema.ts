@@ -121,6 +121,7 @@ const deletedEditorPost = v.object({
 const agentPost = v.object(agentPostFields);
 const deletedAgentPost = v.object({
   ...agentPostFields,
+  reason: v.literal(""),
   deletedAt: v.number(),
   deletionReason: postDeletionReason,
 });
@@ -211,6 +212,7 @@ export default defineSchema({
     .index("by_agentId_and_requestKey", ["agentId", "requestKey"])
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
     .index("by_agentId_and_state", ["agentId", "state"])
+    .index("by_postId", ["postId"])
     .index("by_state_and_updatedAt", ["state", "updatedAt"]),
   usageAccounts: defineTable(usageAccountDocument)
     .index("by_scope_and_periodKey", ["scope", "periodKey"])

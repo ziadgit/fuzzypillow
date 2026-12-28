@@ -161,6 +161,9 @@ const createStarterRaceHarness = () => {
           id === article._id ? { ...article } : null,
         query: (tableName) => ({
           withIndex: () => ({
+            filter() {
+              return this;
+            },
             first: async () => null,
             unique: async () =>
               tableName === "principalRoles"

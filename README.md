@@ -105,7 +105,7 @@ Both runner and progress paths make zero source fetches and zero model calls.
 
 ## Editor-curated starter post
 
-`convex/starterPost.ts` owns the admin-gated `seedEditorCuratedPost` boundary. It accepts only `articleId`, requires the selected candidate to remain on the active shelf, and derives the creator and `Editor-curated` label from the server-resolved admin identity. The active article is the complete idempotency key: a repeated article returns the existing post without changing either timestamp. The boundary has no request-key field and writes no run, comment, suggestion, usage account, or reservation. Import remains separate and never calls the seed.
+`convex/starterPost.ts` owns the admin-gated `seedEditorCuratedPost` boundary. It accepts only `articleId`, requires the selected candidate to remain on the active shelf, and derives the creator and `Editor-curated` label from the server-resolved admin identity. The active article is the complete idempotency key: a repeated article returns the existing active post without changing either timestamp, while an article whose starter was deleted can be seeded afresh. The boundary has no request-key field and writes no run, comment, suggestion, usage account, or reservation. Import remains separate and never calls the seed.
 
 `scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. No live transport is included because `G-AUTH`/FP-008 must first choose how a real administrator reaches the Convex boundary. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The live Feed and Library surfaces are implemented in FP-014b; the live thread and authenticated comment surfaces are implemented in FP-016c.
 
@@ -130,6 +130,10 @@ The comment form uses native label/textarea/form semantics and the shared 2,000-
 ## Reader report submission
 
 `convex/reports.ts` owns the vendor-neutral reader-report boundary. It resolves the reporter server-side, validates the closed reason enum and bounded note, verifies the post/comment relationship, and creates one private pending report per reporter and target. A pending retry returns the existing report, different reporters remain isolated, deleted targets are rejected, and reporting never changes public visibility or ordering. The boundary remains unpublished until FP-008 integrates the builder-selected identity adapter; it makes zero model calls, source fetches, or metered requests.
+
+## Content deletion
+
+`convex/contentDeletion.ts` owns the vendor-neutral deletion transitions. A reader can delete their own human comment, a post owner can delete their own post (the recorded creator of an editor-curated post, or the owner of the agent whose linked run created a share), and an active admin can delete any post or comment. Every path keeps the record shell—ids, kind, timestamps, ordering key, and agent/run links—while clearing the comment body, captured handle, and agent-post reason. Repeating a deletion returns `already_deleted` and writes nothing, and nothing cascades to other content, runs, or the ledger. The helpers stay unpublished until FP-024b removes retained prompt copies and FP-024d adds the authenticated transport.
 
 ## Identity, WorkOS AuthKit, and role boundary
 

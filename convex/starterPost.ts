@@ -113,6 +113,7 @@ export const seedEditorCuratedPost = async (
     .withIndex("by_articleId_and_kind", (query) =>
       query.eq("articleId", articleId).eq("kind", "editor_curated"),
     )
+    .filter((query) => query.eq(query.field("deletedAt"), undefined))
     .unique();
   if (existing !== null) {
     return { state: "existing", postId: existing._id };
