@@ -186,7 +186,7 @@ test("rotates bounded windows across consecutive wakes and covers the shelf", as
     ids.slice(0, 10),
     ids.slice(10, 20),
     [...ids.slice(20), ...ids.slice(0, 5)],
-    ids.slice(5, 15),
+    ids.slice(1, 11),
   ]);
   assert.equal(new Set(windows.flat()).size, ids.length);
   assert.equal((await readAgent(t, agentId)).runCount, 4);
@@ -205,8 +205,23 @@ test("keeps every window unique, bounded, and correctly offset", () => {
       const window = candidateWindow(records, priorRuns, windowSize);
       assert.equal(window.length, Math.min(count, windowSize));
       assert.equal(new Set(window).size, window.length);
-      assert.equal(window[0], records[(priorRuns * windowSize) % count]);
+      const windowsPerPass = Math.ceil(count / windowSize);
+      const offset =
+        (priorRuns % windowsPerPass) * windowSize +
+        Math.floor(priorRuns / windowsPerPass);
+      assert.equal(window[0], records[offset % count]);
     }
+  }
+});
+
+test("lets every record lead a window, so a short prompt starves none", () => {
+  for (const count of [1, 9, 10, 11, 20, 25, 37, 50, 100]) {
+    const records = times(count);
+    const wakes = count * Math.ceil(count / windowSize);
+    const leaders = new Set(
+      times(wakes).map((run) => candidateWindow(records, run - 1, windowSize)[0]),
+    );
+    assert.equal(leaders.size, count);
   }
 });
 
