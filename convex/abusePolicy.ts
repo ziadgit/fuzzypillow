@@ -36,6 +36,7 @@ export type ConfigureAbusePolicyArgs = AbusePolicyConfiguration;
 
 export type AbusePolicyAction =
   | "agent_creation"
+  | "agent_resume"
   | "comment_creation"
   | "report_submission"
   | "suggestion_submission";
@@ -78,6 +79,7 @@ const configurationKeys = [
 
 const actionLabels: Record<AbusePolicyAction, string> = {
   agent_creation: "agent creation",
+  agent_resume: "agent resume",
   comment_creation: "comment creation",
   report_submission: "report submission",
   suggestion_submission: "suggestion submission",
@@ -205,7 +207,7 @@ const requireConfiguredPolicy = async (
   const policy = await readConfiguredPolicy(ctx);
   if (policy !== null) return policy;
   const code =
-    action === "agent_creation"
+    action === "agent_creation" || action === "agent_resume"
       ? "agent_policy_unconfigured"
       : "abuse_policy_unconfigured";
   throw new AbusePolicyError(
@@ -306,7 +308,7 @@ export const enforceAbuseLimit = async (
   }
   const policy = await requireConfiguredPolicy(ctx, action);
   const limit =
-    action === "agent_creation"
+    action === "agent_creation" || action === "agent_resume"
       ? policy.maxAgentsPerOwner
       : action === "comment_creation"
         ? policy.maxCommentsPerWindow
@@ -314,7 +316,7 @@ export const enforceAbuseLimit = async (
           ? policy.maxReportsPerWindow
           : policy.maxSuggestionsPerWindow;
   const count =
-    action === "agent_creation"
+    action === "agent_creation" || action === "agent_resume"
       ? await countAgentRecords(ctx, subjectId, limit)
       : await countWindowedRecords(
           ctx,
@@ -333,7 +335,9 @@ export const enforceAbuseLimit = async (
     count === safetyLimits.MAX_ABUSE_WINDOW_SCAN;
   if (count >= limit || exhausted) {
     const code =
-      action === "agent_creation" ? "agent_limit_reached" : "abuse_limit";
+      action === "agent_creation" || action === "agent_resume"
+        ? "agent_limit_reached"
+        : "abuse_limit";
     throw new AbusePolicyError(
       code,
       `${actionLabels[action]} exceeds the configured abuse limit`,

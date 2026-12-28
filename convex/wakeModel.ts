@@ -493,6 +493,100 @@ export const insertUsageReservation = async (
   return { state: "inserted", reservationId };
 };
 
+export type ReleaseHeldUsageReservationResult =
+  | { state: "released" }
+  | { state: "already_released" }
+  | { state: "not_releasable" };
+
+/**
+ * Release a held reservation and its exact hold from both referenced accounts.
+ * Settled and unknown reservations are never released by this helper.
+ */
+export const releaseHeldUsageReservation = async (
+  ctx: WakeMutationCtx,
+  reservationId: WakeDataModel["usageReservations"]["document"]["_id"],
+  now: number,
+): Promise<ReleaseHeldUsageReservationResult> => {
+  requireSafeInteger(now, "now");
+  const reservation = await ctx.db.get("usageReservations", reservationId);
+  if (reservation === null) {
+    throw new WakeModelError(
+      "invalid_usage_reservation",
+      "the usage reservation does not exist",
+    );
+  }
+  if (reservation.state === "released") return { state: "already_released" };
+  if (reservation.state !== "held") return { state: "not_releasable" };
+
+  assertLedgerUnits({ reservedUnits: reservation.reservedUnits });
+  if (
+    reservation.accountIds.length !== 2 ||
+    new Set(reservation.accountIds).size !== reservation.accountIds.length
+  ) {
+    throw new WakeModelError(
+      "invalid_reservation_accounts",
+      "a reservation must reference one global and one distinct agent account",
+    );
+  }
+  const run = await ctx.db.get("agentRuns", reservation.runId);
+  if (run === null) {
+    throw new WakeModelError(
+      "invalid_reservation_run",
+      "the usage reservation references a missing run",
+    );
+  }
+  const accounts = await Promise.all(
+    reservation.accountIds.map((accountId) =>
+      ctx.db.get("usageAccounts", accountId),
+    ),
+  );
+  const presentAccounts = accounts.filter(
+    (account): account is NonNullable<typeof account> => account !== null,
+  );
+  const globalAccount = presentAccounts.find(
+    (account) => account.scope === "global",
+  );
+  const agentAccount = presentAccounts.find(
+    (account) => account.scope === "agent",
+  );
+  if (
+    presentAccounts.length !== reservation.accountIds.length ||
+    globalAccount === undefined ||
+    agentAccount === undefined ||
+    agentAccount.agentId !== run.agentId
+  ) {
+    throw new WakeModelError(
+      "invalid_reservation_accounts",
+      "a reservation must reference one global and one matching agent account",
+    );
+  }
+  for (const account of presentAccounts) {
+    assertLedgerUnits({
+      reservedUnits: account.reservedUnits,
+      settledUnits: account.settledUnits,
+    });
+    if (account.reservedUnits < reservation.reservedUnits) {
+      throw new WakeModelError(
+        "reservation_account_underflow",
+        "the account hold cannot release more than it reserved",
+      );
+    }
+  }
+  for (const account of presentAccounts) {
+    const nextReservedUnits = account.reservedUnits - reservation.reservedUnits;
+    assertLedgerUnits({ reservedUnits: nextReservedUnits });
+    await ctx.db.patch("usageAccounts", account._id, {
+      reservedUnits: nextReservedUnits,
+      updatedAt: now,
+    });
+  }
+  await ctx.db.patch("usageReservations", reservation._id, {
+    state: "released",
+    updatedAt: now,
+  });
+  return { state: "released" };
+};
+
 export type UsageLimitAdjustmentInput = {
   scope: "global" | "agent";
   agentId?: AgentId;
