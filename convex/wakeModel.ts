@@ -742,6 +742,17 @@ export const appendUsageLimitAdjustment = async (
       });
 };
 
+/** An absent record means not paused, at generation zero. */
+export const readModelControlState = (
+  ctx: WakeQueryCtx,
+): Promise<WakeDataModel["modelControlState"]["document"] | null> =>
+  ctx.db
+    .query("modelControlState")
+    .withIndex("by_singletonKey", (query) =>
+      query.eq("singletonKey", "modelControl"),
+    )
+    .unique();
+
 export const setGlobalModelPause = async (
   ctx: WakeMutationCtx,
   paused: boolean,
@@ -750,12 +761,7 @@ export const setGlobalModelPause = async (
 ) => {
   requireText(updatedBy, "updatedBy", 256);
   requireSafeInteger(now, "now");
-  const existing = await ctx.db
-    .query("modelControlState")
-    .withIndex("by_singletonKey", (query) =>
-      query.eq("singletonKey", "modelControl"),
-    )
-    .unique();
+  const existing = await readModelControlState(ctx);
   if (existing === null) {
     return ctx.db.insert("modelControlState", {
       singletonKey: "modelControl",

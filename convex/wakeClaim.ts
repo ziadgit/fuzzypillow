@@ -12,6 +12,7 @@ import {
   insertAgentRun,
   insertClaimedAgentRun,
   priorRunCount,
+  readModelControlState,
   requireSafeInteger,
   requireText,
   wakeLimits,
@@ -135,16 +136,6 @@ const denied = (reason: DeniedReason): OwnerWakeClaimResult => ({
   outcome: "blocked",
   reason,
 });
-
-const isGloballyPaused = async (ctx: WakeQueryCtx): Promise<boolean> => {
-  const control = await ctx.db
-    .query("modelControlState")
-    .withIndex("by_singletonKey", (query) =>
-      query.eq("singletonKey", "modelControl"),
-    )
-    .unique();
-  return control?.globalPaused ?? false;
-};
 
 /**
  * The configured daily limit, which an agent's own value can only lower (WK-15).
@@ -281,7 +272,9 @@ export const claimOwnerWake = async (
     );
   }
   if (agent.status !== "active") return denied("agent_not_active");
-  if (await isGloballyPaused(ctx)) return denied("wake_paused");
+  if ((await readModelControlState(ctx))?.globalPaused) {
+    return denied("wake_paused");
+  }
 
   // Read once: missing configuration blocks here, missing capacity blocks last.
   const budget = await checkWakeBudget(ctx, agent._id, now);

@@ -55,7 +55,7 @@ export const readModelConfiguration = (
     .unique();
 
 /** Undefined when any budget value is absent or unusable, so callers fail closed. */
-const readWakeBudget = async (
+export const readWakeBudget = async (
   ctx: WakeQueryCtx,
   now: number,
 ): Promise<WakeBudget | undefined> => {
