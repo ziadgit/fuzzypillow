@@ -1,10 +1,11 @@
 import { ConvexError } from "convex/values";
+import { closeAgent } from "./agentMutations";
 import {
   ensureAccountClosureRecord,
   safetyLimits,
   type CommunityMutationCtx,
 } from "./communityModel";
-import { tombstoneComment } from "./contentDeletion";
+import { tombstoneComment, tombstonePost } from "./contentDeletion";
 import {
   IDENTITY_DENIALS,
   identityLimits,
@@ -94,10 +95,31 @@ type StageRunner = (
 ) => Promise<StageChunk>;
 
 /**
- * Scrub one page of the principal's comments of one kind. The cursor passes a
- * comment only once its prompt copies are cleared, so a chunk that stops early
- * returns to that comment.
+ * Finish one page of records in order. The cursor passes a record only once
+ * `finish` reports it complete, so a chunk that stops early returns to it.
  */
+const sweepPage = async <Row extends { orderKey: string }>(
+  ctx: CommunityMutationCtx,
+  page: Row[],
+  cursor: string | undefined,
+  finish: (row: Row) => Promise<boolean>,
+): Promise<StageChunk> => {
+  let processed = 0;
+  let position = cursor;
+  for (const row of page) {
+    if (!(await hasScrubHeadroom(ctx)) || !(await finish(row))) {
+      return { processed, cursor: position, done: false };
+    }
+    processed += 1;
+    position = row.orderKey;
+  }
+  return {
+    processed,
+    cursor: position,
+    done: page.length < safetyLimits.MAX_ACCOUNT_SWEEP_SCAN,
+  };
+};
+
 const sweepComments =
   (authorKind: "human" | "agent"): StageRunner =>
   async (ctx, subjectId, cursor, now) => {
@@ -110,25 +132,47 @@ const sweepComments =
         return cursor === undefined ? scoped : scoped.gt("orderKey", cursor);
       })
       .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
-    let processed = 0;
-    let position = cursor;
-    for (const comment of page) {
-      if (
-        !(await hasScrubHeadroom(ctx)) ||
-        (await tombstoneComment(ctx, comment, "account_deletion", now))
-          .promptCopies === "pending"
-      ) {
-        return { processed, cursor: position, done: false };
-      }
-      processed += 1;
-      position = comment.orderKey;
-    }
-    return {
-      processed,
-      cursor: position,
-      done: page.length < safetyLimits.MAX_ACCOUNT_SWEEP_SCAN,
-    };
+    return sweepPage(ctx, page, cursor, async (comment) => {
+      const result = await tombstoneComment(
+        ctx,
+        comment,
+        "account_deletion",
+        now,
+      );
+      return result.promptCopies === "cleared";
+    });
   };
+
+/** Editor-curated posts carry no `authorSubjectId`, so this never finds them. */
+const sweepAgentPosts: StageRunner = async (ctx, subjectId, cursor, now) => {
+  const page = await ctx.db
+    .query("posts")
+    .withIndex("by_authorSubjectId_and_orderKey", (query) => {
+      const scoped = query.eq("authorSubjectId", subjectId);
+      return cursor === undefined ? scoped : scoped.gt("orderKey", cursor);
+    })
+    .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
+  return sweepPage(ctx, page, cursor, async (post) => {
+    const result = await tombstonePost(ctx, post, "account_deletion", now);
+    return result.promptCopies === "cleared";
+  });
+};
+
+const sweepAgents: StageRunner = async (ctx, subjectId, cursor, now) => {
+  const page = await ctx.db
+    .query("agents")
+    .withIndex("by_ownerSubjectId_and_orderKey", (query) => {
+      const scoped = query.eq("ownerSubjectId", subjectId);
+      return cursor === undefined ? scoped : scoped.gt("orderKey", cursor);
+    })
+    .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
+  return sweepPage(
+    ctx,
+    page,
+    cursor,
+    async (agent) => (await closeAgent(ctx, agent, now)) === "closed",
+  );
+};
 
 /** A stage without a runner leaves the closure where it is. */
 const sweepStages: Partial<
@@ -139,6 +183,8 @@ const sweepStages: Partial<
 > = {
   human_comments: { run: sweepComments("human"), next: "agent_comments" },
   agent_comments: { run: sweepComments("agent"), next: "agent_posts" },
+  agent_posts: { run: sweepAgentPosts, next: "agents" },
+  agents: { run: sweepAgents, next: "suggestions_and_notes" },
 };
 
 /**

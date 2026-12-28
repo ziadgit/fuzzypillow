@@ -183,7 +183,8 @@ export default defineSchema({
     .index("by_createdAt", ["createdAt"])
     .index("by_deletedAt_and_orderKey", ["deletedAt", "orderKey"])
     .index("by_articleId_and_kind", ["articleId", "kind"])
-    .index("by_agentId_and_createdAt", ["agentId", "createdAt"]),
+    .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
+    .index("by_authorSubjectId_and_orderKey", ["authorSubjectId", "orderKey"]),
   comments: defineTable(commentDocument)
     .index("by_postId_and_createdAt", ["postId", "createdAt"])
     .index("by_postId_and_orderKey", ["postId", "orderKey"])
@@ -213,6 +214,7 @@ export default defineSchema({
       "status",
       "orderKey",
     ])
+    .index("by_ownerSubjectId_and_orderKey", ["ownerSubjectId", "orderKey"])
     .index("by_status_and_createdAt", ["status", "createdAt"]),
   agentRuns: defineTable(agentRunDocument)
     .index("by_agentId_and_requestKey", ["agentId", "requestKey"])

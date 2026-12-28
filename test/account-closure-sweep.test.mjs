@@ -209,8 +209,12 @@ const code = (expected) => (error) => {
 };
 
 /** Wrap `ctx.db`, recording reads or failing on one chosen write. */
-const wrapDb = (ctx, { reads = [], failOnReplace = Infinity }) => {
+const wrapDb = (
+  ctx,
+  { reads = [], failOnReplace = Infinity, failOnPatch = Infinity },
+) => {
   let replaced = 0;
+  let patched = 0;
   return {
     ...ctx,
     db: new Proxy(ctx.db, {
@@ -236,6 +240,13 @@ const wrapDb = (ctx, { reads = [], failOnReplace = Infinity }) => {
             replaced += 1;
             if (replaced === failOnReplace) throw new Error("injected failure");
             return db.replace(...args);
+          };
+        }
+        if (property === "patch") {
+          return (...args) => {
+            patched += 1;
+            if (patched === failOnPatch) throw new Error("injected failure");
+            return db.patch(...args);
           };
         }
         const value = db[property];
@@ -347,10 +358,6 @@ test("the comment stages scrub only the closed principal, in order", async () =>
   });
   assert.doesNotMatch(JSON.stringify(after.comments), /leaver (human|agent)/);
   assert.doesNotMatch(JSON.stringify(after.agentRuns), /leaver copy/);
-
-  // The next stage has no runner yet, so another call must not pass it.
-  assert.equal((await sweep(t, now + 2)).stage, "agent_posts");
-  assert.deepEqual(await snapshot(t), after);
 });
 
 test("a failed chunk changes nothing and resumes across equal timestamps", async () => {
@@ -567,4 +574,375 @@ test("a completed closure is returned unchanged", async () => {
     });
     assert.deepEqual(await snapshot(t), before);
   }
+});
+
+const skipTo = (t, stage) =>
+  t.mutation(async (ctx) => {
+    const row = await ctx.db.query("accountClosures").first();
+    await ctx.db.patch("accountClosures", row._id, {
+      progress: { stage, processed: 0 },
+    });
+  });
+const share = (ctx, articleId, agentId, authorSubjectId, extra = {}) =>
+  insertOrderedPost(ctx, {
+    articleId,
+    kind: "agent_share",
+    authorSubjectId,
+    agentId,
+    reason: `${authorSubjectId} reason`,
+    label: "AI",
+    createdAt: 100,
+    updatedAt: 100,
+    ...extra,
+  });
+
+test("the post stage removes only the closed principal's agent shares", async () => {
+  const t = makeTest();
+  const { postId: curated, agents } = await setup(t);
+  const posts = await t.mutation(async (ctx) => {
+    const { articleId } = await ctx.db.get("posts", curated);
+    const ids = {
+      first: await share(ctx, articleId, agents[leaver], leaver),
+      kept: await share(ctx, articleId, agents[other], other),
+      second: await share(ctx, articleId, agents[leaver], leaver),
+      moderated: await share(ctx, articleId, agents[leaver], leaver, {
+        reason: "",
+        deletedAt: 150,
+        deletionReason: "moderation",
+      }),
+    };
+    await humanComment(ctx, ids.first, other, "A kept reply");
+    const creatingRun = await insertRun(ctx, agents[leaver], leaver, "share");
+    await ctx.db.patch("agentRuns", creatingRun, { postId: ids.first });
+    await insertClaimedAgentRun(
+      ctx,
+      {
+        agentId: agents[other],
+        ownerSubjectId: other,
+        requestKey: "scheduled:posts",
+        trigger: "scheduled",
+        wakeKind: "scheduled_mixed",
+        candidateArticleIds: [],
+        claimPayload,
+        conversationPayload: {
+          promptVersion: "fuzzypillow-wake-mixed-v1",
+          threads: [curated, ...Object.values(ids)].map((postId, index) => ({
+            threadRef: `thread:${index}`,
+            postId,
+            post: {
+              title: "A copied title",
+              domain: "example.com",
+              sourceName: "Synthetic Source",
+              reason: "A copied reason",
+            },
+            recentComments: [],
+          })),
+        },
+      },
+      160,
+    );
+    return ids;
+  });
+  await skipTo(t, "agent_posts");
+  const before = await snapshot(t);
+
+  await assert.rejects(
+    t.mutation((ctx) =>
+      sweepAccountClosure(wrapDb(ctx, { failOnReplace: 2 }), leaver, now),
+    ),
+    /injected failure/,
+  );
+  assert.deepEqual(await snapshot(t), before);
+
+  assert.deepEqual(await sweep(t), {
+    state: "closure_requested",
+    stage: "agents",
+    processed: 0,
+  });
+  const removed = new Set([posts.first, posts.second]);
+  const cleared = new Set([...removed, posts.moderated]);
+  assert.deepEqual(await snapshot(t), {
+    ...before,
+    posts: before.posts.map((row) =>
+      removed.has(row._id)
+        ? {
+            ...row,
+            reason: "",
+            deletedAt: now,
+            deletionReason: "account_deletion",
+          }
+        : row,
+    ),
+    agentRuns: before.agentRuns.map((row) =>
+      row.conversationPayload === undefined
+        ? row
+        : {
+            ...row,
+            conversationPayload: {
+              ...row.conversationPayload,
+              threads: row.conversationPayload.threads.map((thread) => {
+                if (!cleared.has(thread.postId)) return thread;
+                const { reason: _reason, ...post } = thread.post;
+                return { ...thread, post: { ...post, title: "" } };
+              }),
+            },
+          },
+    ),
+    agentRunConversationPosts: before.agentRunConversationPosts.filter(
+      (row) => !cleared.has(row.postId),
+    ),
+    accountClosures: [
+      {
+        ...before.accountClosures[0],
+        progress: { stage: "agents", processed: 0 },
+        updatedAt: now,
+      },
+    ],
+  });
+});
+
+test("the post stage resumes after a full page of equal timestamps", async () => {
+  const t = makeTest();
+  const { postId, agents } = await setup(t);
+  await t.mutation(async (ctx) => {
+    const { articleId } = await ctx.db.get("posts", postId);
+    for (let index = 0; index < chunkSize + 2; index += 1) {
+      await share(ctx, articleId, agents[leaver], leaver);
+    }
+  });
+  await skipTo(t, "agent_posts");
+  const live = async () =>
+    (await snapshot(t)).posts.filter(
+      (row) => row.kind === "agent_share" && row.deletedAt === undefined,
+    ).length;
+
+  assert.deepEqual(await sweep(t), {
+    state: "closure_requested",
+    stage: "agent_posts",
+    processed: chunkSize,
+  });
+  assert.equal(await live(), 2);
+  assert.equal((await resume(t, admin)).stage, "agents");
+  assert.equal(await live(), 0);
+});
+
+/** Accounts holding one unit per listed run, and a run in each state. */
+const addLedgerRuns = (t, agentId, ownerSubjectId, globalId, states) =>
+  t.mutation(async (ctx) => {
+    const held = states.filter((state) =>
+      ["reserved", "calling", "usage_unknown"].includes(state),
+    ).length;
+    const account = {
+      periodKey: "2026-12-28",
+      currency: "USD",
+      minorUnitScale: 9,
+      hardLimitUnits: 1_000,
+      settledUnits: 3,
+      breached: false,
+      hardLimitUpdatedAt: 1,
+      hardLimitUpdatedBy: "subject:admin",
+      updatedAt: 1,
+    };
+    const agentAccount = await ctx.db.insert("usageAccounts", {
+      ...account,
+      scope: "agent",
+      agentId,
+      reservedUnits: held,
+    });
+    let globalAccount = globalId;
+    if (globalAccount === undefined) {
+      globalAccount = await ctx.db.insert("usageAccounts", {
+        ...account,
+        scope: "global",
+        reservedUnits: held,
+      });
+    } else {
+      const { reservedUnits } = await ctx.db.get("usageAccounts", globalAccount);
+      await ctx.db.patch("usageAccounts", globalAccount, {
+        reservedUnits: reservedUnits + held,
+      });
+    }
+    const runs = {};
+    for (const state of states) {
+      const runId = await insertRun(
+        ctx,
+        agentId,
+        ownerSubjectId,
+        `ledger:${state}`,
+      );
+      runs[state] = runId;
+      const called = state !== "claimed" && state !== "reserved";
+      await ctx.db.patch("agentRuns", runId, {
+        state,
+        modelCallCount: called ? 1 : 0,
+        ...(state === "calling" ? { callingStartedAt: 50 } : {}),
+      });
+      if (state === "claimed" || state === "passed") continue;
+      const reservationId = await ctx.db.insert("usageReservations", {
+        runId,
+        accountIds: [globalAccount, agentAccount],
+        state: state === "usage_unknown" ? "unknown" : "held",
+        reservedUnits: 1,
+        currency: "USD",
+        minorUnitScale: 9,
+        providerPriceVersion: "fixture-price-v1",
+        inputPricePerMillionMinorUnits: 1,
+        outputPricePerMillionMinorUnits: 1,
+        modelCallTimeoutMs: 30_000,
+        createdAt: 50,
+        updatedAt: 50,
+      });
+      await ctx.db.patch("agentRuns", runId, { reservationId });
+    }
+    return { agentAccount, globalAccount, runs };
+  });
+
+test("the agent stage ends every owned agent and releases only pre-call holds", async () => {
+  const t = makeTest();
+  const { postId, agents } = await setup(t);
+  const [paused, deleted] = await t.mutation(async (ctx) => {
+    const { articleId } = await ctx.db.get("posts", postId);
+    await share(ctx, articleId, agents[leaver], leaver);
+    const agent = {
+      ownerSubjectId: leaver,
+      displayName: "Second margin",
+      findMe: "Find private leaver text.",
+      advancedPersonality: "Private leaver personality.",
+      tasteControls,
+      createdAt: 10,
+      updatedAt: 10,
+    };
+    return [
+      await insertOrderedAgent(ctx, { ...agent, status: "paused" }),
+      await insertOrderedAgent(ctx, {
+        ...agent,
+        status: "deleted",
+        updatedAt: 20,
+        deletedAt: 20,
+      }),
+    ];
+  });
+  const states = ["claimed", "reserved", "calling", "usage_unknown", "passed"];
+  const mine = await addLedgerRuns(t, agents[leaver], leaver, undefined, states);
+  // Ordinary deletion leaves pre-call runs behind, so the sweep ends them too.
+  const old = await addLedgerRuns(t, deleted, leaver, mine.globalAccount, [
+    "reserved",
+  ]);
+  await addLedgerRuns(t, agents[other], other, mine.globalAccount, states);
+  await skipTo(t, "agents");
+  const before = await snapshot(t);
+
+  await assert.rejects(
+    t.mutation((ctx) =>
+      sweepAccountClosure(wrapDb(ctx, { failOnPatch: 6 }), leaver, now),
+    ),
+    /injected failure/,
+  );
+  assert.deepEqual(await snapshot(t), before);
+
+  assert.deepEqual(await sweep(t), {
+    state: "closure_requested",
+    stage: "suggestions_and_notes",
+    processed: 0,
+  });
+  const after = await snapshot(t);
+  const cancelled = new Set([
+    mine.runs.claimed,
+    mine.runs.reserved,
+    old.runs.reserved,
+  ]);
+  const releasedUnits = new Map([
+    [mine.globalAccount, 2],
+    [mine.agentAccount, 1],
+    [old.agentAccount, 1],
+  ]);
+  assert.deepEqual(after, {
+    ...before,
+    agents: before.agents.map((row) => {
+      if (row.ownerSubjectId !== leaver) return row;
+      const { advancedPersonality: _personality, ...kept } = row;
+      return {
+        ...kept,
+        status: "deleted",
+        findMe: "",
+        updatedAt: now,
+        deletedAt: row._id === deleted ? 20 : now,
+      };
+    }),
+    agentRuns: before.agentRuns.map((row) =>
+      cancelled.has(row._id)
+        ? {
+            ...row,
+            state: "cancelled",
+            failureCode: "cancelled",
+            updatedAt: now,
+            finishedAt: now,
+          }
+        : row,
+    ),
+    usageReservations: before.usageReservations.map((row) =>
+      cancelled.has(row.runId)
+        ? { ...row, state: "released", updatedAt: now }
+        : row,
+    ),
+    usageAccounts: before.usageAccounts.map((row) =>
+      releasedUnits.has(row._id)
+        ? {
+            ...row,
+            reservedUnits: row.reservedUnits - releasedUnits.get(row._id),
+            updatedAt: now,
+          }
+        : row,
+    ),
+    accountClosures: [
+      {
+        ...before.accountClosures[0],
+        progress: { stage: "suggestions_and_notes", processed: 0 },
+        updatedAt: now,
+      },
+    ],
+  });
+  assert.equal(
+    after.agents.find((row) => row._id === paused).displayName,
+    "Second margin",
+  );
+
+  // The next stage has no runner yet, so another call must not pass it.
+  assert.equal((await sweep(t, now + 1)).stage, "suggestions_and_notes");
+  assert.deepEqual(await snapshot(t), after);
+});
+
+test("the cursor waits at an agent whose pre-call runs remain", async () => {
+  const t = makeTest();
+  const { agents } = await setup(t);
+  const total = chunkSize + 1;
+  await t.mutation(async (ctx) => {
+    for (let index = 0; index < total; index += 1) {
+      const runId = await insertRun(ctx, agents[leaver], leaver, `run:${index}`);
+      await ctx.db.patch("agentRuns", runId, {
+        state: "claimed",
+        modelCallCount: 0,
+      });
+    }
+  });
+  await skipTo(t, "agents");
+
+  assert.deepEqual(await sweep(t), {
+    state: "closure_requested",
+    stage: "agents",
+    processed: 0,
+  });
+  const middle = await snapshot(t);
+  const claimed = ({ agentRuns }) =>
+    agentRuns.filter((row) => row.state === "claimed").length;
+  assert.equal(claimed(middle), 1);
+  assert.deepEqual(middle.accountClosures[0].progress, {
+    stage: "agents",
+    processed: 0,
+  });
+
+  assert.equal((await sweep(t, now + 1)).stage, "suggestions_and_notes");
+  const after = await snapshot(t);
+  assert.equal(claimed(after), 0);
+  assert.deepEqual(after.agents, middle.agents);
 });

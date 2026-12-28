@@ -79,6 +79,7 @@ test("defines the core reading-room tables and canonical indexes", () => {
     "by_deletedAt_and_orderKey",
     "by_articleId_and_kind",
     "by_agentId_and_createdAt",
+    "by_authorSubjectId_and_orderKey",
   ]);
   assert.deepEqual(indexNames("comments"), [
     "by_postId_and_createdAt",

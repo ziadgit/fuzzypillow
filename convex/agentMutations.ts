@@ -5,6 +5,7 @@ import type {
 import { samePresentedName } from "../lib/es6/src/Rescript/PresentationNames.res.mjs";
 import schema from "./schema";
 import { withAbusePolicy } from "./abusePolicy";
+import { safetyLimits } from "./communityModel";
 import { requireReader, type IdentityResolver } from "./identity";
 import {
   AgentProfileError,
@@ -12,7 +13,7 @@ import {
   requireValidAgentProfile,
   type NormalizedAgentProfile,
 } from "./agentProfileModel";
-import { releaseHeldUsageReservation } from "./wakeModel";
+import { hasScrubHeadroom, releaseHeldUsageReservation } from "./wakeModel";
 
 export type AgentMutationDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type AgentMutationCtx = GenericMutationCtx<AgentMutationDataModel>;
@@ -249,7 +250,33 @@ const findRunReservation = async (
   return reservation;
 };
 
-/** Cancel pre-call runs and release only their unsettled explicit holds. */
+/** Cancel one claimed or reserved run and release its unsettled hold. */
+const cancelPreCallRun = async (
+  ctx: AgentMutationCtx,
+  agent: AgentDocument,
+  run: AgentMutationDataModel["agentRuns"]["document"],
+  failureCode: "paused" | "cancelled",
+  now: number,
+): Promise<void> => {
+  if (run.ownerSubjectId !== agent.ownerSubjectId) {
+    throw new Error("an agent run has a conflicting owner snapshot");
+  }
+  const reservation = await findRunReservation(ctx, run);
+  if (reservation !== null) {
+    if (reservation.state === "held") {
+      await releaseHeldUsageReservation(ctx, reservation._id, now);
+    } else if (reservation.state !== "released") {
+      throw new Error("a pre-call run has a settled or unknown reservation");
+    }
+  }
+  await ctx.db.patch("agentRuns", run._id, {
+    state: "cancelled",
+    failureCode,
+    updatedAt: now,
+    finishedAt: now,
+  });
+};
+
 const cancelPreCallRuns = async (
   ctx: AgentMutationCtx,
   agent: AgentDocument,
@@ -260,24 +287,47 @@ const cancelPreCallRuns = async (
     ...(await readRunsByState(ctx, agent._id, "reserved")),
   ];
   for (const run of runs) {
-    if (run.ownerSubjectId !== agent.ownerSubjectId) {
-      throw new Error("an agent run has a conflicting owner snapshot");
-    }
-    const reservation = await findRunReservation(ctx, run);
-    if (reservation !== null) {
-      if (reservation.state === "held") {
-        await releaseHeldUsageReservation(ctx, reservation._id, now);
-      } else if (reservation.state !== "released") {
-        throw new Error("a pre-call run has a settled or unknown reservation");
-      }
-    }
-    await ctx.db.patch("agentRuns", run._id, {
-      state: "cancelled",
-      failureCode: "paused",
+    await cancelPreCallRun(ctx, agent, run, "paused", now);
+  }
+};
+
+/**
+ * Delete one agent of a closed account: end it, erase its private profile text,
+ * and cancel its pre-call runs. The display name stays for attribution, and a
+ * calling run keeps its hold. `pending` means runs remain; repeating continues.
+ */
+export const closeAgent = async (
+  ctx: AgentMutationCtx,
+  agent: AgentDocument,
+  now: number,
+): Promise<"closed" | "pending"> => {
+  if (
+    agent.status !== "deleted" ||
+    agent.findMe !== "" ||
+    agent.advancedPersonality !== undefined
+  ) {
+    await ctx.db.patch("agents", agent._id, {
+      status: "deleted",
+      findMe: "",
+      advancedPersonality: undefined,
       updatedAt: now,
-      finishedAt: now,
+      deletedAt: agent.deletedAt ?? now,
     });
   }
+  for (const state of ["claimed", "reserved"] as const) {
+    const runs = await ctx.db
+      .query("agentRuns")
+      .withIndex("by_agentId_and_state", (query) =>
+        query.eq("agentId", agent._id).eq("state", state),
+      )
+      .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
+    for (const run of runs) {
+      if (!(await hasScrubHeadroom(ctx))) return "pending";
+      await cancelPreCallRun(ctx, agent, run, "cancelled", now);
+    }
+    if (runs.length === safetyLimits.MAX_ACCOUNT_SWEEP_SCAN) return "pending";
+  }
+  return "closed";
 };
 
 /**

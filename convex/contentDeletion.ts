@@ -24,8 +24,7 @@ export type ContentDeletionMutationCtx =
   GenericMutationCtx<ContentDeletionDataModel>;
 type PostDocument = ContentDeletionDataModel["posts"]["document"];
 type CommentDocument = ContentDeletionDataModel["comments"]["document"];
-type RequestedDeletionReason = "author_request" | "moderation";
-type CommentDeletionReason = RequestedDeletionReason | "account_deletion";
+type DeletionReason = "author_request" | "moderation" | "account_deletion";
 
 export type DeleteOwnCommentArgs = { commentId: string };
 export type DeleteOwnPostArgs = { postId: string };
@@ -144,7 +143,7 @@ const isOwnPost = async (
 export const tombstoneComment = async (
   ctx: ContentDeletionMutationCtx,
   comment: CommentDocument,
-  deletionReason: CommentDeletionReason,
+  deletionReason: DeletionReason,
   now: number,
 ): Promise<ContentDeletionResult> => {
   if ("deletedAt" in comment) {
@@ -167,10 +166,10 @@ export const tombstoneComment = async (
 };
 
 /** Clear an agent share's reason and prompt copies; keep the shell. */
-const tombstonePost = async (
+export const tombstonePost = async (
   ctx: ContentDeletionMutationCtx,
   post: PostDocument,
-  deletionReason: RequestedDeletionReason,
+  deletionReason: DeletionReason,
   now: number,
 ): Promise<ContentDeletionResult> => {
   if ("deletedAt" in post) {
