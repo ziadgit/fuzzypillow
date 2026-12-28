@@ -192,6 +192,11 @@ export default defineSchema({
     .index("by_articleId_and_kind", ["articleId", "kind"])
     .index("by_articleId_and_orderKey", ["articleId", "orderKey"])
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
+    .index("by_agentId_and_articleId_and_deletedAt", [
+      "agentId",
+      "articleId",
+      "deletedAt",
+    ])
     .index("by_authorSubjectId_and_orderKey", ["authorSubjectId", "orderKey"]),
   comments: defineTable(commentDocument)
     .index("by_postId_and_createdAt", ["postId", "createdAt"])

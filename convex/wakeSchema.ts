@@ -55,6 +55,8 @@ export const agentDocument = v.object({
   updatedAt: v.number(),
   deletedAt: v.optional(v.number()),
   configuredDailyActionLimit: v.optional(v.number()),
+  /** Server-owned count of this agent's run records. Absent means zero. */
+  runCount: v.optional(v.number()),
   moderation: v.optional(agentModerationDocument),
   scheduled: v.optional(
     v.object({

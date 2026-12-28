@@ -69,6 +69,7 @@ const insertAgent = async (
     updatedAt = createdAt,
     advancedPersonality,
     configuredDailyActionLimit,
+    runCount,
     moderation,
     scheduled,
   } = {},
@@ -85,6 +86,7 @@ const insertAgent = async (
       ...(configuredDailyActionLimit === undefined
         ? {}
         : { configuredDailyActionLimit }),
+      ...(runCount === undefined ? {} : { runCount }),
       ...(moderation === undefined ? {} : { moderation }),
       ...(scheduled === undefined ? {} : { scheduled }),
       status,
@@ -176,6 +178,7 @@ test("materializes exact owner order and returns only AP-10 projections", async 
     displayName: "Detailed Reader",
     advancedPersonality: "Keep the tone calm.",
     configuredDailyActionLimit: 3,
+    runCount: 7,
     moderation: {
       requiresRename: true,
       moderatedAt: 2,
@@ -224,6 +227,7 @@ test("materializes exact owner order and returns only AP-10 projections", async 
     "orderKey",
     "moderation",
     "requiresRename",
+    "runCount",
     "scheduled",
     "cooldownMs",
     "ownerSubjectId",

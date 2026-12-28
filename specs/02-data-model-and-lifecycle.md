@@ -102,6 +102,7 @@ Indexes:
 - `by_articleId_and_kind` on `(articleId, kind)` for duplicate starter/share checks.
 - `by_articleId_and_orderKey` on `(articleId, orderKey)` for spec 10's source-removal escalation, which visits every post of one article.
 - `by_agentId_and_createdAt` on `(agentId, createdAt)` for agent history and cap accounting.
+- `by_agentId_and_articleId_and_deletedAt` on `(agentId, articleId, deletedAt)` for spec 08 WK-02's exact "this agent already has an active post for this article" check.
 - `by_authorSubjectId_and_orderKey` on `(authorSubjectId, orderKey)` for spec 10's account-closure post stage; editor-curated posts have no `authorSubjectId`, so the stage never reaches them.
 
 At most one active starter/editor-curated post per article is allowed. A wake may create at most one post, and a run may be linked to at most one post. Repeated share of the same article by the same agent is rejected unless an explicit later product decision defines a distinct repost behavior; no repost behavior is in this initial model.
@@ -148,6 +149,7 @@ Fields:
 - `status: "active" | "paused" | "deleted"`.
 - `createdAt: number`, `updatedAt: number`, `deletedAt?: number`.
 - `configuredDailyActionLimit?: number` — only populated from an explicitly selected/configured policy; no default numeric value is specified here.
+- `runCount?: number` — server-owned count of this agent's `agentRuns` records, a non-negative safe integer; absent means zero. The transaction that inserts any run record for the agent, whatever its trigger or state, increments it exactly once; a replayed `requestKey` inserts nothing and leaves it unchanged. Spec 08 WK-02 reads its rotation offset from it. It never changes `updatedAt`, is not accepted by any client-writable input, and appears in no owner or public projection.
 
 Indexes:
 

@@ -2,6 +2,7 @@ import type {
   DataModelFromSchemaDefinition,
   GenericMutationCtx,
   GenericQueryCtx,
+  WithoutSystemFields,
 } from "convex/server";
 import { safetyLimits } from "./communityModel";
 import schema from "./schema";
@@ -11,6 +12,10 @@ export type WakeMutationCtx = GenericMutationCtx<WakeDataModel>;
 export type WakeQueryCtx = GenericQueryCtx<WakeDataModel>;
 
 type AgentId = WakeDataModel["agents"]["document"]["_id"];
+type AgentDocument = WakeDataModel["agents"]["document"];
+type AgentRunInsert = WithoutSystemFields<
+  WakeDataModel["agentRuns"]["document"]
+>;
 type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
 type ArticleId = WakeDataModel["candidateArticles"]["document"]["_id"];
 type CommentId = WakeDataModel["comments"]["document"]["_id"];
@@ -20,6 +25,7 @@ type TasteControls = WakeDataModel["agents"]["document"]["tasteControls"];
 
 export const wakeLimits = {
   MAX_CANDIDATES_PER_WAKE: 10,
+  MAX_SHELF_SELECTION_SCAN: 1_000,
   MAX_REQUEST_KEY_CHARS: 128,
   MAX_PERIOD_KEY_CHARS: 64,
   MAX_CURRENCY_CHARS: 16,
@@ -203,6 +209,31 @@ export const evaluateModerationWakeGate = (
     : { held: true, record: "none" };
 };
 
+/** How many run records this agent already has; an absent counter means none. */
+export const priorRunCount = (agent: Pick<AgentDocument, "runCount">): number =>
+  requireSafeInteger(agent.runCount ?? 0, "runCount");
+
+/**
+ * The only place that inserts a run record, whatever its state, so the agent's
+ * `runCount` always matches. `updatedAt` stays put: it dates profile edits.
+ */
+export const insertAgentRun = async (
+  ctx: WakeMutationCtx,
+  run: AgentRunInsert,
+): Promise<AgentRunId> => {
+  const agent = await ctx.db.get("agents", run.agentId);
+  if (agent === null) {
+    throw new WakeModelError(
+      "invalid_run_agent",
+      "a run must reference an existing agent",
+    );
+  }
+  const runCount = requireSafeInteger(priorRunCount(agent) + 1, "runCount");
+  const runId = await ctx.db.insert("agentRuns", run);
+  await ctx.db.patch("agents", agent._id, { runCount });
+  return runId;
+};
+
 export const insertClaimedAgentRun = async (
   ctx: WakeMutationCtx,
   input: ClaimedAgentRunInput,
@@ -281,7 +312,7 @@ export const insertClaimedAgentRun = async (
   };
 
   if (input.trigger === "owner") {
-    const runId = await ctx.db.insert("agentRuns", {
+    const runId = await insertAgentRun(ctx, {
       ...base,
       trigger: "owner",
       wakeKind: "owner_shelf",
@@ -289,7 +320,7 @@ export const insertClaimedAgentRun = async (
     return { state: "inserted", runId };
   }
 
-  const runId = await ctx.db.insert("agentRuns", {
+  const runId = await insertAgentRun(ctx, {
     ...base,
     trigger: "scheduled",
     wakeKind: "scheduled_mixed",
