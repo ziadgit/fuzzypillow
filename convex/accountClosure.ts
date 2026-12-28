@@ -395,3 +395,122 @@ export const resumeAccountClosure = async (
   }
   return sweepAccountClosure(ctx, subjectId, now);
 };
+
+export type ProviderClosureStatus = Pick<
+  AccountClosure,
+  "state" | "identityClosure"
+>;
+
+export type ProviderDeletionResult =
+  | "completed"
+  | "already_closed"
+  | "failed"
+  | "unconfigured";
+
+export type ProviderClosureOutcome = ProviderDeletionResult | "unsupported";
+
+/** A provider that cannot delete accounts leaves `deleteAccount` out. */
+export type ProviderAccountCloser = {
+  deleteAccount?: (subjectId: string) => Promise<ProviderDeletionResult>;
+};
+
+const findClosure = async (
+  ctx: Pick<CommunityMutationCtx, "db">,
+  closureId: AccountClosure["_id"],
+  subjectId: string,
+): Promise<AccountClosure | null> => {
+  const closure = await ctx.db.get("accountClosures", closureId);
+  return closure?.subjectId === subjectId ? closure : null;
+};
+
+const providerStatus = ({
+  state,
+  identityClosure,
+}: AccountClosure): ProviderClosureStatus => ({ state, identityClosure });
+
+const awaitsProvider = (closure: ProviderClosureStatus): boolean =>
+  closure.state === "content_swept" && closure.identityClosure === "pending";
+
+/** This has no caller check: only server code may read a closure this way. */
+export const readProviderClosure = async (
+  ctx: Pick<CommunityMutationCtx, "db">,
+  closureId: AccountClosure["_id"],
+  subjectId: string,
+): Promise<ProviderClosureStatus | null> => {
+  const closure = await findClosure(ctx, closureId, subjectId);
+  return closure === null ? null : providerStatus(closure);
+};
+
+/**
+ * Record what the identity provider reported. A failure stays pending so it can
+ * be retried; a settled closure ignores any later outcome. This has no caller
+ * check: only server code that ran the deletion may call it.
+ */
+export const recordProviderClosure = async (
+  ctx: CommunityMutationCtx,
+  closureId: AccountClosure["_id"],
+  subjectId: string,
+  outcome: ProviderClosureOutcome,
+  now: number,
+): Promise<ProviderClosureStatus> => {
+  const closure = await findClosure(ctx, closureId, subjectId);
+  if (closure === null) {
+    throw new AccountClosureError(
+      "target_not_available",
+      "no closure was requested for this account",
+    );
+  }
+  if (!awaitsProvider(closure)) return providerStatus(closure);
+
+  if (outcome === "completed" || outcome === "already_closed") {
+    await ctx.db.patch("accountClosures", closure._id, {
+      state: "closed",
+      identityClosure: "completed",
+      lastErrorCode: undefined,
+      updatedAt: now,
+    });
+    return { state: "closed", identityClosure: "completed" };
+  }
+  if (outcome === "unsupported") {
+    await ctx.db.patch("accountClosures", closure._id, {
+      identityClosure: "unsupported",
+      lastErrorCode: undefined,
+      updatedAt: now,
+    });
+    return { state: "content_swept", identityClosure: "unsupported" };
+  }
+  await ctx.db.patch("accountClosures", closure._id, {
+    lastErrorCode:
+      outcome === "unconfigured"
+        ? "provider_unconfigured"
+        : "provider_closure_failed",
+    updatedAt: now,
+  });
+  return providerStatus(closure);
+};
+
+/**
+ * Ask the provider to delete the account once, and only when the content sweep
+ * is complete. If the outcome is never recorded, a retry finds the account
+ * already gone and settles the closure then.
+ */
+export const closeProviderAccount = async (
+  store: {
+    read: () => Promise<ProviderClosureStatus | null>;
+    record: (outcome: ProviderClosureOutcome) => Promise<ProviderClosureStatus>;
+  },
+  provider: ProviderAccountCloser,
+  subjectId: string,
+): Promise<ProviderClosureStatus | null> => {
+  const closure = await store.read();
+  if (closure === null || !awaitsProvider(closure)) return closure;
+  if (provider.deleteAccount === undefined) return store.record("unsupported");
+  let outcome: ProviderClosureOutcome;
+  try {
+    outcome = await provider.deleteAccount(subjectId);
+  } catch {
+    // The provider's error may carry private detail, so it is dropped here.
+    outcome = "failed";
+  }
+  return store.record(outcome);
+};

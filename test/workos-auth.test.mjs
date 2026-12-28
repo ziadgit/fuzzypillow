@@ -558,10 +558,10 @@ test("denies unauthorized admin and closure operations before provider calls", a
   );
   assert.deepEqual(
     await workosAuth.deleteWorkOsAccountForClosure._handler(
-      { runQuery: async () => false },
+      { ...actionContext, runQuery: async () => null },
       { subjectId, closureId: "local-closure-fixture" },
     ),
-    { status: "failed" },
+    null,
   );
   assert.equal(mutationCalls, 0);
 
@@ -576,23 +576,23 @@ test("denies unauthorized admin and closure operations before provider calls", a
       updatedAt: 1,
     }),
   );
-  assert.equal(
+  assert.deepEqual(
     await t.run((ctx) =>
       workosAuth.workOsClosureTarget._handler(ctx, {
         closureId,
         subjectId,
       }),
     ),
-    true,
+    { state: "closure_requested", identityClosure: "pending" },
   );
-  assert.equal(
+  assert.deepEqual(
     await t.run((ctx) =>
       workosAuth.workOsClosureTarget._handler(ctx, {
         closureId,
         subjectId: "user_01different",
       }),
     ),
-    false,
+    null,
   );
   assert.deepEqual(
     await t.mutation((ctx) =>
@@ -611,6 +611,7 @@ test("denies unauthorized admin and closure operations before provider calls", a
     "isWorkOsAdmin",
     "bootstrapStatus",
     "workOsClosureTarget",
+    "recordWorkOsClosureInternal",
   ]) {
     assert.equal(workosAuth[name].isInternal, true, name);
   }

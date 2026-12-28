@@ -74,7 +74,7 @@ Fields:
 - `identityClosure: "pending" | "completed" | "unsupported"`.
 - `progress: { stage: "not_started" | "human_comments" | "agent_comments" | "agent_posts" | "agents" | "suggestions_and_notes" | "mutes" | "admin_grants" | "prompt_copies" | "complete"; cursor?: string; processed: number }` — resumable sweep position; `processed` counts records completed in the current stage.
 - `requestedAt: number`, `updatedAt: number`.
-- `lastErrorCode?: string` — bounded operational code only; no provider response, token, email, or personal detail.
+- `lastErrorCode?: string` — bounded operational code only; no provider response, token, email, or personal detail. Provider closure uses `provider_closure_failed` (the deletion failed) or `provider_unconfigured` (the server has no provider configuration). Both leave `identityClosure: "pending"` for a retry, and a settled outcome clears the code.
 
 Index: `by_subjectId` for a transactional singleton lookup; the boundary enforces one closure row per subject. A closure row is never deleted during this milestone. `closure_requested` denies every write authenticated as the closed principal before the sweep; `content_swept` means fuzzypillow content is removed; `closed` additionally requires `identityClosure: "completed"`.
 

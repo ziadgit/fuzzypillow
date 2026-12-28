@@ -9,11 +9,19 @@ import {
 import { v } from "convex/values";
 import { AbusePolicyError } from "./abusePolicy";
 import {
+  closeProviderAccount,
+  readProviderClosure,
+  recordProviderClosure,
+  type ProviderClosureOutcome,
+  type ProviderClosureStatus,
+} from "./accountClosure";
+import {
   CommentCreationError,
   type CommentMutationCtx,
   type CreateCommentResult,
   createHumanComment as createHumanCommentBoundary,
 } from "./comments";
+import type { CommunityMutationCtx } from "./communityModel";
 import {
   bootstrapAvailability,
   ensureBootstrapAdminGrant,
@@ -27,14 +35,13 @@ import {
   type RoleStoreResult,
 } from "./identity";
 import {
+  createWorkOsAccountCloser,
   createWorkOsGateway,
   createWorkOsPkce,
   createWorkOsSignupUrl,
-  deleteWorkOsAccount,
   exchangeWorkOsCode,
   readRuntimeWorkOsConfig,
   refreshWorkOsSession,
-  type WorkOsClosureResult,
   workOsUserExists,
 } from "./workosProvider";
 import {
@@ -74,6 +81,19 @@ const adminReplacementResult = v.union(
   }),
   v.object({ allowed: v.literal(false), code: denialCode }),
 );
+
+const providerClosureStatus = v.object({
+  state: v.union(
+    v.literal("closure_requested"),
+    v.literal("content_swept"),
+    v.literal("closed"),
+  ),
+  identityClosure: v.union(
+    v.literal("pending"),
+    v.literal("completed"),
+    v.literal("unsupported"),
+  ),
+});
 
 const commentErrorCode = v.union(
   v.literal("unauthenticated"),
@@ -132,8 +152,13 @@ const replaceWorkOsAdminReference = makeFunctionReference<
 const workOsClosureTargetReference = makeFunctionReference<
   "query",
   { closureId: string; subjectId: string },
-  boolean
+  ProviderClosureStatus | null
 >("workosAuth:workOsClosureTarget");
+const recordWorkOsClosureReference = makeFunctionReference<
+  "mutation",
+  { closureId: string; subjectId: string; outcome: ProviderClosureOutcome },
+  ProviderClosureStatus
+>("workosAuth:recordWorkOsClosureInternal");
 
 const denied = { allowed: false, code: "denied" } as const;
 
@@ -268,11 +293,13 @@ export const bootstrapStatus = internalQueryGeneric({
 
 export const workOsClosureTarget = internalQueryGeneric({
   args: { closureId: v.id("accountClosures"), subjectId: v.string() },
-  returns: v.boolean(),
-  handler: async (ctx, args) => {
-    const closure = await ctx.db.get("accountClosures", args.closureId);
-    return closure?.subjectId === args.subjectId;
-  },
+  returns: v.union(v.null(), providerClosureStatus),
+  handler: async (ctx, args): Promise<ProviderClosureStatus | null> =>
+    readProviderClosure(
+      ctx as unknown as CommunityMutationCtx,
+      args.closureId,
+      args.subjectId,
+    ),
 });
 
 export const grantWorkOsAdmin = actionGeneric({
@@ -361,25 +388,45 @@ export const bootstrapFirstWorkOsAdmin = internalActionGeneric({
   },
 });
 
+/** Returns null when the closure id and subject do not name one closure. */
 export const deleteWorkOsAccountForClosure = internalActionGeneric({
   args: { closureId: v.id("accountClosures"), subjectId: v.string() },
-  returns: v.object({
-    status: v.union(
+  returns: v.union(v.null(), providerClosureStatus),
+  handler: async (ctx, args): Promise<ProviderClosureStatus | null> =>
+    closeProviderAccount(
+      {
+        read: () => ctx.runQuery(workOsClosureTargetReference, args),
+        record: (outcome) =>
+          ctx.runMutation(recordWorkOsClosureReference, { ...args, outcome }),
+      },
+      createWorkOsAccountCloser(() =>
+        createWorkOsGateway(readRuntimeWorkOsConfig()),
+      ),
+      args.subjectId,
+    ),
+});
+
+export const recordWorkOsClosureInternal = internalMutationGeneric({
+  args: {
+    closureId: v.id("accountClosures"),
+    subjectId: v.string(),
+    outcome: v.union(
       v.literal("completed"),
       v.literal("already_closed"),
       v.literal("failed"),
+      v.literal("unconfigured"),
+      v.literal("unsupported"),
     ),
-  }),
-  handler: async (ctx, args): Promise<WorkOsClosureResult> => {
-    if (!isWorkOsUserId(args.subjectId)) return { status: "failed" };
-    const matchesClosure = await ctx.runQuery(workOsClosureTargetReference, {
-      closureId: args.closureId,
-      subjectId: args.subjectId,
-    });
-    if (!matchesClosure) return { status: "failed" };
-    const config = readRuntimeWorkOsConfig();
-    return deleteWorkOsAccount(createWorkOsGateway(config), args.subjectId);
   },
+  returns: providerClosureStatus,
+  handler: async (ctx, args): Promise<ProviderClosureStatus> =>
+    recordProviderClosure(
+      ctx as CommunityMutationCtx,
+      args.closureId,
+      args.subjectId,
+      args.outcome,
+      Date.now(),
+    ),
 });
 
 export const grantWorkOsAdminInternal = internalMutationGeneric({

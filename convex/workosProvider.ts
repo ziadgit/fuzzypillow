@@ -1,4 +1,5 @@
 import { NotFoundException, WorkOS } from "@workos-inc/node";
+import type { ProviderAccountCloser } from "./accountClosure";
 import { isWorkOsClientId, isWorkOsUserId } from "./workosProtocol";
 import { readRuntimeWorkOsEnv } from "./workosRuntime";
 
@@ -298,3 +299,21 @@ export const deleteWorkOsAccount = async (
     return { status: isWorkOsNotFound(error) ? "already_closed" : "failed" };
   }
 };
+
+/** `connect` runs only when a deletion is due, so it may read the secret. */
+export const createWorkOsAccountCloser = (
+  connect: () => WorkOsGateway,
+): ProviderAccountCloser => ({
+  deleteAccount: async (subjectId) => {
+    if (!isWorkOsUserId(subjectId)) return "failed";
+    let gateway: WorkOsGateway;
+    try {
+      gateway = connect();
+    } catch (error) {
+      return error instanceof WorkOsConfigurationError
+        ? "unconfigured"
+        : "failed";
+    }
+    return (await deleteWorkOsAccount(gateway, subjectId)).status;
+  },
+});
