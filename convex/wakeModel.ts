@@ -3,6 +3,7 @@ import type {
   GenericMutationCtx,
   GenericQueryCtx,
 } from "convex/server";
+import { safetyLimits } from "./communityModel";
 import schema from "./schema";
 
 export type WakeDataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -13,6 +14,7 @@ type AgentId = WakeDataModel["agents"]["document"]["_id"];
 type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
 type ArticleId = WakeDataModel["candidateArticles"]["document"]["_id"];
 type CommentId = WakeDataModel["comments"]["document"]["_id"];
+type PostId = WakeDataModel["posts"]["document"]["_id"];
 type UsageAccountId = WakeDataModel["usageAccounts"]["document"]["_id"];
 type TasteControls = WakeDataModel["agents"]["document"]["tasteControls"];
 
@@ -22,6 +24,7 @@ export const wakeLimits = {
   MAX_PERIOD_KEY_CHARS: 64,
   MAX_CURRENCY_CHARS: 16,
   MAX_CONVERSATION_SOURCE_LOOKUP: 100,
+  MAX_COPY_SCRUB_TRANSACTION_BYTES: 8 * 1024 * 1024,
 } as const;
 
 export class WakeModelError extends Error {
@@ -272,6 +275,16 @@ export const insertClaimedAgentRun = async (
         runId,
         sourceCommentId,
         copyId: deriveConversationCopyId(runId, sourceCommentId),
+        createdAt: now,
+      });
+    }
+    const postIds = new Set(
+      materialized.payload.threads.map((thread) => thread.postId),
+    );
+    for (const postId of postIds) {
+      await ctx.db.insert("agentRunConversationPosts", {
+        runId,
+        postId,
         createdAt: now,
       });
     }
@@ -694,4 +707,94 @@ export const locateConversationSourceMappings = async (
     isDone: page.isDone,
     continueCursor: page.isDone ? null : page.continueCursor,
   };
+};
+
+/** `pending` means copies remain; repeating the same deletion continues. */
+export type PromptCopyScrubResult = "cleared" | "pending";
+
+const hasScrubHeadroom = async (ctx: WakeMutationCtx): Promise<boolean> => {
+  const { bytesRead, bytesWritten } = await ctx.meta.getTransactionMetrics();
+  return (
+    Math.max(bytesRead.used, bytesWritten.used) <
+    wakeLimits.MAX_COPY_SCRUB_TRANSACTION_BYTES
+  );
+};
+
+/**
+ * Remove retained copies of one deleted comment from run conversation payloads.
+ * Each finished copy drops its mapping row, so a repeat resumes where this
+ * stopped. The run's `updatedAt` stays put because stale-call recovery reads it.
+ */
+export const scrubCommentPromptCopies = async (
+  ctx: WakeMutationCtx,
+  commentId: CommentId,
+): Promise<PromptCopyScrubResult> => {
+  const mappings = () =>
+    ctx.db
+      .query("agentRunConversationSources")
+      .withIndex("by_sourceCommentId_and_createdAt", (query) =>
+        query.eq("sourceCommentId", commentId),
+      );
+  const page = await mappings().take(
+    safetyLimits.MAX_CONVERSATION_COPY_SCRUB_SCAN,
+  );
+  for (const mapping of page) {
+    if (!(await hasScrubHeadroom(ctx))) return "pending";
+    const run = await ctx.db.get("agentRuns", mapping.runId);
+    if (run?.trigger === "scheduled" && run.conversationPayload !== undefined) {
+      await ctx.db.patch("agentRuns", run._id, {
+        conversationPayload: {
+          ...run.conversationPayload,
+          threads: run.conversationPayload.threads.map((thread) => ({
+            ...thread,
+            recentComments: thread.recentComments.filter(
+              (copy) => copy.sourceCommentId !== commentId,
+            ),
+          })),
+        },
+        conversationCommentSourceIds: (
+          run.conversationCommentSourceIds ?? []
+        ).filter((sourceId) => sourceId !== commentId),
+      });
+    }
+    await ctx.db.delete("agentRunConversationSources", mapping._id);
+  }
+  return (await mappings().first()) === null ? "cleared" : "pending";
+};
+
+/**
+ * Clear retained title and reason copies of one deleted post. Its thread and
+ * copied comments stay: deleting a post never deletes the comments under it.
+ */
+export const scrubPostPromptCopies = async (
+  ctx: WakeMutationCtx,
+  postId: PostId,
+): Promise<PromptCopyScrubResult> => {
+  const mappings = () =>
+    ctx.db
+      .query("agentRunConversationPosts")
+      .withIndex("by_postId_and_createdAt", (query) =>
+        query.eq("postId", postId),
+      );
+  const page = await mappings().take(
+    safetyLimits.MAX_CONVERSATION_COPY_SCRUB_SCAN,
+  );
+  for (const mapping of page) {
+    if (!(await hasScrubHeadroom(ctx))) return "pending";
+    const run = await ctx.db.get("agentRuns", mapping.runId);
+    if (run?.trigger === "scheduled" && run.conversationPayload !== undefined) {
+      await ctx.db.patch("agentRuns", run._id, {
+        conversationPayload: {
+          ...run.conversationPayload,
+          threads: run.conversationPayload.threads.map((thread) => {
+            if (thread.postId !== postId) return thread;
+            const { reason: _reason, ...post } = thread.post;
+            return { ...thread, post: { ...post, title: "" } };
+          }),
+        },
+      });
+    }
+    await ctx.db.delete("agentRunConversationPosts", mapping._id);
+  }
+  return (await mappings().first()) === null ? "cleared" : "pending";
 };

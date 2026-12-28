@@ -298,3 +298,9 @@ export const agentRunConversationSourceDocument = v.object({
   copyId: v.string(),
   createdAt: v.number(),
 });
+
+export const agentRunConversationPostDocument = v.object({
+  runId: v.id("agentRuns"),
+  postId: v.id("posts"),
+  createdAt: v.number(),
+});

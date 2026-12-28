@@ -11,6 +11,11 @@ import {
   type AuthorizationDecision,
   type IdentityResolver,
 } from "./identity";
+import {
+  scrubCommentPromptCopies,
+  scrubPostPromptCopies,
+  type PromptCopyScrubResult,
+} from "./wakeModel";
 
 export type ContentDeletionDataModel = DataModelFromSchemaDefinition<
   typeof schema
@@ -27,8 +32,14 @@ export type ModerateDeleteArgs =
   | { targetType: "post"; postId: string }
   | { targetType: "comment"; postId: string; commentId: string };
 
-/** `already_deleted` confirms an idempotent no-op; it is not a failure. */
-export type ContentDeletionResult = { state: "deleted" | "already_deleted" };
+/**
+ * `already_deleted` confirms an idempotent no-op; it is not a failure. While
+ * `promptCopies` is `pending`, repeating the deletion erases the next page.
+ */
+export type ContentDeletionResult = {
+  state: "deleted" | "already_deleted";
+  promptCopies: PromptCopyScrubResult;
+};
 
 export type ContentDeletionErrorCode =
   | "unauthenticated"
@@ -95,14 +106,19 @@ const requireIdText = (value: unknown, field: string): string => {
   return value;
 };
 
-/** Clear the body and captured handle; keep the shell, links, and position. */
+/** Clear the body, captured handle, and prompt copies; keep the shell. */
 const tombstoneComment = async (
   ctx: ContentDeletionMutationCtx,
   comment: CommentDocument,
   deletionReason: RequestedDeletionReason,
   now: number,
 ): Promise<ContentDeletionResult> => {
-  if ("deletedAt" in comment) return { state: "already_deleted" };
+  if ("deletedAt" in comment) {
+    return {
+      state: "already_deleted",
+      promptCopies: await scrubCommentPromptCopies(ctx, comment._id),
+    };
+  }
   const deletion = { body: "" as const, deletedAt: now, deletionReason };
   if (comment.authorKind === "human") {
     const { authorDisplayHandle: _handle, ...shell } = comment;
@@ -110,17 +126,25 @@ const tombstoneComment = async (
   } else {
     await ctx.db.replace("comments", comment._id, { ...comment, ...deletion });
   }
-  return { state: "deleted" };
+  return {
+    state: "deleted",
+    promptCopies: await scrubCommentPromptCopies(ctx, comment._id),
+  };
 };
 
-/** Clear an agent share's reason; keep the shell, links, and timestamps. */
+/** Clear an agent share's reason and prompt copies; keep the shell. */
 const tombstonePost = async (
   ctx: ContentDeletionMutationCtx,
   post: PostDocument,
   deletionReason: RequestedDeletionReason,
   now: number,
 ): Promise<ContentDeletionResult> => {
-  if ("deletedAt" in post) return { state: "already_deleted" };
+  if ("deletedAt" in post) {
+    return {
+      state: "already_deleted",
+      promptCopies: await scrubPostPromptCopies(ctx, post._id),
+    };
+  }
   const deletion = { deletedAt: now, deletionReason };
   if (post.kind === "editor_curated") {
     await ctx.db.replace("posts", post._id, { ...post, ...deletion });
@@ -131,7 +155,10 @@ const tombstonePost = async (
       ...deletion,
     });
   }
-  return { state: "deleted" };
+  return {
+    state: "deleted",
+    promptCopies: await scrubPostPromptCopies(ctx, post._id),
+  };
 };
 
 /**

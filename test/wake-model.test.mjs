@@ -162,6 +162,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
       "modelControlState",
       "usageLimitAdjustments",
       "agentRunConversationSources",
+      "agentRunConversationPosts",
       "themeState",
       "themeVersions",
       "sourceSuggestions",
@@ -202,6 +203,9 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
   assert.deepEqual(indexNames("agentRunConversationSources"), [
     "by_sourceCommentId_and_createdAt",
     "by_runId_and_sourceCommentId",
+  ]);
+  assert.deepEqual(indexNames("agentRunConversationPosts"), [
+    "by_postId_and_createdAt",
   ]);
 
   const runType = tableByName(exported, "agentRuns").documentType;

@@ -35,7 +35,7 @@ Out of scope:
 - **DM-02 — Link-only shelf:** candidate records contain normalized source links, attribution, title/domain, a derived immutable `articlePublicId`, and bounded metadata only. **Test:** full-body/oversized metadata inputs are rejected and no fetch occurs.
 - **DM-03 — Canonical deduplication:** indexed transactional lookup prevents duplicate candidate articles across concurrent/repeated imports. **Test:** canonical-equivalent URLs produce one record.
 - **DM-15 — One published article identifier:** exactly one article identifier is published: the derived, immutable `articlePublicId` (first 16 lowercase hex characters of `SHA-256(canonicalUrl)`), stored at import, unique, collision-rejecting, and containing no URL material. Internal document ids stay internal and are never published. **Test:** derivation is deterministic, the same canonical URL always yields the same public id, a collision is rejected with a stable code, and public projections expose only `articlePublicId`.
-- **DM-16 — Locatable conversation copies:** every copied comment payload stored on a run carries a stable `copyId` and the `sourceCommentId` it was copied from, the distinct source ids are materialized in `conversationCommentSourceIds`, and copies MUST be locatable by that source id through an index so deletion and account-closure scrubs never require an unbounded scan. **Installed-backend translation:** Convex 1.52 cannot index members of an array, so the canonical lookup is the same-transaction `agentRunConversationSources` mapping row for each distinct `(runId, sourceCommentId)`; its `by_sourceCommentId_and_createdAt` index is the required lookup path. The denormalized `conversationCommentSourceIds` array remains the run's canonical source-id snapshot, but no lookup may scan that array or the full run collection. **Test:** a known source comment's copies are found by the mapping index and removed; no scrub requires a full-collection scan.
+- **DM-16 — Locatable conversation copies:** every copied comment payload stored on a run carries a stable `copyId` and the `sourceCommentId` it was copied from, the distinct source ids are materialized in `conversationCommentSourceIds`, and copies MUST be locatable by that source id through an index so deletion and account-closure scrubs never require an unbounded scan. **Installed-backend translation:** Convex 1.52 cannot index members of an array, so the canonical lookup is the same-transaction `agentRunConversationSources` mapping row for each distinct `(runId, sourceCommentId)`; its `by_sourceCommentId_and_createdAt` index is the required lookup path. The denormalized `conversationCommentSourceIds` array remains the run's canonical source-id snapshot, but no lookup may scan that array or the full run collection. Copied post titles and reasons are located the same way through `agentRunConversationPosts.by_postId_and_createdAt`. **Test:** a known source comment's copies are found by the mapping index and removed; no scrub requires a full-collection scan.
 - **DM-04 — Honest resumable import:** persisted batch state/counts/cursor support bounded resume without duplicate writes or overstated progress. **Test:** injected failure and resume preserve committed progress.
 - **DM-05 — Chronological attributed posts:** posts reference shelf records, preserve server timestamps, and distinguish editor-curated from AI/owner-attributed content. **Test:** starter post is idempotent and post ordering is stable.
 - **DM-06 — Safe comments:** comments are bounded plain text, reference an active post, have server-resolved authorship, and are idempotent where request retries are supported. **Test:** invalid, unauthorized, and deleted-post writes make no record.
@@ -202,7 +202,21 @@ Indexes:
 - `by_sourceCommentId_and_createdAt` on `(sourceCommentId, createdAt)` — the bounded lookup path for deletion and account-closure scrubs.
 - `by_runId_and_sourceCommentId` on `(runId, sourceCommentId)` — transactional lookup for one source within one run.
 
-The run payload and all of its mapping rows are written in the same transaction. Each distinct source id appears once per run; the mapping rows and the run's `conversationCommentSourceIds` array contain the same distinct set.
+The run payload and all of its mapping rows are written in the same transaction. Each distinct source id appears once per run; the mapping rows and the run's `conversationCommentSourceIds` array contain the same distinct set. Scrubbing a source comment removes its copied entry, its array id, and its mapping row together.
+
+### `agentRunConversationPosts`
+
+One indexed mapping row for every distinct post whose title/reason is copied into a scheduled run's conversation payload, written in the same transaction as the payload. Deleting the post clears those copies and removes the row, so a remaining row always marks a copy that is not yet scrubbed.
+
+Fields:
+
+- `runId: Id<"agentRuns">` — the run whose nested payload contains the copy.
+- `postId: Id<"posts">` — the post copied from.
+- `createdAt: number` — server timestamp used for deterministic lookup ordering.
+
+Index:
+
+- `by_postId_and_createdAt` on `(postId, createdAt)` — the bounded lookup path for post-deletion scrubs.
 
 ### `usageAccounts` and `usageReservations`
 

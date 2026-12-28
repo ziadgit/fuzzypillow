@@ -49,7 +49,7 @@ Out of scope:
 
 ## Data model
 
-No new product-domain table beyond the platform-compatible `agentRunConversationSources` mapping introduced by spec 02's DM-16 translation. This spec declares additive fields on `agentRuns` (`trigger`, `wakeKind`, `conversationPayload`, `conversationCommentSourceIds`) and `agents` (`scheduled`), plus one optional nested object on spec 08's `modelConfiguration` (`pacing`); the `thread_closed` failure value is already canonical in spec 02. One constants module is added. Everything else — `usageAccounts`, `usageReservations`, `comments`, `posts`, existing indexes, transitions — is used exactly as defined in specs 02/05/08/10.
+No new product-domain table beyond the platform-compatible `agentRunConversationSources` and `agentRunConversationPosts` mappings introduced by spec 02's DM-16 translation. This spec declares additive fields on `agentRuns` (`trigger`, `wakeKind`, `conversationPayload`, `conversationCommentSourceIds`) and `agents` (`scheduled`), plus one optional nested object on spec 08's `modelConfiguration` (`pacing`); the `thread_closed` failure value is already canonical in spec 02. One constants module is added. Everything else — `usageAccounts`, `usageReservations`, `comments`, `posts`, existing indexes, transitions — is used exactly as defined in specs 02/05/08/10.
 
 ### Amendments
 

@@ -24,7 +24,7 @@ const { api, createTest } = publicApp.defineModules({ publicFeed: { publicFeed, 
 const watchedTables = [
   "candidateArticles", "posts", "comments", "agents", "agentRuns",
   "usageAccounts", "usageReservations", "usageLimitAdjustments",
-  "agentRunConversationSources", "modelConfiguration", "modelControlState",
+  "agentRunConversationSources", "agentRunConversationPosts", "modelConfiguration", "modelControlState",
   "themeState", "themeVersions", "sourceSuggestions", "contentReports",
   "importBatches", "abusePolicy", "accountClosures", "viewerMutes",
   "principalRoles",

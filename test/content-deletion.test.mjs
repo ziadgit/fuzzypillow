@@ -285,6 +285,7 @@ test("clears free text and keeps the shell for every authorized deletion", async
     const before = await snapshot(t);
     assert.deepEqual(await run(t, operation, resolver, args), {
       state: "deleted",
+      promptCopies: "cleared",
     });
     const after = await snapshot(t);
     const { was, is } = singleChange(before, after, table, ids[key]);
@@ -301,6 +302,7 @@ test("clears free text and keeps the shell for every authorized deletion", async
     // Replaying through either path confirms the no-op and rewrites nothing.
     assert.deepEqual(await run(t, operation, resolver, args, now + 5), {
       state: "already_deleted",
+      promptCopies: "cleared",
     });
     assert.deepEqual(
       await run(
@@ -312,7 +314,7 @@ test("clears free text and keeps the shell for every authorized deletion", async
           : { targetType: "comment", postId: ids.editorPostId, ...own },
         now + 5,
       ),
-      { state: "already_deleted" },
+      { state: "already_deleted", promptCopies: "cleared" },
     );
     assert.deepEqual(await snapshot(t), after);
   }

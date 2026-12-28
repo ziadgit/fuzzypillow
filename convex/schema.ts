@@ -13,6 +13,7 @@ import {
 import { principalRoleDocument } from "./identitySchema";
 import {
   agentDocument,
+  agentRunConversationPostDocument,
   agentRunConversationSourceDocument,
   agentRunDocument,
   modelConfigurationDocument,
@@ -237,6 +238,8 @@ export default defineSchema({
       "createdAt",
     ])
     .index("by_runId_and_sourceCommentId", ["runId", "sourceCommentId"]),
+  agentRunConversationPosts: defineTable(agentRunConversationPostDocument)
+    .index("by_postId_and_createdAt", ["postId", "createdAt"]),
   themeState: defineTable(themeStateDocument).index("by_singletonKey", [
     "singletonKey",
   ]),

@@ -110,6 +110,7 @@ const snapshot = async (t) => {
     "modelConfiguration",
     "modelControlState",
     "agentRunConversationSources",
+    "agentRunConversationPosts",
     "themeState",
     "themeVersions",
     "sourceSuggestions",
