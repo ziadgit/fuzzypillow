@@ -147,6 +147,7 @@ test("defines the theme, source, report, import, and safety schema indexes", () 
   assert.deepEqual(indexNames("viewerMutes"), [
     "by_viewer_and_target",
     "by_viewer_and_createdAt",
+    "by_viewer_and_orderKey",
   ]);
 });
 
@@ -315,6 +316,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
 
   await t.mutation(async (ctx) =>
     ctx.db.insert("viewerMutes", {
+      orderKey: "mute-order",
       viewerSubjectId: "subject:reader",
       targetAgentId: agentId,
       createdAt: 1,
@@ -519,6 +521,7 @@ test("omits report, mute, policy, and closure data from public projections", asy
   );
   await t.mutation(async (ctx) =>
     ctx.db.insert("viewerMutes", {
+      orderKey: "mute-order",
       viewerSubjectId: "subject:private-viewer",
       targetAgentId: agentId,
       createdAt: 1,

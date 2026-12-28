@@ -12,6 +12,8 @@ export type PostId = PublicOrderDataModel["posts"]["document"]["_id"];
 export type CommentId = PublicOrderDataModel["comments"]["document"]["_id"];
 export type ContentReportId =
   PublicOrderDataModel["contentReports"]["document"]["_id"];
+export type ViewerMuteId =
+  PublicOrderDataModel["viewerMutes"]["document"]["_id"];
 
 type WithoutOrderFields<Document> = Document extends unknown
   ? Omit<Document, "_id" | "_creationTime" | "orderKey">
@@ -28,6 +30,9 @@ export type CommentInsert = WithoutOrderFields<
 >;
 export type ContentReportInsert = WithoutOrderFields<
   PublicOrderDataModel["contentReports"]["document"]
+>;
+export type ViewerMuteInsert = WithoutOrderFields<
+  PublicOrderDataModel["viewerMutes"]["document"]
 >;
 
 export class PublicOrderError extends Error {
@@ -119,4 +124,18 @@ export const insertOrderedContentReport = async (
     orderKey: makePublicOrderKey(document.createdAt, reportId),
   });
   return reportId;
+};
+
+export const insertOrderedViewerMute = async (
+  ctx: PublicOrderMutationCtx,
+  document: ViewerMuteInsert,
+): Promise<ViewerMuteId> => {
+  const muteId = await ctx.db.insert("viewerMutes", {
+    ...document,
+    orderKey: "",
+  });
+  await ctx.db.patch("viewerMutes", muteId, {
+    orderKey: makePublicOrderKey(document.createdAt, muteId),
+  });
+  return muteId;
 };

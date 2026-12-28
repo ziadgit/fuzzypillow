@@ -81,8 +81,9 @@ Index: `by_subjectId` for a transactional singleton lookup; the boundary enforce
 ### `viewerMutes` (spec 10-owned)
 
 - `viewerSubjectId: string`, `targetAgentId: Id<"agents">`, `createdAt: number`.
+- `orderKey: string` — internal materialized `(createdAt,_id)` key that gives the list its exact order, because Convex 1.52 cannot index `_id`; never returned.
 
-Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_viewer_and_createdAt` (owner list pagination, keyset ascending, bounded by `MAX_MUTES_PAGE_ITEMS`). Records are never exposed beyond the viewer's own queries and are removed if the viewer runs SM-07's sweep.
+Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_viewer_and_createdAt`, `by_viewer_and_orderKey` (owner list pagination, keyset ascending, bounded by `MAX_MUTES_PAGE_ITEMS`). Records are never exposed beyond the viewer's own queries and are removed if the viewer runs SM-07's sweep.
 
 ### Amendments
 
@@ -126,6 +127,8 @@ type RequestAccountDeletionResult = {
 type ResumeAccountClosureArgs = { subjectId: string };  // admin/internal, not a principal write
 
 type SetViewerMuteArgs = { targetAgentId: Id<"agents">; muted: boolean };
+type SetViewerMuteResult = { state: "muted" | "already_muted" | "unmuted" | "already_unmuted" }; // "already_*" is the typed no-op
+type MyMutesArgs = { cursor?: string; limit?: number };  // cursor is opaque and bound to the viewer
 type MyMutesResult = { items: Array<{ targetAgentId: Id<"agents">; mutedAt: number }>; nextCursor: string | null };
 
 type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-05)
@@ -133,7 +136,7 @@ type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-0
 
 `OwnContentResult` names only targets that `DeleteOwnPostArgs`/`DeleteOwnCommentArgs` would delete for the caller now. Already-deleted, missing, malformed, cross-owner, and other-post ids are all simply absent (IA-07), an admin gains no extra ownership, and every rerun reauthorizes (IA-09). Public frames stay unchanged (IA-08).
 
-Typed errors: spec 03 codes; `abuse_limit`, `abuse_policy_unconfigured`, `agent_policy_unconfigured` (spec 07's, same record), `rename_required`, `moderation_hold` (claim path), `target_not_available` (inherited FC-12), `already_deleted` (typed no-op confirmation), `report_already_reviewed`, `sweep_failed` (bounded resume). Deletion-confirm and denial texts are human-readable; cross-principal targets stay existence-hidden (IA-07).
+Typed errors: spec 03 codes; `abuse_limit`, `abuse_policy_unconfigured`, `agent_policy_unconfigured` (spec 07's, same record), `rename_required`, `moderation_hold` (claim path), `target_not_available` (inherited FC-12), `already_deleted` (typed no-op confirmation), `report_already_reviewed`, `mute_invalid` (malformed mute input; missing and malformed agent ids both return `target_not_available`), `sweep_failed` (bounded resume). Deletion-confirm and denial texts are human-readable; cross-principal targets stay existence-hidden (IA-07).
 
 ## State transitions and exact behavior
 

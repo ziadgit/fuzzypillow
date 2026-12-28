@@ -223,5 +223,6 @@ export const accountClosureDocument = v.union(
 export const viewerMuteDocument = v.object({
   viewerSubjectId: v.string(),
   targetAgentId: v.id("agents"),
+  orderKey: v.string(),
   createdAt: v.number(),
 });

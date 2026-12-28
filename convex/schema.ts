@@ -279,7 +279,8 @@ export default defineSchema({
   ]),
   viewerMutes: defineTable(viewerMuteDocument)
     .index("by_viewer_and_target", ["viewerSubjectId", "targetAgentId"])
-    .index("by_viewer_and_createdAt", ["viewerSubjectId", "createdAt"]),
+    .index("by_viewer_and_createdAt", ["viewerSubjectId", "createdAt"])
+    .index("by_viewer_and_orderKey", ["viewerSubjectId", "orderKey"]),
   principalRoles: defineTable(principalRoleDocument)
     .index("by_subjectId_and_role", ["subjectId", "role"])
     .index("by_state_and_createdAt", ["state", "createdAt"])

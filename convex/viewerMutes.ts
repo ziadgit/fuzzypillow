@@ -1,0 +1,240 @@
+import type {
+  DataModelFromSchemaDefinition,
+  GenericMutationCtx,
+  GenericQueryCtx,
+} from "convex/server";
+import { ConvexError } from "convex/values";
+import { fromHex, sha256, toHex } from "./agentProfileQueries";
+import { safetyLimits } from "./communityModel";
+import { requireReader, type IdentityResolver } from "./identity";
+import { insertOrderedViewerMute, makePublicOrderKey } from "./publicOrder";
+import schema from "./schema";
+
+export type ViewerMuteDataModel = DataModelFromSchemaDefinition<typeof schema>;
+export type ViewerMuteQueryCtx = GenericQueryCtx<ViewerMuteDataModel>;
+export type ViewerMuteMutationCtx = GenericMutationCtx<ViewerMuteDataModel>;
+type AgentId = ViewerMuteDataModel["agents"]["document"]["_id"];
+
+export type SetViewerMuteArgs = { targetAgentId: string; muted: boolean };
+export type SetViewerMuteResult = {
+  state: "muted" | "already_muted" | "unmuted" | "already_unmuted";
+};
+
+export type MyMutesArgs = { cursor?: string; limit?: number };
+export type MyMutesResult = {
+  items: Array<{ targetAgentId: AgentId; mutedAt: number }>;
+  nextCursor: string | null;
+};
+
+export type ViewerMuteErrorCode =
+  | "unauthenticated"
+  | "denied"
+  | "account_inactive"
+  | "mute_invalid"
+  | "target_not_available"
+  | "cursor_invalid"
+  | "limit_invalid";
+
+export class ViewerMuteError extends ConvexError<{
+  code: ViewerMuteErrorCode;
+  message: string;
+}> {
+  readonly code: ViewerMuteErrorCode;
+
+  constructor(code: ViewerMuteErrorCode, message: string) {
+    super({ code, message });
+    this.code = code;
+  }
+}
+
+function fail(code: ViewerMuteErrorCode, message: string): never {
+  throw new ViewerMuteError(code, message);
+}
+
+const MAX_ID_CHARS = 128;
+const MAX_CURSOR_CHARS = 1024;
+const IV_BYTES = 12;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const requireViewer = async (
+  ctx: ViewerMuteQueryCtx | ViewerMuteMutationCtx,
+  resolver: IdentityResolver,
+): Promise<string> => {
+  const decision = await requireReader(ctx, resolver);
+  if (!decision.allowed) {
+    fail(decision.code, "mute access is not authorized");
+  }
+  return decision.subjectId;
+};
+
+const cursorKey = async (viewerSubjectId: string): Promise<CryptoKey> =>
+  globalThis.crypto.subtle.importKey(
+    "raw",
+    await sha256(`fuzzypillow-mute-cursor-key-v1:${viewerSubjectId}`),
+    { name: "AES-GCM" },
+    false,
+    ["encrypt", "decrypt"],
+  );
+
+const encodeMuteCursor = async (
+  viewerSubjectId: string,
+  orderKey: string,
+): Promise<string> => {
+  const iv = new Uint8Array(
+    (
+      await sha256(`fuzzypillow-mute-cursor-iv-v1:${viewerSubjectId}:${orderKey}`)
+    ).slice(0, IV_BYTES),
+  );
+  const ciphertext = await globalThis.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    await cursorKey(viewerSubjectId),
+    new TextEncoder().encode(orderKey),
+  );
+  return toHex(iv) + toHex(new Uint8Array(ciphertext));
+};
+
+/** Only the viewer who received a cursor can use it; the row may be gone. */
+const decodeMuteCursor = async (
+  ctx: ViewerMuteQueryCtx,
+  viewerSubjectId: string,
+  cursor: unknown,
+): Promise<string> => {
+  const invalid = (): never =>
+    fail("cursor_invalid", "cursor is not a valid mute list cursor");
+  if (typeof cursor !== "string" || cursor.length > MAX_CURSOR_CHARS) {
+    return invalid();
+  }
+  const envelope = fromHex(cursor);
+  if (envelope === null || envelope.length <= IV_BYTES) return invalid();
+  let orderKey: string;
+  try {
+    orderKey = new TextDecoder().decode(
+      await globalThis.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: envelope.slice(0, IV_BYTES) },
+        await cursorKey(viewerSubjectId),
+        envelope.slice(IV_BYTES),
+      ),
+    );
+  } catch {
+    return invalid();
+  }
+  const match = /^([0-9]{16}):([^:]+)$/.exec(orderKey);
+  const createdAt = Number(match?.[1]);
+  const muteId =
+    match === null ? null : ctx.db.normalizeId("viewerMutes", match[2]!);
+  if (muteId === null || !Number.isSafeInteger(createdAt)) return invalid();
+  return makePublicOrderKey(createdAt, muteId);
+};
+
+const validateSetArgs = (
+  rawArgs: unknown,
+): { targetAgentId: unknown; muted: boolean } => {
+  if (
+    !isRecord(rawArgs) ||
+    Object.keys(rawArgs).some(
+      (key) => key !== "targetAgentId" && key !== "muted",
+    ) ||
+    typeof rawArgs.muted !== "boolean"
+  ) {
+    fail("mute_invalid", "mute input must name one agent and a muted flag");
+  }
+  return { targetAgentId: rawArgs.targetAgentId, muted: rawArgs.muted };
+};
+
+/**
+ * Mute or unmute one agent for the resolved viewer only. A paused or deleted
+ * agent stays a valid target because its published content remains visible.
+ * Unpublished until FP-026c adds the browser transport.
+ */
+export const setViewerMute = async (
+  ctx: ViewerMuteMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<SetViewerMuteResult> => {
+  const viewerSubjectId = await requireViewer(ctx, resolver);
+  if (!Number.isSafeInteger(now) || now < 0) {
+    fail("mute_invalid", "now must be a non-negative safe integer");
+  }
+  const { targetAgentId, muted } = validateSetArgs(rawArgs);
+  const agentId =
+    typeof targetAgentId === "string" && targetAgentId.length <= MAX_ID_CHARS
+      ? ctx.db.normalizeId("agents", targetAgentId)
+      : null;
+  if (agentId === null || (await ctx.db.get("agents", agentId)) === null) {
+    fail("target_not_available", "agent is not available");
+  }
+
+  const existing = await ctx.db
+    .query("viewerMutes")
+    .withIndex("by_viewer_and_target", (query) =>
+      query
+        .eq("viewerSubjectId", viewerSubjectId)
+        .eq("targetAgentId", agentId),
+    )
+    .unique();
+  if (muted) {
+    if (existing !== null) return { state: "already_muted" };
+    await insertOrderedViewerMute(ctx, {
+      viewerSubjectId,
+      targetAgentId: agentId,
+      createdAt: now,
+    });
+    return { state: "muted" };
+  }
+  if (existing === null) return { state: "already_unmuted" };
+  await ctx.db.delete("viewerMutes", existing._id);
+  return { state: "unmuted" };
+};
+
+/** The resolved viewer's own mutes, oldest first. */
+export const listMyMutes = async (
+  ctx: ViewerMuteQueryCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+): Promise<MyMutesResult> => {
+  const viewerSubjectId = await requireViewer(ctx, resolver);
+  const args = rawArgs === undefined ? {} : rawArgs;
+  if (
+    !isRecord(args) ||
+    Object.keys(args).some((key) => key !== "cursor" && key !== "limit")
+  ) {
+    fail("cursor_invalid", "mute list arguments are invalid");
+  }
+  const limit =
+    args.limit === undefined ? safetyLimits.MAX_MUTES_PAGE_ITEMS : args.limit;
+  if (
+    typeof limit !== "number" ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > safetyLimits.MAX_MUTES_PAGE_ITEMS
+  ) {
+    fail("limit_invalid", "limit must be a positive bounded integer");
+  }
+  const after =
+    args.cursor === undefined
+      ? null
+      : await decodeMuteCursor(ctx, viewerSubjectId, args.cursor);
+  const mutes = await ctx.db
+    .query("viewerMutes")
+    .withIndex("by_viewer_and_orderKey", (query) => {
+      const own = query.eq("viewerSubjectId", viewerSubjectId);
+      return after === null ? own : own.gt("orderKey", after);
+    })
+    .order("asc")
+    .take(limit + 1);
+  const page = mutes.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map((mute) => ({
+      targetAgentId: mute.targetAgentId,
+      mutedAt: mute.createdAt,
+    })),
+    nextCursor:
+      mutes.length > limit && last !== undefined
+        ? await encodeMuteCursor(viewerSubjectId, last.orderKey)
+        : null,
+  };
+};

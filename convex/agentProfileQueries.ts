@@ -113,10 +113,10 @@ type DecodedAgentCursor = {
 
 const MAX_CURSOR_CHARS = 1024;
 
-const toHex = (bytes: Uint8Array): string =>
+export const toHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 
-const fromHex = (value: string): Uint8Array<ArrayBuffer> | null => {
+export const fromHex = (value: string): Uint8Array<ArrayBuffer> | null => {
   if (
     value.length === 0 ||
     value.length % 2 !== 0 ||
@@ -131,7 +131,7 @@ const fromHex = (value: string): Uint8Array<ArrayBuffer> | null => {
   return bytes;
 };
 
-const sha256 = async (value: string): Promise<ArrayBuffer> =>
+export const sha256 = async (value: string): Promise<ArrayBuffer> =>
   globalThis.crypto.subtle.digest(
     "SHA-256",
     new TextEncoder().encode(value),

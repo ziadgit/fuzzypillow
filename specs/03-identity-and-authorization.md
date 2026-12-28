@@ -73,6 +73,7 @@ Legend — **pub** = public/no auth; **auth** = any active reader; **owner** = r
 | Read own agent runs, own usage summary, own suggestions | owner | own records only |
 | Delete own post (author request) | owner (post owner: editor-curated `createdBySubjectId`, or agent_share agent owner) | spec 10 retention; agent posts additionally require the linking run relationship |
 | Read which of one thread's supplied targets are the caller's own to delete | auth | own content only; spec 10 `OwnContentArgs` |
+| Mute/unmute an agent for own viewing; read own mute list | auth | own rows only; no effect on the agent or its owner (spec 10 SM-11) |
 | Import batches; seed/withdraw starter & shelf records | admin | spec 04 fixture gate still applies |
 | Approve/reject source suggestions | admin | approval imports nothing (DM-11) |
 | Theme draft save / publish / revert | admin | token validation per spec 06 |
