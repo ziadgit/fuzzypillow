@@ -138,6 +138,7 @@ const insertOwnerSurfaces = async (t, agentId) => {
       createdAt: 1,
     });
     const suggestionId = await ctx.db.insert("sourceSuggestions", {
+      orderKey: "suggestion-order",
       submittedBy: "subject:reader",
       submittedUrl: "https://example.net/source",
       status: "pending",
@@ -168,6 +169,7 @@ const insertMissingOwnerSurfaceIds = async (t, agentId, articleId, editorPostId)
       updatedAt: 2,
     });
     const suggestionId = await ctx.db.insert("sourceSuggestions", {
+      orderKey: "suggestion-order",
       submittedBy: "subject:reader",
       submittedUrl: "https://example.net/temporary-source",
       status: "pending",
@@ -822,6 +824,7 @@ test("never lands a guarded admin write when revocation races authorization", as
         revocationCommitted = true;
       }
       await transaction.ctx.db.insert("sourceSuggestions", {
+        orderKey: "suggestion-order",
         submittedBy: "subject:admin",
         submittedUrl: "https://example.net/guarded-write",
         status: "pending",

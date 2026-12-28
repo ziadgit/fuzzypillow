@@ -282,7 +282,7 @@ export const requireCommentAuthor = async (
   };
 };
 
-const findActiveAdminGrant = async (
+export const findActiveAdminGrant = async (
   ctx: IdentityReadContext,
   subjectId: string,
 ): Promise<PrincipalRole | null> =>

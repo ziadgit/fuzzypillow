@@ -5,6 +5,7 @@ import type {
 import schema from "./schema";
 import { canonicalizeUrl, importLimits } from "./catalog";
 import { withAbusePolicy } from "./abusePolicy";
+import { insertOrderedSourceSuggestion } from "./publicOrder";
 import {
   requireAdmin,
   requireReader,
@@ -262,7 +263,7 @@ export const submitSourceSuggestion = async (
     reader.subjectId,
     now,
     async () => {
-      const suggestionId = await ctx.db.insert("sourceSuggestions", {
+      const suggestionId = await insertOrderedSourceSuggestion(ctx, {
         submittedBy: reader.subjectId,
         submittedUrl: args.submittedUrl,
         ...(args.note === undefined ? {} : { note: args.note }),

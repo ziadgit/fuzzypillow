@@ -11,7 +11,10 @@ import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
+  insertOrderedContentReport,
   insertOrderedPost,
+  insertOrderedSourceSuggestion,
+  insertOrderedViewerMute,
 } from "../.artifacts/convex/publicOrder.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import {
@@ -906,10 +909,6 @@ test("the agent stage ends every owned agent and releases only pre-call holds", 
     after.agents.find((row) => row._id === paused).displayName,
     "Second margin",
   );
-
-  // The next stage has no runner yet, so another call must not pass it.
-  assert.equal((await sweep(t, now + 1)).stage, "suggestions_and_notes");
-  assert.deepEqual(await snapshot(t), after);
 });
 
 test("the cursor waits at an agent whose pre-call runs remain", async () => {
@@ -945,4 +944,272 @@ test("the cursor waits at an agent whose pre-call runs remain", async () => {
   const after = await snapshot(t);
   assert.equal(claimed(after), 0);
   assert.deepEqual(after.agents, middle.agents);
+});
+
+const suggest = (ctx, submittedBy, extra = {}) =>
+  insertOrderedSourceSuggestion(ctx, {
+    submittedBy,
+    submittedUrl: "https://example.org/suggested",
+    note: `${submittedBy} suggestion note`,
+    status: "pending",
+    createdAt: 100,
+    ...extra,
+  });
+const report = (ctx, postId, reporterSubjectId, extra = {}) =>
+  insertOrderedContentReport(ctx, {
+    targetType: "post",
+    postId,
+    reporterSubjectId,
+    reason: "other",
+    note: `${reporterSubjectId} report note`,
+    status: "pending",
+    createdAt: 100,
+    ...extra,
+  });
+const withoutNote = ({ note: _note, ...row }) => row;
+
+test("the notes stage withdraws pending suggestions and clears only own notes", async () => {
+  const t = makeTest();
+  const { postId } = await setup(t);
+  await t.mutation(async (ctx) => {
+    const reviewed = {
+      reviewedAt: 150,
+      reviewedBy: "subject:admin",
+      reviewNote: "Kept review note",
+    };
+    await suggest(ctx, leaver);
+    await suggest(ctx, leaver, { note: undefined });
+    await suggest(ctx, leaver, { status: "approved", ...reviewed });
+    await suggest(ctx, leaver, { status: "rejected", ...reviewed });
+    await suggest(ctx, leaver, { status: "withdrawn" });
+    await suggest(ctx, other);
+    // Reviewed by the leaver, but another principal's record.
+    await suggest(ctx, other, {
+      status: "rejected",
+      ...reviewed,
+      reviewedBy: leaver,
+    });
+    const resolution = {
+      reviewedAt: 150,
+      reviewedBy: "subject:admin",
+      resolutionNote: "Kept resolution note",
+    };
+    await report(ctx, postId, leaver);
+    await report(ctx, postId, leaver, { status: "reviewed", ...resolution });
+    await report(ctx, postId, leaver, { status: "dismissed", ...resolution });
+    await report(ctx, postId, other);
+  });
+  await skipTo(t, "suggestions_and_notes");
+  const before = await snapshot(t);
+  const sweptSuggestions = before.sourceSuggestions.map((row) =>
+    row.submittedBy === leaver
+      ? {
+          ...withoutNote(row),
+          status: row.status === "pending" ? "withdrawn" : row.status,
+        }
+      : row,
+  );
+
+  assert.deepEqual(await sweep(t), {
+    state: "closure_requested",
+    stage: "suggestions_and_notes",
+    processed: 5,
+  });
+  const middle = {
+    ...before,
+    sourceSuggestions: sweptSuggestions,
+    accountClosures: [
+      {
+        ...before.accountClosures[0],
+        progress: {
+          stage: "suggestions_and_notes",
+          cursor: "reports:",
+          processed: 5,
+        },
+        updatedAt: now,
+      },
+    ],
+  };
+  assert.deepEqual(await snapshot(t), middle);
+
+  assert.deepEqual(await sweep(t, now + 1), {
+    state: "closure_requested",
+    stage: "mutes",
+    processed: 0,
+  });
+  assert.deepEqual(await snapshot(t), {
+    ...middle,
+    contentReports: before.contentReports.map((row) =>
+      row.reporterSubjectId === leaver ? withoutNote(row) : row,
+    ),
+    accountClosures: [
+      {
+        ...before.accountClosures[0],
+        progress: { stage: "mutes", processed: 0 },
+        updatedAt: now + 1,
+      },
+    ],
+  });
+});
+
+test("the notes stage resumes exactly across both tables", async () => {
+  const t = makeTest();
+  const { postId } = await setup(t);
+  await t.mutation(async (ctx) => {
+    for (let index = 0; index < chunkSize + 2; index += 1) {
+      await suggest(ctx, leaver);
+      await report(ctx, postId, leaver);
+    }
+  });
+  await skipTo(t, "suggestions_and_notes");
+  const left = async () => {
+    const { sourceSuggestions, contentReports } = await snapshot(t);
+    return [sourceSuggestions, contentReports].map(
+      (rows) => rows.filter((row) => row.note !== undefined).length,
+    );
+  };
+  const failsUnchanged = async (failOnPatch) => {
+    const before = await snapshot(t);
+    await assert.rejects(
+      t.mutation((ctx) =>
+        sweepAccountClosure(wrapDb(ctx, { failOnPatch }), leaver, now),
+      ),
+      /injected failure/,
+    );
+    assert.deepEqual(await snapshot(t), before);
+  };
+
+  const total = chunkSize + 2;
+  for (const [failOnPatch, processed, remaining] of [
+    [chunkSize, chunkSize, [2, total]],
+    [2, total, [0, total]],
+    [chunkSize, total + chunkSize, [0, 2]],
+  ]) {
+    await failsUnchanged(failOnPatch);
+    assert.deepEqual(await sweep(t), {
+      state: "closure_requested",
+      stage: "suggestions_and_notes",
+      processed,
+    });
+    assert.deepEqual(await left(), remaining);
+  }
+  await failsUnchanged(2);
+  assert.equal((await resume(t, admin)).stage, "mutes");
+  assert.deepEqual(await left(), [0, 0]);
+});
+
+test("the mute stage removes only the closed principal's own mutes", async () => {
+  const t = makeTest();
+  const { agents } = await setup(t);
+  const mute = (ctx, viewerSubjectId, targetAgentId) =>
+    insertOrderedViewerMute(ctx, {
+      viewerSubjectId,
+      targetAgentId,
+      createdAt: 100,
+    });
+  await t.mutation(async (ctx) => {
+    await mute(ctx, other, agents[leaver]);
+    await mute(ctx, "subject:admin", agents[other]);
+    for (let index = 0; index < chunkSize + 1; index += 1) {
+      await mute(ctx, leaver, agents[other]);
+    }
+  });
+  await skipTo(t, "mutes");
+  const before = await snapshot(t);
+  const own = ({ viewerMutes }) =>
+    viewerMutes.filter((row) => row.viewerSubjectId === leaver).length;
+
+  // The last patch records the position, after every delete in the chunk.
+  await assert.rejects(
+    t.mutation((ctx) =>
+      sweepAccountClosure(wrapDb(ctx, { failOnPatch: 1 }), leaver, now),
+    ),
+    /injected failure/,
+  );
+  assert.deepEqual(await snapshot(t), before);
+
+  assert.deepEqual(await sweep(t), {
+    state: "closure_requested",
+    stage: "mutes",
+    processed: chunkSize,
+  });
+  assert.equal(own(await snapshot(t)), 1);
+  assert.equal((await resume(t, admin)).stage, "admin_grants");
+  assert.deepEqual(await snapshot(t), {
+    ...before,
+    viewerMutes: before.viewerMutes.filter(
+      (row) => row.viewerSubjectId !== leaver,
+    ),
+    accountClosures: [
+      {
+        ...before.accountClosures[0],
+        progress: { stage: "admin_grants", processed: 0 },
+        updatedAt: now,
+      },
+    ],
+  });
+});
+
+test("the grant stage revokes an active grant and keeps every role row", async () => {
+  for (const active of [true, false]) {
+    const t = makeTest();
+    await setup(t);
+    await t.mutation(async (ctx) => {
+      const grant = {
+        subjectId: leaver,
+        role: "admin",
+        grantSource: "admin_action",
+        grantedBy: "subject:admin",
+      };
+      await ctx.db.insert("principalRoles", {
+        ...grant,
+        state: "revoked",
+        createdAt: 2,
+        revokedAt: 3,
+        revokedBy: "subject:admin",
+      });
+      if (active) {
+        await ctx.db.insert("principalRoles", {
+          ...grant,
+          state: "active",
+          createdAt: 4,
+        });
+      }
+      await ctx.db.insert("principalRoles", {
+        ...grant,
+        subjectId: other,
+        grantedBy: leaver,
+        state: "active",
+        createdAt: 5,
+      });
+    });
+    await skipTo(t, "admin_grants");
+    const before = await snapshot(t);
+
+    assert.deepEqual(await sweep(t), {
+      state: "closure_requested",
+      stage: "prompt_copies",
+      processed: 0,
+    });
+    const after = await snapshot(t);
+    assert.deepEqual(after, {
+      ...before,
+      principalRoles: before.principalRoles.map((row) =>
+        row.subjectId === leaver && row.state === "active"
+          ? { ...row, state: "revoked", revokedAt: now, revokedBy: leaver }
+          : row,
+      ),
+      accountClosures: [
+        {
+          ...before.accountClosures[0],
+          progress: { stage: "prompt_copies", processed: 0 },
+          updatedAt: now,
+        },
+      ],
+    });
+
+    // The next stage has no runner yet, so another call must not pass it.
+    assert.equal((await sweep(t, now + 1)).stage, "prompt_copies");
+    assert.deepEqual(await snapshot(t), after);
+  }
 });

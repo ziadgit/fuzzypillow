@@ -256,6 +256,7 @@ export default defineSchema({
   sourceSuggestions: defineTable(sourceSuggestionDocument)
     .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_submittedBy_and_createdAt", ["submittedBy", "createdAt"])
+    .index("by_submittedBy_and_orderKey", ["submittedBy", "orderKey"])
     .index("by_submittedUrl", ["submittedUrl"])
     .index(
       "by_submittedBy_and_submittedUrl_and_status_and_createdAt",
@@ -271,6 +272,10 @@ export default defineSchema({
     .index("by_reporterSubjectId_and_createdAt", [
       "reporterSubjectId",
       "createdAt",
+    ])
+    .index("by_reporterSubjectId_and_orderKey", [
+      "reporterSubjectId",
+      "orderKey",
     ])
     .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_status_and_orderKey", ["status", "orderKey"])

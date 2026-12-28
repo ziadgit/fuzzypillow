@@ -31,6 +31,7 @@ export const themeVersionDocument = v.object({
 });
 
 export const sourceSuggestionDocument = v.object({
+  orderKey: v.string(),
   submittedBy: v.string(),
   submittedUrl: v.string(),
   note: v.optional(v.string()),

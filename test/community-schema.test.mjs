@@ -128,12 +128,14 @@ test("defines the theme, source, report, import, and safety schema indexes", () 
   assert.deepEqual(indexNames("sourceSuggestions"), [
     "by_status_and_createdAt",
     "by_submittedBy_and_createdAt",
+    "by_submittedBy_and_orderKey",
     "by_submittedUrl",
     "by_submittedBy_and_submittedUrl_and_status_and_createdAt",
   ]);
   assert.deepEqual(indexNames("contentReports"), [
     "by_reporter_and_target",
     "by_reporterSubjectId_and_createdAt",
+    "by_reporterSubjectId_and_orderKey",
     "by_status_and_createdAt",
     "by_status_and_orderKey",
     "by_postId",
@@ -324,6 +326,7 @@ test("enforces report target relationships and exact safety-amendment fields", a
   );
   await t.mutation(async (ctx) =>
     ctx.db.insert("sourceSuggestions", {
+      orderKey: "suggestion-order",
       submittedBy: "subject:reader",
       submittedUrl: "https://example.net/a-source",
       status: "pending",

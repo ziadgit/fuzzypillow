@@ -135,6 +135,7 @@ const insertActionRecord = (ctx, action, { postId, createdAt, marker = "one" }) 
     });
   }
   return ctx.db.insert("sourceSuggestions", {
+    orderKey: "suggestion-order",
     submittedBy: subjectId,
     submittedUrl: `https://example.com/suggestion-${marker}`,
     status: "pending",

@@ -144,6 +144,7 @@ const setup = (t) =>
       createdAt: 110,
     });
     const suggestionId = await ctx.db.insert("sourceSuggestions", {
+      orderKey: "suggestion-order",
       submittedBy: leaver,
       submittedUrl: "https://example.org/suggested",
       note: "A private note.",

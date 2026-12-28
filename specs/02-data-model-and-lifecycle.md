@@ -307,6 +307,7 @@ Indexes:
 
 - `by_status_and_createdAt` for review queue.
 - `by_submittedBy_and_createdAt` for user history.
+- `by_submittedBy_and_orderKey` on `(submittedBy, orderKey)` for spec 10's account-closure notes stage, where `orderKey` is the internal materialized `(createdAt, _id)` key.
 - `by_submittedUrl` for duplicate suggestion checks.
 
 Repeated submission by the same user of an equivalent pending URL returns the existing pending suggestion. A suggestion submitted by another user may be linked to an existing pending suggestion without revealing private submitter details. Approval/rejection is terminal for that suggestion; a new suggestion requires a new explicit submission.

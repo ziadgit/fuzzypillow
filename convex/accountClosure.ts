@@ -8,6 +8,7 @@ import {
 import { tombstoneComment, tombstonePost } from "./contentDeletion";
 import {
   IDENTITY_DENIALS,
+  findActiveAdminGrant,
   identityLimits,
   requireAdmin,
   resolveIdentity,
@@ -174,6 +175,95 @@ const sweepAgents: StageRunner = async (ctx, subjectId, cursor, now) => {
   );
 };
 
+const REPORTS_CURSOR = "reports:";
+
+/** Only pending suggestions change status; a decided one keeps its outcome. */
+const sweepSuggestions: StageRunner = async (ctx, subjectId, cursor) => {
+  const page = await ctx.db
+    .query("sourceSuggestions")
+    .withIndex("by_submittedBy_and_orderKey", (query) => {
+      const scoped = query.eq("submittedBy", subjectId);
+      return cursor === undefined ? scoped : scoped.gt("orderKey", cursor);
+    })
+    .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
+  return sweepPage(ctx, page, cursor, async (suggestion) => {
+    if (suggestion.status === "pending" || suggestion.note !== undefined) {
+      await ctx.db.patch("sourceSuggestions", suggestion._id, {
+        note: undefined,
+        ...(suggestion.status === "pending" ? { status: "withdrawn" } : {}),
+      });
+    }
+    return true;
+  });
+};
+
+const sweepReportNotes: StageRunner = async (ctx, subjectId, cursor) => {
+  const page = await ctx.db
+    .query("contentReports")
+    .withIndex("by_reporterSubjectId_and_orderKey", (query) => {
+      const scoped = query.eq("reporterSubjectId", subjectId);
+      return cursor === undefined ? scoped : scoped.gt("orderKey", cursor);
+    })
+    .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
+  return sweepPage(ctx, page, cursor, async (report) => {
+    if (report.note !== undefined) {
+      await ctx.db.patch("contentReports", report._id, { note: undefined });
+    }
+    return true;
+  });
+};
+
+/**
+ * One table per chunk. The cursor is a suggestion's order key until that table
+ * is finished, then `REPORTS_CURSOR` followed by a report's order key.
+ */
+const sweepSuggestionsAndNotes: StageRunner = async (
+  ctx,
+  subjectId,
+  cursor,
+  now,
+) => {
+  if (!cursor?.startsWith(REPORTS_CURSOR)) {
+    const chunk = await sweepSuggestions(ctx, subjectId, cursor, now);
+    return chunk.done
+      ? { ...chunk, cursor: REPORTS_CURSOR, done: false }
+      : chunk;
+  }
+  const chunk = await sweepReportNotes(
+    ctx,
+    subjectId,
+    cursor.slice(REPORTS_CURSOR.length),
+    now,
+  );
+  return { ...chunk, cursor: `${REPORTS_CURSOR}${chunk.cursor ?? ""}` };
+};
+
+const sweepMutes: StageRunner = async (ctx, subjectId, cursor) => {
+  const page = await ctx.db
+    .query("viewerMutes")
+    .withIndex("by_viewer_and_orderKey", (query) => {
+      const scoped = query.eq("viewerSubjectId", subjectId);
+      return cursor === undefined ? scoped : scoped.gt("orderKey", cursor);
+    })
+    .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
+  return sweepPage(ctx, page, cursor, async (mute) => {
+    await ctx.db.delete("viewerMutes", mute._id);
+    return true;
+  });
+};
+
+/** The closing principal asked for this, so the audit names them as revoker. */
+const sweepAdminGrants: StageRunner = async (ctx, subjectId, _cursor, now) => {
+  const grant = await findActiveAdminGrant(ctx, subjectId);
+  if (grant === null) return { processed: 0, done: true };
+  await ctx.db.patch("principalRoles", grant._id, {
+    state: "revoked",
+    revokedAt: now,
+    revokedBy: subjectId,
+  });
+  return { processed: 1, done: true };
+};
+
 /** A stage without a runner leaves the closure where it is. */
 const sweepStages: Partial<
   Record<
@@ -185,6 +275,9 @@ const sweepStages: Partial<
   agent_comments: { run: sweepComments("agent"), next: "agent_posts" },
   agent_posts: { run: sweepAgentPosts, next: "agents" },
   agents: { run: sweepAgents, next: "suggestions_and_notes" },
+  suggestions_and_notes: { run: sweepSuggestionsAndNotes, next: "mutes" },
+  mutes: { run: sweepMutes, next: "admin_grants" },
+  admin_grants: { run: sweepAdminGrants, next: "prompt_copies" },
 };
 
 /**
