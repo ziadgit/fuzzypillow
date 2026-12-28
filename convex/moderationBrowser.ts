@@ -5,6 +5,7 @@ import {
   deleteOwnComment as deleteOwnCommentBoundary,
   deleteOwnPost as deleteOwnPostBoundary,
   moderateDelete as moderateDeleteBoundary,
+  readOwnContent,
   type ContentDeletionMutationCtx,
 } from "./contentDeletion";
 import {
@@ -13,6 +14,7 @@ import {
   type ReportReviewMutationCtx,
   type ReportReviewQueryCtx,
 } from "./reportReview";
+import type { IdentityReadContext } from "./identity";
 import { workOsIdentityResolver } from "./workosIdentity";
 
 const deletionFields = {
@@ -103,6 +105,23 @@ export const reviewReport = mutationGeneric({
         workOsIdentityResolver,
         args,
         Date.now(),
+      ),
+    ),
+});
+
+/** Which of one thread's supplied targets the caller may delete as their own. */
+export const ownContent = queryGeneric({
+  args: v.object({ postId: v.any(), commentIds: v.any() }),
+  returns: v.object({
+    canDeletePost: v.boolean(),
+    deletableCommentIds: v.array(v.id("comments")),
+  }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      readOwnContent(
+        ctx as unknown as IdentityReadContext,
+        workOsIdentityResolver,
+        args,
       ),
     ),
 });

@@ -10,6 +10,7 @@ type reviewArgs = {
   resolutionNote: string,
   action?: reviewAction,
 }
+type ownContentArgs = {postId: string, commentIds: array<string>}
 type commentArgs = {commentId: string}
 type postArgs = {postId: string}
 type moderateArgs = {targetType: string, postId: string, commentId?: string}
@@ -29,6 +30,9 @@ type reportPage = ReadingRoomDomain.page<reportItem>
 
 /** `already_deleted` is a confirmed no-op; `pending` copies need a repeat. */
 type deletionResult = {state: string, promptCopies: string}
+
+/** The supplied thread targets the signed-in reader may delete as their own. */
+type ownContent = {canDeletePost: bool, deletableCommentIds: array<string>}
 
 type reviewActionResult = {kind: string, state: string, promptCopies?: string}
 type reviewResult = {status: string, action?: reviewActionResult}
@@ -77,6 +81,12 @@ type moderationSource = {
     (reportPage => unit),
     (moderationFailure => unit),
   ) => unsubscribe,
+  subscribeOwnContent: (
+    string,
+    array<string>,
+    (ownContent => unit),
+    (moderationFailure => unit),
+  ) => unsubscribe,
   reviewReport: (string, disposition, string) => promise<moderationResult<reviewResult>>,
   deleteOwnComment: string => promise<moderationResult<deletionResult>>,
   deleteOwnPost: string => promise<moderationResult<deletionResult>>,
@@ -97,6 +107,14 @@ external makeFunctionReference: string => functionReference = "makeFunctionRefer
   functionReference,
   queueArgs,
   (reportPage => unit),
+  (convexError => unit),
+) => unsubscribe = "onUpdate"
+
+@send external convexOnUpdateOwnContent: (
+  convexClient,
+  functionReference,
+  ownContentArgs,
+  (ownContent => unit),
   (convexError => unit),
 ) => unsubscribe = "onUpdate"
 
@@ -189,79 +207,118 @@ let settle = (request: promise<'value>): promise<moderationResult<'value>> =>
   )
 
 /**
+ * Keep one private query live only while signed in. Sign-out or lost access
+ * replaces its last frame with `empty` before reporting the reason.
+ */
+let subscribePrivate = (
+  ~subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,
+  ~openQuery: ('frame => unit, convexError => unit) => unsubscribe,
+  ~empty: 'frame,
+  onFrame: 'frame => unit,
+  onError: moderationFailure => unit,
+): unsubscribe => {
+  let closed = ref(false)
+  let stopLive: ref<option<unsubscribe>> = ref(None)
+  // Frames from a stopped subscription carry an older generation.
+  let generation = ref(0)
+
+  let clear = (failure: moderationFailure) => {
+    onFrame(empty)
+    onError(failure)
+  }
+  let stop = () => {
+    generation := generation.contents + 1
+    switch stopLive.contents {
+    | Some(stopQuery) => stopQuery()
+    | None => ()
+    }
+    stopLive := None
+  }
+  let start = () => {
+    let opened = generation.contents
+    let isCurrent = () => !closed.contents && generation.contents == opened
+    stopLive :=
+      Some(
+        openQuery(
+          frame =>
+            if isCurrent() {
+              onFrame(frame)
+            },
+          error =>
+            if isCurrent() {
+              let failure = failureFromConvexError(error)
+              switch failure.kind {
+              | Unauthenticated | Denied | AccountInactive => clear(failure)
+              | _ => onError(failure)
+              }
+            },
+        ),
+      )
+  }
+  let stopAuth = subscribeAuth(status =>
+    if !closed.contents {
+      switch (status, stopLive.contents) {
+      | (WorkOsSession.SignedIn, Some(_)) => ()
+      | (WorkOsSession.SignedIn, None) => start()
+      | _ =>
+        stop()
+        clear(failureOf(Unauthenticated))
+      }
+    }
+  )
+  () => {
+    closed := true
+    stopAuth()
+    stop()
+  }
+}
+
+/**
  * Browser transport for report review and content deletion. Requests carry no
- * identity, role, or agent field. The queue is live only while signed in: it
- * replaces private frames with an empty page on sign-out or lost access.
+ * identity, role, or agent field. The queue and the own-content read are live
+ * only while signed in.
  */
 let makeConvexModerationSource = (
   client: convexClient,
   ~subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,
 ): moderationSource => {
   let queueReference = makeFunctionReference("moderationBrowser:reportQueue")
+  let ownContentReference = makeFunctionReference("moderationBrowser:ownContent")
   let reviewReference = makeFunctionReference("moderationBrowser:reviewReport")
   let deleteCommentReference = makeFunctionReference("moderationBrowser:deleteOwnComment")
   let deletePostReference = makeFunctionReference("moderationBrowser:deleteOwnPost")
   let moderateReference = makeFunctionReference("moderationBrowser:moderateDelete")
   {
-    subscribeReportQueue: (cursor, onPage, onError) => {
-      let closed = ref(false)
-      let stopLive: ref<option<unsubscribe>> = ref(None)
-      // Frames from a stopped subscription carry an older generation.
-      let generation = ref(0)
-
-      let clear = (failure: moderationFailure) => {
-        onPage({items: [], nextCursor: Null.null})
-        onError(failure)
-      }
-      let stop = () => {
-        generation := generation.contents + 1
-        switch stopLive.contents {
-        | Some(stopQuery) => stopQuery()
-        | None => ()
-        }
-        stopLive := None
-      }
-      let start = () => {
-        let opened = generation.contents
-        let isCurrent = () => !closed.contents && generation.contents == opened
-        stopLive :=
-          Some(
-            convexOnUpdateReportQueue(
-              client,
-              queueReference,
-              {cursor: ?cursor},
-              page =>
-                if isCurrent() {
-                  onPage(page)
-                },
-              error =>
-                if isCurrent() {
-                  let failure = failureFromConvexError(error)
-                  switch failure.kind {
-                  | Unauthenticated | Denied | AccountInactive => clear(failure)
-                  | _ => onError(failure)
-                  }
-                },
-            ),
-          )
-      }
-      let stopAuth = subscribeAuth(status =>
-        if !closed.contents {
-          switch (status, stopLive.contents) {
-          | (WorkOsSession.SignedIn, Some(_)) => ()
-          | (WorkOsSession.SignedIn, None) => start()
-          | _ =>
-            stop()
-            clear(failureOf(Unauthenticated))
-          }
-        }
-      )
-      () => {
-        closed := true
-        stopAuth()
-        stop()
-      }
-    },
+    subscribeReportQueue: (cursor, onPage, onError) =>
+      subscribePrivate(
+        ~subscribeAuth,
+        ~openQuery=(onFrame, onFailure) =>
+          convexOnUpdateReportQueue(
+            client,
+            queueReference,
+            {cursor: ?cursor},
+            onFrame,
+            onFailure,
+          ),
+        ~empty={ReadingRoomDomain.items: [], nextCursor: Null.null},
+        onPage,
+        onError,
+      ),
+    subscribeOwnContent: (postId, commentIds, onContent, onError) =>
+      subscribePrivate(
+        ~subscribeAuth,
+        ~openQuery=(onFrame, onFailure) =>
+          convexOnUpdateOwnContent(
+            client,
+            ownContentReference,
+            {postId, commentIds},
+            onFrame,
+            onFailure,
+          ),
+        ~empty={canDeletePost: false, deletableCommentIds: []},
+        onContent,
+        onError,
+      ),
     reviewReport: (reportId, disposition, resolutionNote) =>
       settle(
         convexReviewReport(

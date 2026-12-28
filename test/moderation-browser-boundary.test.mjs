@@ -237,9 +237,10 @@ afterEach(() => {
 test("publishes only the closed moderation surface", () => {
   assert.deepEqual(
     Object.keys(moderationBrowser).sort(),
-    ["reportQueue", ...mutations].sort(),
+    ["ownContent", "reportQueue", ...mutations].sort(),
   );
   const fields = {
+    ownContent: ["commentIds", "postId"],
     reportQueue: ["cursor", "limit"],
     reviewReport: ["action", "disposition", "reportId", "resolutionNote"],
     deleteOwnComment: ["commentId"],

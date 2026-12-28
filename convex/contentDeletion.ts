@@ -5,12 +5,12 @@ import type {
 import schema from "./schema";
 import {
   requireAdmin,
-  requireCommentOwner,
-  requirePostOwner,
   requireReader,
   type AuthorizationDecision,
+  type IdentityReadContext,
   type IdentityResolver,
 } from "./identity";
+import { surfaceLimits } from "./publicFeed";
 import {
   scrubCommentPromptCopies,
   scrubPostPromptCopies,
@@ -39,6 +39,12 @@ export type ModerateDeleteArgs =
 export type ContentDeletionResult = {
   state: "deleted" | "already_deleted";
   promptCopies: PromptCopyScrubResult;
+};
+
+/** What the resolved principal may delete among one thread's supplied ids. */
+export type OwnContentResult = {
+  canDeletePost: boolean;
+  deletableCommentIds: CommentDocument["_id"][];
 };
 
 export type ContentDeletionErrorCode =
@@ -104,6 +110,33 @@ const requireIdText = (value: unknown, field: string): string => {
     fail("deletion_invalid", `${field} must be a bounded string`);
   }
   return value;
+};
+
+/** Only human comments are deletable by their author. */
+const isOwnComment = (
+  comment: CommentDocument | null,
+  subjectId: string,
+): comment is CommentDocument =>
+  comment !== null &&
+  comment.authorKind === "human" &&
+  comment.authorSubjectId === subjectId;
+
+/** A share also needs the linked run that created it. */
+const isOwnPost = async (
+  ctx: IdentityReadContext,
+  post: PostDocument,
+  subjectId: string,
+): Promise<boolean> => {
+  if (post.kind === "editor_curated") {
+    return post.createdBySubjectId === subjectId;
+  }
+  const agent = await ctx.db.get("agents", post.agentId);
+  if (agent?.ownerSubjectId !== subjectId) return false;
+  const run = await ctx.db
+    .query("agentRuns")
+    .withIndex("by_postId", (query) => query.eq("postId", post._id))
+    .first();
+  return run?.agentId === post.agentId;
 };
 
 /** Clear the body, captured handle, and prompt copies; keep the shell. */
@@ -172,19 +205,17 @@ export const deleteOwnComment = async (
   rawArgs: unknown,
   now: number,
 ): Promise<ContentDeletionResult> => {
-  assertAllowed(await requireReader(ctx, resolver));
+  const reader = await requireReader(ctx, resolver);
+  assertAllowed(reader);
   requireNow(now);
   const args = requireExactFields(rawArgs, ["commentId"]);
   const commentId = ctx.db.normalizeId(
     "comments",
     requireIdText(args.commentId, "commentId"),
   );
-  if (commentId === null) {
-    fail("denied", "content deletion is not authorized");
-  }
-  assertAllowed(await requireCommentOwner(ctx, resolver, commentId));
-  const comment = await ctx.db.get("comments", commentId);
-  if (comment === null || comment.authorKind !== "human") {
+  const comment =
+    commentId === null ? null : await ctx.db.get("comments", commentId);
+  if (!isOwnComment(comment, reader.subjectId)) {
     fail("denied", "content deletion is not authorized");
   }
   return tombstoneComment(ctx, comment, "author_request", now);
@@ -200,31 +231,69 @@ export const deleteOwnPost = async (
   rawArgs: unknown,
   now: number,
 ): Promise<ContentDeletionResult> => {
-  assertAllowed(await requireReader(ctx, resolver));
+  const reader = await requireReader(ctx, resolver);
+  assertAllowed(reader);
   requireNow(now);
   const args = requireExactFields(rawArgs, ["postId"]);
   const postId = ctx.db.normalizeId(
     "posts",
     requireIdText(args.postId, "postId"),
   );
-  if (postId === null) {
+  const post = postId === null ? null : await ctx.db.get("posts", postId);
+  if (post === null || !(await isOwnPost(ctx, post, reader.subjectId))) {
     fail("denied", "content deletion is not authorized");
-  }
-  assertAllowed(await requirePostOwner(ctx, resolver, postId));
-  const post = await ctx.db.get("posts", postId);
-  if (post === null) {
-    fail("denied", "content deletion is not authorized");
-  }
-  if (post.kind === "agent_share") {
-    const run = await ctx.db
-      .query("agentRuns")
-      .withIndex("by_postId", (query) => query.eq("postId", postId))
-      .first();
-    if (run === null || run.agentId !== post.agentId) {
-      fail("denied", "content deletion is not authorized");
-    }
   }
   return tombstonePost(ctx, post, "author_request", now);
+};
+
+/**
+ * Report which of one thread's supplied targets `deleteOwnPost` and
+ * `deleteOwnComment` would delete for the resolved principal. Every other id,
+ * including a missing or malformed one, is simply absent from the answer.
+ */
+export const readOwnContent = async (
+  ctx: IdentityReadContext,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+): Promise<OwnContentResult> => {
+  const reader = await requireReader(ctx, resolver);
+  assertAllowed(reader);
+  const args = requireExactFields(rawArgs, ["postId", "commentIds"]);
+  if (
+    !Array.isArray(args.commentIds) ||
+    args.commentIds.length > surfaceLimits.MAX_THREAD_PAGE_ITEMS
+  ) {
+    fail("deletion_invalid", "commentIds must be a bounded list");
+  }
+  const isIdText = (value: unknown): value is string =>
+    typeof value === "string" && value.length <= MAX_ID_CHARS;
+
+  const postId = isIdText(args.postId)
+    ? ctx.db.normalizeId("posts", args.postId)
+    : null;
+  const post = postId === null ? null : await ctx.db.get("posts", postId);
+  if (post === null) return { canDeletePost: false, deletableCommentIds: [] };
+
+  const deletableCommentIds: CommentDocument["_id"][] = [];
+  for (const rawId of new Set<unknown>(args.commentIds)) {
+    const commentId = isIdText(rawId)
+      ? ctx.db.normalizeId("comments", rawId)
+      : null;
+    const comment =
+      commentId === null ? null : await ctx.db.get("comments", commentId);
+    if (
+      isOwnComment(comment, reader.subjectId) &&
+      comment.postId === post._id &&
+      !("deletedAt" in comment)
+    ) {
+      deletableCommentIds.push(comment._id);
+    }
+  }
+  return {
+    canDeletePost:
+      !("deletedAt" in post) && (await isOwnPost(ctx, post, reader.subjectId)),
+    deletableCommentIds,
+  };
 };
 
 /** Proactively delete any post or comment as an active admin; no report needed. */
