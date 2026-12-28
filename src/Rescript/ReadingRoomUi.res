@@ -138,6 +138,7 @@ let mountReadingRoom = (
   source: ReadingRoomDomain.readingRoomSource,
   ~adminThemeSource: option<AdminThemeSource.adminThemeSource>=None,
   ~agentSource: option<AgentSource.agentSource>=None,
+  ~moderationSource: option<ModerationSource.moderationSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -265,6 +266,7 @@ let mountReadingRoom = (
     source,
     ~renderPost=item => mountPostArticle(item),
     ~onClose=() => showFeed(),
+    ~moderationSource,
   )
   openThread := item => {
     threadOpen := true

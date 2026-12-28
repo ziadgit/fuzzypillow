@@ -17,6 +17,7 @@ let mount = () => {
         source.readingRoom,
         ~adminThemeSource=Some(source.adminTheme),
         ~agentSource=Some(source.agents),
+        ~moderationSource=Some(source.moderation),
       )
       let _ = source.readingRoom.initializeAuth()
     | None =>

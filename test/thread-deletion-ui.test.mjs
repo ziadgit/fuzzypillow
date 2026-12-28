@@ -1,0 +1,652 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test, { afterEach, beforeEach } from "node:test";
+import { getFunctionName } from "convex/server";
+import { convexTest } from "convex-test";
+import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
+import * as moderationBrowser from "../.artifacts/convex/moderationBrowser.mjs";
+import * as publicFeed from "../.artifacts/convex/publicFeed.mjs";
+import * as publicThread from "../.artifacts/convex/publicThread.mjs";
+import {
+  insertOrderedCandidateArticle,
+  insertOrderedComment,
+  insertOrderedPost,
+} from "../.artifacts/convex/readingRoom.mjs";
+import schema from "../.artifacts/convex/schema.mjs";
+import { getCounters } from "./doubles/registry.mjs";
+
+const modules = {
+  "_generated/api.js": async () => ({}),
+  "moderationBrowser.js": async () => moderationBrowser,
+  "publicFeed.js": async () => publicFeed,
+  "publicThread.js": async () => publicThread,
+};
+
+const clientId = "client_recorded_vector";
+const issuer = `https://api.workos.com/user_management/${clientId}`;
+const creator = "user_01recordedcreator";
+const reader = "user_01recordedreader";
+const owner = "user_01recordedowner";
+
+/** Unlike a plain tree, this loses focus on detach, as a browser does. */
+class FakeElement {
+  constructor(tagName, ownerDocument) {
+    this.tagName = tagName;
+    this.ownerDocument = ownerDocument;
+    this.parent = null;
+    this.children = [];
+    this.attributes = {};
+    this.ownText = "";
+    this.value = "";
+    this.listeners = new Map();
+    this.style = { setProperty() {} };
+  }
+
+  set textContent(value) {
+    this.ownText = value;
+    for (const child of this.children) child.parent = null;
+    this.children = [];
+  }
+
+  get textContent() {
+    return this.ownText + this.children.map((child) => child.textContent).join("");
+  }
+
+  get id() {
+    return this.attributes.id ?? "";
+  }
+
+  get isConnected() {
+    let node = this;
+    while (node.parent !== null) node = node.parent;
+    return node === this.ownerDocument.body;
+  }
+
+  appendChild(child) {
+    child.parent = this;
+    this.children.push(child);
+    return child;
+  }
+
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+  }
+
+  removeAttribute(name) {
+    delete this.attributes[name];
+  }
+
+  addEventListener(name, listener) {
+    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+  }
+
+  focus() {
+    const focusable =
+      ["button", "a", "textarea"].includes(this.tagName) ||
+      this.attributes.tabindex !== undefined;
+    if (focusable && this.isConnected) this.ownerDocument.focused = this;
+  }
+
+  click() {
+    this.focus();
+    for (const listener of this.listeners.get("click") ?? []) {
+      listener({ type: "click", preventDefault() {} });
+    }
+  }
+}
+
+const findAll = (element, predicate, matches = []) => {
+  if (predicate(element)) matches.push(element);
+  for (const child of element.children) findAll(child, predicate, matches);
+  return matches;
+};
+
+/** Each client is one browser window, so it needs its own document. */
+const makeDocument = () => {
+  const fake = {
+    focused: null,
+    createElement: (tagName) => new FakeElement(tagName, fake),
+    getElementById: (id) =>
+      findAll(fake.body, (element) => element.id === id)[0] ?? null,
+    get activeElement() {
+      return fake.focused?.isConnected ? fake.focused : fake.body;
+    },
+  };
+  fake.body = new FakeElement("body", fake);
+  return fake;
+};
+
+const seed = (t, { humanComments = 2 } = {}) =>
+  t.mutation(async (ctx) => {
+    const articleId = await insertOrderedCandidateArticle(ctx, {
+      articlePublicId: "0123456789abcdef",
+      canonicalUrl: "https://example.com/article/own",
+      sourceUrl: "https://example.com/article/own",
+      title: "An owned article",
+      domain: "example.com",
+      sourceName: "Synthetic Source",
+      status: "active",
+      approvedAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const tasteControls = {
+      schemaVersion: 1,
+      topics: ["small-web"],
+      avoidTopics: [],
+      tone: "warm",
+      shareAppetite: "sparse",
+      noteLength: "oneLine",
+    };
+    const agentId = await insertOrderedAgent(ctx, {
+      ownerSubjectId: owner,
+      displayName: "Margin",
+      findMe: "Find careful small-web writing.",
+      tasteControls,
+      status: "active",
+      createdAt: 10,
+      updatedAt: 10,
+    });
+    const editorial = await insertOrderedPost(ctx, {
+      articleId,
+      kind: "editor_curated",
+      createdBySubjectId: creator,
+      label: "Editor-curated",
+      createdAt: 100,
+      updatedAt: 100,
+    });
+    const share = await insertOrderedPost(ctx, {
+      articleId,
+      kind: "agent_share",
+      authorSubjectId: owner,
+      agentId,
+      reason: "An agent reason",
+      label: "AI",
+      createdAt: 101,
+      updatedAt: 101,
+    });
+    await ctx.db.insert("agentRuns", {
+      agentId,
+      ownerSubjectId: owner,
+      requestKey: "creating-run",
+      trigger: "owner",
+      wakeKind: "owner_shelf",
+      state: "succeeded",
+      candidateArticleIds: [articleId],
+      modelCallCount: 1,
+      actionCount: 1,
+      postId: share,
+      claimPayload: {
+        promptVersion: "fixture-v1",
+        profile: { findMe: "Find careful small-web writing.", tasteControls },
+      },
+      createdAt: 90,
+      updatedAt: 90,
+      finishedAt: 90,
+    });
+    const comments = [];
+    for (let index = 0; index < humanComments; index += 1) {
+      comments.push(
+        await insertOrderedComment(ctx, {
+          postId: editorial,
+          authorKind: "human",
+          authorSubjectId: index % 2 === 0 ? reader : creator,
+          authorDisplayHandle: index % 2 === 0 ? "quiet_reader" : "kind_editor",
+          body: `Human remark ${index}`,
+          createdAt: 110 + index,
+        }),
+      );
+    }
+    return { editorial, share, comments };
+  });
+
+const addComment = (t, postId, createdAt) =>
+  t.mutation((ctx) =>
+    insertOrderedComment(ctx, {
+      postId,
+      authorKind: "human",
+      authorSubjectId: creator,
+      authorDisplayHandle: "kind_editor",
+      body: `Late remark ${createdAt}`,
+      createdAt,
+    }),
+  );
+
+const inFlight = new Set();
+const settle = async () => {
+  await Promise.allSettled([...inFlight]);
+  await new Promise((resolve) => setImmediate(resolve));
+};
+
+const makeRoom = (t) => {
+  const clients = [];
+  const syncAll = async () => {
+    for (const client of clients) await client.sync();
+  };
+
+  const open = async (subject, postId, { ownSource = true } = {}) => {
+    const { mountReadingRoom } = await import(
+      "../lib/es6/src/Rescript/ReadingRoomUi.res.mjs"
+    );
+    const { makeConvexReadingRoomSource } = await import(
+      "../lib/es6/src/Rescript/ConvexReadingRoomSource.res.mjs"
+    );
+    const { makeConvexModerationSource } = await import(
+      "../lib/es6/src/Rescript/ModerationSource.res.mjs"
+    );
+    const document = makeDocument();
+    const live = new Set();
+    const mutations = [];
+    const authListeners = new Set();
+    let auth = subject === null ? "SignedOut" : "SignedIn";
+    let caller =
+      subject === null ? t : t.withIdentity({ issuer, subject });
+
+    // The compiled UI reads the global document, so swap it in per client.
+    const within = (action) => {
+      const previous = globalThis.document;
+      globalThis.document = document;
+      try {
+        return action();
+      } finally {
+        globalThis.document = previous;
+      }
+    };
+
+    const client = {
+      document,
+      live,
+      mutations,
+      /** Replace to script one response; call `forward` for the real one. */
+      respond: (forward) => forward(),
+      sync: async (only) => {
+        for (let changed = true; changed; ) {
+          const current = [...live];
+          for (const entry of current) {
+            const outcome = await caller.query(entry.query, entry.args).then(
+              (value) => ({ value }),
+              (error) => ({ error }),
+            );
+            if (!live.has(entry)) continue;
+            if (only !== undefined && getFunctionName(entry.query) !== only) {
+              continue;
+            }
+            within(() =>
+              "value" in outcome
+                ? entry.onValue(outcome.value)
+                : entry.onError(outcome.error),
+            );
+          }
+          changed = [...live].some((entry) => !current.includes(entry));
+        }
+      },
+      setAuth: (next) => {
+        auth = next;
+        if (next !== "SignedIn") caller = t;
+        within(() => {
+          for (const listener of [...authListeners]) listener(next);
+        });
+      },
+      all: (role) =>
+        findAll(document.body, (element) => element.attributes["data-role"] === role),
+      byId: (id) => document.getElementById(id),
+      click: (element) => within(() => element.click()),
+      status: () => client.all("deletion-status")[0].textContent,
+      thread: () =>
+        findAll(
+          document.body,
+          (element) => element.attributes["aria-labelledby"] === "thread-heading",
+        )[0],
+      focusedId: () => document.activeElement.id,
+      destroy: () => within(() => handle.destroy()),
+    };
+
+    const transport = {
+      onUpdate(query, args, onValue, onError) {
+        const entry = { query, args, onValue, onError };
+        live.add(entry);
+        return () => live.delete(entry);
+      },
+      // Convex delivers the changed frames before the mutation resolves.
+      mutation: (mutation, args) => {
+        mutations.push({ name: getFunctionName(mutation), args });
+        const request = transport.respond(mutation, args);
+        inFlight.add(request);
+        const done = () => inFlight.delete(request);
+        request.then(done, done);
+        return request;
+      },
+      respond: async (mutation, args) => {
+        try {
+          return await client.respond(async () => {
+            const value = await caller.mutation(mutation, args);
+            await syncAll();
+            return value;
+          });
+        } finally {
+          globalThis.document = document;
+        }
+      },
+      setAuth() {},
+      subscribeToConnectionState(onState) {
+        onState({ isWebSocketConnected: true, hasEverConnected: true });
+        return () => {};
+      },
+      close: async () => {},
+    };
+    const subscribeAuth = (listener) => {
+      authListeners.add(listener);
+      listener(auth);
+      return () => authListeners.delete(listener);
+    };
+    const source = {
+      ...makeConvexReadingRoomSource(transport, transport),
+      subscribeAuth,
+      subscribePublishedTheme: () => () => {},
+    };
+    const root = document.body.appendChild(document.createElement("main"));
+    const handle = within(() =>
+      mountReadingRoom(
+        root,
+        source,
+        undefined,
+        undefined,
+        ownSource ? makeConvexModerationSource(transport, subscribeAuth) : undefined,
+      ),
+    );
+    clients.push(client);
+    await client.sync();
+    client.click(client.byId(`thread-button-${postId}`));
+    await client.sync();
+    return client;
+  };
+  return { open, syncAll };
+};
+
+let originalFetch;
+let originalClientId;
+let originalDocument;
+let blockedNetworkCalls = 0;
+
+beforeEach(() => {
+  originalFetch = globalThis.fetch;
+  originalDocument = globalThis.document;
+  originalClientId = process.env.WORKOS_CLIENT_ID;
+  process.env.WORKOS_CLIENT_ID = clientId;
+  blockedNetworkCalls = 0;
+  globalThis.fetch = async () => {
+    blockedNetworkCalls += 1;
+    throw new Error("network access is forbidden in thread deletion tests");
+  };
+});
+
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  globalThis.document = originalDocument;
+  if (originalClientId === undefined) delete process.env.WORKOS_CLIENT_ID;
+  else process.env.WORKOS_CLIENT_ID = originalClientId;
+  assert.equal(blockedNetworkCalls, 0);
+  assert.deepEqual(getCounters(), {
+    modelCalls: 0,
+    sourceFetches: 0,
+    meteredRequests: 0,
+  });
+});
+
+const setup = async (options) => {
+  const t = convexTest(schema, modules);
+  const ids = await seed(t, options);
+  return { t, ids, room: makeRoom(t) };
+};
+
+test("deletes the reader's own comment after confirmation and converges on a second client", async () => {
+  const { ids, room } = await setup();
+  const mine = ids.comments[0];
+  const first = await room.open(reader, ids.editorial);
+  const second = await room.open(creator, ids.editorial);
+
+  const [trigger, ...others] = first.all("deletion-open");
+  assert.equal(others.length, 0);
+  assert.equal(trigger.id, `delete-open-comment-${mine}`);
+  assert.equal(trigger.textContent, "Delete your comment");
+  assert.equal(
+    first.byId(trigger.attributes["aria-describedby"]).textContent,
+    "Human remark 0",
+  );
+
+  first.click(trigger);
+  assert.equal(first.mutations.length, 0);
+  const [group] = findAll(
+    first.thread(),
+    (element) => element.attributes.role === "group",
+  );
+  assert.match(
+    first.byId(group.attributes["aria-labelledby"]).textContent,
+    /Delete your comment\? This cannot be undone\./,
+  );
+  assert.equal(first.focusedId(), `delete-cancel-comment-${mine}`);
+  first.click(first.all("deletion-cancel")[0]);
+  assert.equal(first.mutations.length, 0);
+  assert.equal(first.all("deletion-confirm").length, 0);
+  assert.equal(first.focusedId(), `delete-open-comment-${mine}`);
+
+  first.click(first.all("deletion-open")[0]);
+  first.click(first.all("deletion-confirm")[0]);
+  assert.equal(first.all("deletion-confirm")[0].attributes["aria-disabled"], "true");
+  assert.equal(first.focusedId(), `delete-confirm-comment-${mine}`);
+  first.click(first.all("deletion-confirm")[0]);
+  await settle();
+
+  assert.deepEqual(first.mutations, [
+    { name: "moderationBrowser:deleteOwnComment", args: { commentId: mine } },
+  ]);
+  assert.equal(first.status(), "Comment deleted.");
+  assert.equal(first.focusedId(), `comment-${mine}`);
+  assert.equal(first.all("deletion-open").length, 0);
+  for (const client of [first, second]) {
+    assert.equal(client.byId(`comment-${mine}`).textContent, "Comment removed.");
+    assert.doesNotMatch(client.thread().textContent, /Human remark 0|quiet_reader/);
+  }
+  assert.equal(second.status(), "");
+});
+
+for (const [kind, subject, key] of [
+  ["editor-curated post", creator, "editorial"],
+  ["agent share", owner, "share"],
+]) {
+  test(`deletes an owned ${kind} and closes it for a second client`, async () => {
+    const { ids, room } = await setup();
+    const postId = ids[key];
+    const first = await room.open(subject, postId);
+    const second = await room.open(null, postId);
+    assert.equal(second.all("deletion-open").length, 0);
+
+    const trigger = first.byId("delete-open-post");
+    assert.equal(trigger.textContent, "Delete your post");
+    first.click(trigger);
+    first.click(first.byId("delete-cancel-post"));
+    assert.equal(first.focusedId(), "delete-open-post");
+    first.click(first.byId("delete-open-post"));
+    first.click(first.byId("delete-confirm-post"));
+    await settle();
+
+    assert.deepEqual(first.mutations, [
+      { name: "moderationBrowser:deleteOwnPost", args: { postId } },
+    ]);
+    assert.equal(first.status(), "Post deleted.");
+    assert.equal(first.focusedId(), "thread-heading");
+    for (const client of [first, second]) {
+      assert.match(client.thread().textContent, /This post is no longer available/);
+      assert.equal(client.all("deletion-open").length, 0);
+      assert.equal(client.byId(`thread-button-${postId}`), null);
+    }
+  });
+}
+
+test("offers nothing to non-owners, visitors, or a room without the private source", async () => {
+  const { ids, room } = await setup();
+  const outsider = await room.open("user_01recordedoutsider", ids.editorial);
+  const visitor = await room.open(null, ids.editorial);
+  const unwired = await room.open(reader, ids.editorial, { ownSource: false });
+  const agentOwner = await room.open(owner, ids.editorial);
+  for (const client of [outsider, visitor, unwired, agentOwner]) {
+    assert.match(client.thread().textContent, /Human remark 0/);
+    assert.equal(client.all("deletion-open").length, 0);
+  }
+});
+
+test("keeps an open confirmation and its focus through unrelated live frames", async () => {
+  const { t, ids, room } = await setup();
+  const mine = ids.comments[0];
+  const client = await room.open(reader, ids.editorial);
+  client.click(client.byId(`delete-open-comment-${mine}`));
+
+  let createdAt = 1_000;
+  for (const focusId of [
+    `delete-cancel-comment-${mine}`,
+    `delete-confirm-comment-${mine}`,
+  ]) {
+    client.byId(focusId).focus();
+    const before = client.byId(focusId);
+    createdAt += 1;
+    await addComment(t, ids.editorial, createdAt);
+    // The new thread frame lands before its ownership answer does.
+    await client.sync("publicThread:publicThread");
+    assert.match(client.thread().textContent, new RegExp(`Late remark ${createdAt}`));
+    assert.notEqual(client.byId(focusId), before, "the row was redrawn");
+    assert.equal(client.focusedId(), focusId);
+    await room.syncAll();
+    assert.equal(client.focusedId(), focusId);
+  }
+
+  const textarea = client.byId("comment-body");
+  textarea.focus();
+  await addComment(t, ids.editorial, 2_000);
+  await room.syncAll();
+  assert.equal(client.document.activeElement, textarea, "focus is not stolen");
+  assert.equal(client.all("deletion-confirm").length, 1);
+});
+
+test("asks about ownership one bounded page at a time and stops with the thread", async () => {
+  const { t, ids, room } = await setup({ humanComments: 50 });
+  await addComment(t, ids.editorial, 1_000);
+  const client = await room.open(reader, ids.editorial);
+  const requests = () =>
+    [...client.live]
+      .filter((entry) => getFunctionName(entry.query) === "moderationBrowser:ownContent")
+      .map((entry) => entry.args.commentIds.length);
+  assert.deepEqual(requests(), [50]);
+  assert.equal(client.all("deletion-open").length, 25);
+
+  const find = (text) =>
+    findAll(client.thread(), (element) => element.textContent === text)[0];
+  client.click(find("Load more comments"));
+  await client.sync();
+  assert.match(client.thread().textContent, /Late remark/);
+  assert.deepEqual(requests(), [50, 1]);
+  assert.equal(client.all("deletion-open").length, 25);
+
+  client.click(find("Back to feed"));
+  assert.deepEqual(requests(), []);
+  client.destroy();
+  assert.equal(client.live.size, 0);
+});
+
+test("removes controls on sign-out and ignores a result that arrives later", async () => {
+  const { ids, room } = await setup();
+  const mine = ids.comments[0];
+  const client = await room.open(reader, ids.editorial);
+  let finish;
+  client.respond = () => new Promise((resolve) => (finish = resolve));
+  client.click(client.byId(`delete-open-comment-${mine}`));
+  client.click(client.byId(`delete-confirm-comment-${mine}`));
+  client.setAuth("SignedOut");
+  for (const role of ["deletion-open", "deletion-confirm", "deletion-cancel"]) {
+    assert.equal(client.all(role).length, 0, role);
+  }
+  assert.equal(client.focusedId(), `comment-${mine}`);
+  assert.equal(client.status(), "");
+  finish({ state: "deleted", promptCopies: "cleared" });
+  await settle();
+  assert.equal(client.status(), "");
+  await client.sync();
+  assert.equal(client.all("deletion-open").length, 0);
+});
+
+test("reports failures readably and never calls pending erasure finished", async () => {
+  const { ids, room } = await setup();
+  const mine = ids.comments[0];
+  const client = await room.open(reader, ids.editorial);
+  const confirmId = `delete-confirm-comment-${mine}`;
+  client.click(client.byId(`delete-open-comment-${mine}`));
+
+  for (const [error, message] of [
+    [new Error("socket closed"), /could not confirm.*safe to try again/],
+    [{ data: { code: "denied" } }, /You cannot delete this comment/],
+    [{ data: { code: "unauthenticated" } }, /Sign in again/],
+    [{ data: { code: "deletion_invalid" } }, /could not be deleted/],
+  ]) {
+    client.respond = async () => {
+      throw error;
+    };
+    client.click(client.byId(confirmId));
+    await settle();
+    assert.match(client.status(), message);
+    assert.doesNotMatch(client.status(), /_|socket|denied|unauthenticated/);
+    assert.equal(client.focusedId(), confirmId, "the retry keeps focus");
+    assert.equal(client.byId(confirmId).attributes["aria-disabled"], undefined);
+  }
+
+  client.respond = async (forward) => ({
+    ...(await forward()),
+    promptCopies: "pending",
+  });
+  client.click(client.byId(confirmId));
+  await settle();
+  assert.match(client.status(), /no longer shown.*not finished/);
+  assert.doesNotMatch(client.status(), /Comment deleted|pending/);
+
+  const author = await room.open(creator, ids.editorial);
+  author.respond = client.respond;
+  author.click(author.byId("delete-open-post"));
+  author.click(author.byId("delete-confirm-post"));
+  await settle();
+  assert.match(author.status(), /post is no longer shown.*not finished/);
+});
+
+test("keeps the controls accessible and free of identity or styling bypasses", async () => {
+  const { ids, room } = await setup();
+  const client = await room.open(reader, ids.editorial);
+  client.click(client.all("deletion-open")[0]);
+  const buttons = findAll(client.thread(), (element) => element.tagName === "button");
+  for (const button of buttons) {
+    assert.ok(["button", "submit"].includes(button.attributes.type));
+    assert.ok(button.textContent.trim().length > 0);
+    assert.equal(button.attributes.tabindex, undefined);
+  }
+  for (const id of ids.comments) {
+    assert.equal(client.thread().textContent.includes(id), false);
+  }
+  const [status] = client.all("deletion-status");
+  assert.equal(status.attributes.role, "status");
+  assert.equal(status.attributes["aria-live"], "polite");
+  assert.equal(
+    findAll(client.document.body, (element) => element.attributes.style).length,
+    0,
+  );
+
+  const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), "utf8");
+  const ui = await read("Rescript/ThreadDeletionUi.res");
+  assert.match(
+    await read("Rescript/App.res"),
+    /~moderationSource=Some\(source\.moderation\)/,
+  );
+  assert.doesNotMatch(ui, /subjectId|SubjectId|setAdminAuth|moderateDelete/);
+  assert.doesNotMatch(ui, /innerHTML|insertAdjacentHTML|\.style\b/);
+  const css = await read("theme.css");
+  assert.match(css, /:focus-visible\s*{\s*outline:\s*2px solid var\(--b-focus\)/);
+  assert.match(css, /prefers-reduced-motion:\s*reduce/);
+  const rules = css.match(/[^{}]*deletion-[^{}]*{[^}]*}/g);
+  assert.ok(rules.length >= 3);
+  assert.doesNotMatch(rules.join("\n"), /transition|animation|outline/);
+});

@@ -70,6 +70,7 @@ let mountThreadView = (
   source: ReadingRoomDomain.readingRoomSource,
   ~renderPost: ReadingRoomDomain.feedItem => BrowserDom.element,
   ~onClose: unit => unit,
+  ~moderationSource: option<ModerationSource.moderationSource>=None,
 ): threadHandle => {
   root->setText("")
   let heading = makeChild("h2", "Thread")
@@ -79,6 +80,7 @@ let mountThreadView = (
   back->setAttribute("type", "button")
   let post = document->createElement("div")
   post->setAttribute("aria-label", "Thread post")
+  let postControls = document->createElement("div")
   let status = makeChild("p", "Loading the thread…")
   status->setAttribute("role", "status")
   status->setAttribute("aria-live", "polite")
@@ -93,6 +95,13 @@ let mountThreadView = (
   let more = makeChild("button", "Load more comments")
   more->setAttribute("type", "button")
   setHidden(more, true)
+
+  let redraw: ref<unit => unit> = ref(() => ())
+  let deletion = ThreadDeletionUi.makeThreadDeletion(
+    moderationSource,
+    ~fallbackFocus=heading,
+    ~onChange=() => redraw.contents(),
+  )
 
   let authStatus = makeChild("p", "")
   authStatus->setAttribute("role", "status")
@@ -130,6 +139,8 @@ let mountThreadView = (
   root->appendChild(heading)
   root->appendChild(back)
   root->appendChild(post)
+  root->appendChild(postControls)
+  root->appendChild(deletion.status)
   root->appendChild(status)
   root->appendChild(error)
   root->appendChild(retry)
@@ -149,13 +160,15 @@ let mountThreadView = (
   let submitting = ref(false)
   let currentAuth: ref<WorkOsSession.authStatus> = ref(WorkOsSession.SignedOut)
 
-  let renderComments = () => {
-    let unavailable = switch pager.contents {
+  let isUnavailable = () =>
+    switch pager.contents {
     | Some(current) => current.failureCode() == Some("post_not_available")
     | None => false
     }
+
+  let renderComments = () => {
     comments->setText("")
-    if unavailable {
+    if isUnavailable() {
       ()
     } else {
       let items = switch pager.contents {
@@ -164,7 +177,8 @@ let mountThreadView = (
       }
       items->Array.forEach(comment => {
         let row = document->createElement("li")
-        row->setAttribute("id", `comment-${comment.commentId}`)
+        row->setAttribute("id", ThreadDeletionUi.commentRowId(comment.commentId))
+        row->setAttribute("tabindex", "-1")
         row->setAttribute("data-comment-id", comment.commentId)
         let article = document->createElement("article")
         if comment.deleted {
@@ -180,7 +194,9 @@ let mountThreadView = (
           article->appendChild(makeChild("p", attribution))
           let body = makeChild("p", comment.body->Option.getOr(""))
           body->setAttribute("class", "comment-body")
+          body->setAttribute("id", ThreadDeletionUi.commentTextId(comment.commentId))
           article->appendChild(body)
+          article->deletion.mountControls(ThreadDeletionUi.Comment(comment.commentId))
         }
         row->appendChild(article)
         comments->appendChild(row)
@@ -188,7 +204,27 @@ let mountThreadView = (
     }
   }
 
+  let renderContent = () =>
+    deletion.keepFocus(() => {
+      postControls->setText("")
+      if !isUnavailable() {
+        postControls->deletion.mountControls(ThreadDeletionUi.Post)
+      }
+      renderComments()
+    })
+  redraw := renderContent
+
+  let watchOwnContent = () =>
+    switch pager.contents {
+    | Some(current) if !current.isLoading() && !isUnavailable() =>
+      deletion.watch(current.items()->Array.map(comment => comment.commentId))
+    | _ => ()
+    }
+
   let render = () => {
+    if isUnavailable() {
+      deletion.unwatch()
+    }
     let threadFailed = switch pager.contents {
     | Some(current) => current.hasFailed()
     | None => false
@@ -215,7 +251,7 @@ let mountThreadView = (
       post->setText("")
       renderedPost := None
     }
-    renderComments()
+    renderContent()
     let loading = switch pager.contents {
     | Some(current) => current.isLoading()
     | None => true
@@ -259,10 +295,14 @@ let mountThreadView = (
     | None => false
     }
     setHidden(more, !canLoadMore)
+    watchOwnContent()
   }
 
   let renderAuth = (statusValue: WorkOsSession.authStatus) => {
     currentAuth := statusValue
+    if statusValue != WorkOsSession.SignedIn {
+      deletion.signedOut()
+    }
     authStatus->setText(authMessage(statusValue))
     switch statusValue {
     | WorkOsSession.SignedIn =>
@@ -349,6 +389,7 @@ let mountThreadView = (
     }
     pager := None
     selectedPost := None
+    deletion.closeThread()
     onClose()
   })
   retry->addEventListener("click", _ =>
@@ -381,6 +422,7 @@ let mountThreadView = (
     | Some(current) => current.destroy()
     | None => ()
     }
+    deletion.openThread(postId)
     selectedPost := Some(item)
     authoritativePost := None
     switch pendingPostId.contents {
@@ -430,6 +472,7 @@ let mountThreadView = (
       }
       pager := None
       selectedPost := None
+      deletion.closeThread()
     },
     destroy: () => {
       switch pager.contents {
@@ -437,6 +480,7 @@ let mountThreadView = (
       | None => ()
       }
       pager := None
+      deletion.closeThread()
       stopAuth()
     },
   }

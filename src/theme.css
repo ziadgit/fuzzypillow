@@ -19,6 +19,32 @@
   overflow-wrap: anywhere;
 }
 
+.thread-deletion-status {
+  background: var(--b-background);
+  position: sticky;
+  top: 0;
+}
+
+[data-role^="deletion-"][type="button"] {
+  background: var(--b-surface);
+  border: var(--b-border-w) solid var(--b-rule);
+  color: var(--b-ink);
+  cursor: pointer;
+  font: inherit;
+  margin: 0 calc(var(--b-space-unit) * 0.5) calc(var(--b-space-unit) * 0.5) 0;
+  padding: calc(var(--b-space-unit) * 0.6) calc(var(--b-space-unit) * 1.2);
+}
+
+[data-role^="deletion-"][aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.thread-deletion-confirm {
+  border-left: var(--b-border-w) solid var(--b-accent);
+  padding-left: calc(var(--b-space-unit) * 2);
+}
+
 .theme-editor {
   border-top: var(--b-border-w) solid var(--b-rule);
   margin-top: calc(var(--b-space-unit) * 4);
