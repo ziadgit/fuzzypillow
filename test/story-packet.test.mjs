@@ -81,6 +81,14 @@ test("fails when a cited requirement is undefined or no story is eligible", () =
   );
 });
 
+test("requires full specs for high-risk stories and the stories split from them", () => {
+  for (const id of ["FP-027", "FP-027a"]) {
+    const { text } = buildPacket({ backlog: backlog.replaceAll("FP-004", id), progress, specs });
+    assert.match(text, /10-safety\.md \(READ IN FULL\)/);
+  }
+  assert.doesNotMatch(buildPacket({ backlog, progress, specs }).text, /READ IN FULL/);
+});
+
 test("resolves every requirement cited by the real backlog", async () => {
   const inputs = await loadInputs();
   for (const { id } of parseBacklog(inputs.backlog).stories) {

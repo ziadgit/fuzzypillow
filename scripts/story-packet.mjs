@@ -11,7 +11,8 @@ const outputPath = "logs/ralph/story-packet.md";
 const recentProgressLines = 5;
 
 // These stories touch the ledger, scheduling, or account erasure, where a rule
-// missing from the packet costs more than reading the whole spec.
+// missing from the packet costs more than reading the whole spec. Stories split
+// from them (FP-027a) inherit the rule.
 const fullSpecStories = new Set(["FP-027", "FP-031", "FP-034", "FP-037", "FP-038"]);
 
 const prefixes = "PC|SF|DM|IA|CS|FC|TE|AP|WK|SL|SM|VE|BR|DP";
@@ -190,7 +191,7 @@ export const buildPacket = ({ backlog, progress, specs, storyId }) => {
 
   const ids = new Set(expandRequirementIds(story.text));
   const missing = new Set(ids);
-  const readInFull = fullSpecStories.has(story.id);
+  const readInFull = fullSpecStories.has(story.id.replace(/[a-z]$/, ""));
   const specParts = [];
   const outlines = [];
   const included = new Set();
