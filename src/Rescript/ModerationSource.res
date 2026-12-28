@@ -206,72 +206,21 @@ let settle = (request: promise<'value>): promise<moderationResult<'value>> =>
     error => Promise.resolve({ok: false, failure: failureFromConvexError(error)}),
   )
 
-/**
- * Keep one private query live only while signed in. Sign-out or lost access
- * replaces its last frame with `empty` before reporting the reason.
- */
-let subscribePrivate = (
-  ~subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,
-  ~openQuery: ('frame => unit, convexError => unit) => unsubscribe,
-  ~empty: 'frame,
-  onFrame: 'frame => unit,
-  onError: moderationFailure => unit,
-): unsubscribe => {
-  let closed = ref(false)
-  let stopLive: ref<option<unsubscribe>> = ref(None)
-  // Frames from a stopped subscription carry an older generation.
-  let generation = ref(0)
-
-  let clear = (failure: moderationFailure) => {
-    onFrame(empty)
-    onError(failure)
-  }
-  let stop = () => {
-    generation := generation.contents + 1
-    switch stopLive.contents {
-    | Some(stopQuery) => stopQuery()
-    | None => ()
-    }
-    stopLive := None
-  }
-  let start = () => {
-    let opened = generation.contents
-    let isCurrent = () => !closed.contents && generation.contents == opened
-    stopLive :=
-      Some(
-        openQuery(
-          frame =>
-            if isCurrent() {
-              onFrame(frame)
-            },
-          error =>
-            if isCurrent() {
-              let failure = failureFromConvexError(error)
-              switch failure.kind {
-              | Unauthenticated | Denied | AccountInactive => clear(failure)
-              | _ => onError(failure)
-              }
-            },
-        ),
-      )
-  }
-  let stopAuth = subscribeAuth(status =>
-    if !closed.contents {
-      switch (status, stopLive.contents) {
-      | (WorkOsSession.SignedIn, Some(_)) => ()
-      | (WorkOsSession.SignedIn, None) => start()
-      | _ =>
-        stop()
-        clear(failureOf(Unauthenticated))
-      }
-    }
+let subscribePrivate = (~subscribeAuth, ~openQuery, ~empty, onFrame, onError) =>
+  PrivateSubscription.make(
+    ~subscribeAuth,
+    ~openQuery,
+    ~empty,
+    ~failureOfError=failureFromConvexError,
+    ~signedOut=failureOf(Unauthenticated),
+    ~losesAccess=failure =>
+      switch failure.kind {
+      | Unauthenticated | Denied | AccountInactive => true
+      | _ => false
+      },
+    onFrame,
+    onError,
   )
-  () => {
-    closed := true
-    stopAuth()
-    stop()
-  }
-}
 
 /**
  * Browser transport for report review and content deletion. Requests carry no

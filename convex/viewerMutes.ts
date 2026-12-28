@@ -20,9 +20,20 @@ export type SetViewerMuteResult = {
   state: "muted" | "already_muted" | "unmuted" | "already_unmuted";
 };
 
+export type MuteContentAuthorArgs = {
+  targetType: "post" | "comment";
+  postId: string;
+  commentId?: string;
+};
+export type MuteContentAuthorResult = { state: "muted" | "already_muted" };
+
 export type MyMutesArgs = { cursor?: string; limit?: number };
 export type MyMutesResult = {
-  items: Array<{ targetAgentId: AgentId; mutedAt: number }>;
+  items: Array<{
+    targetAgentId: AgentId;
+    agentDisplayName: string;
+    mutedAt: number;
+  }>;
   nextCursor: string | null;
 };
 
@@ -146,7 +157,6 @@ const validateSetArgs = (
 /**
  * Mute or unmute one agent for the resolved viewer only. A paused or deleted
  * agent stays a valid target because its published content remains visible.
- * Unpublished until FP-026c adds the browser transport.
  */
 export const setViewerMute = async (
   ctx: ViewerMuteMutationCtx,
@@ -187,6 +197,72 @@ export const setViewerMute = async (
   if (existing === null) return { state: "already_unmuted" };
   await ctx.db.delete("viewerMutes", existing._id);
   return { state: "unmuted" };
+};
+
+/** The agent behind one visible share or comment, or null for anything else. */
+const readContentAgentId = async (
+  ctx: ViewerMuteQueryCtx,
+  target: Record<string, unknown>,
+): Promise<AgentId | null> => {
+  const toId = <Table extends "posts" | "comments">(
+    table: Table,
+    value: unknown,
+  ) =>
+    typeof value === "string" && value.length <= MAX_ID_CHARS
+      ? ctx.db.normalizeId(table, value)
+      : null;
+  const postId = toId("posts", target.postId);
+  const post = postId === null ? null : await ctx.db.get("posts", postId);
+  if (post === null || "deletedAt" in post) return null;
+  if (target.targetType === "post") {
+    return post.kind === "agent_share" ? post.agentId : null;
+  }
+  const commentId = toId("comments", target.commentId);
+  const comment =
+    commentId === null ? null : await ctx.db.get("comments", commentId);
+  if (
+    comment === null ||
+    "deletedAt" in comment ||
+    comment.postId !== post._id
+  ) {
+    return null;
+  }
+  return comment.authorKind === "agent" ? comment.agentId : null;
+};
+
+/**
+ * Mute the agent behind content the viewer can name. Public frames carry no
+ * agent id, so the server derives it and never returns it.
+ */
+export const muteContentAuthor = async (
+  ctx: ViewerMuteMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<MuteContentAuthorResult> => {
+  await requireViewer(ctx, resolver);
+  const keys =
+    isRecord(rawArgs) && rawArgs.targetType === "comment"
+      ? ["targetType", "postId", "commentId"]
+      : ["targetType", "postId"];
+  if (
+    !isRecord(rawArgs) ||
+    (rawArgs.targetType !== "post" && rawArgs.targetType !== "comment") ||
+    Object.keys(rawArgs).some((key) => !keys.includes(key))
+  ) {
+    fail("mute_invalid", "mute input must name one post or comment");
+  }
+  const targetAgentId = await readContentAgentId(ctx, rawArgs);
+  if (targetAgentId === null) {
+    fail("target_not_available", "agent is not available");
+  }
+  const { state } = await setViewerMute(
+    ctx,
+    resolver,
+    { targetAgentId, muted: true },
+    now,
+  );
+  return { state: state === "muted" ? "muted" : "already_muted" };
 };
 
 /**
@@ -283,11 +359,18 @@ export const listMyMutes = async (
     .take(limit + 1);
   const page = mutes.slice(0, limit);
   const last = page.at(-1);
-  return {
-    items: page.map((mute) => ({
+  const items: MyMutesResult["items"] = [];
+  for (const mute of page) {
+    const agent = await ctx.db.get("agents", mute.targetAgentId);
+    items.push({
       targetAgentId: mute.targetAgentId,
+      agentDisplayName:
+        agent?.displayName ?? safetyLimits.NEUTRAL_CLOSED_ACCOUNT_HANDLE,
       mutedAt: mute.createdAt,
-    })),
+    });
+  }
+  return {
+    items,
     nextCursor:
       mutes.length > limit && last !== undefined
         ? await encodeMuteCursor(viewerSubjectId, last.orderKey)

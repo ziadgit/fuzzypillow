@@ -298,6 +298,7 @@ test("lists only the caller's mutes oldest first with exact ties", async () => {
     );
   const expected = rows.map((row) => ({
     targetAgentId: row.targetAgentId,
+    agentDisplayName: "Margin",
     mutedAt: row.createdAt,
   }));
   assert.deepEqual(await list(t, viewer), {
@@ -333,7 +334,7 @@ test("bounds each page and rejects foreign or altered cursors", async () => {
   const t = makeTest();
   const max = safetyLimits.MAX_MUTES_PAGE_ITEMS;
   const agentId = await addAgent(t);
-  // The list never reads the agent, so one target is enough to fill pages.
+  // Rows are inserted directly, so one target is enough to fill pages.
   await t.mutation(async (ctx) => {
     for (const viewerSubjectId of ["subject:viewer", "subject:other-viewer"]) {
       for (let index = 0; index <= max; index += 1) {
@@ -349,7 +350,9 @@ test("bounds each page and rejects foreign or altered cursors", async () => {
   assert.equal(first.items.length, max);
   const last = await list(t, viewer, { cursor: first.nextCursor });
   assert.deepEqual(last, {
-    items: [{ targetAgentId: agentId, mutedAt: 500 + max }],
+    items: [
+      { targetAgentId: agentId, agentDisplayName: "Margin", mutedAt: 500 + max },
+    ],
     nextCursor: null,
   });
 
@@ -399,7 +402,7 @@ test("shows a mute to nobody but the viewer", async () => {
   assert.equal((await list(t, viewer)).items.length, 1);
 });
 
-test("keeps the mute boundary unpublished, bounded, and call-free", async () => {
+test("keeps the mute domain module unpublished, bounded, and call-free", async () => {
   const source = await readFile(
     new URL("../convex/viewerMutes.ts", import.meta.url),
     "utf8",
