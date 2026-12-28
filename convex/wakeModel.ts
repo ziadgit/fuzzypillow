@@ -21,6 +21,8 @@ type ArticleId = WakeDataModel["candidateArticles"]["document"]["_id"];
 type CommentId = WakeDataModel["comments"]["document"]["_id"];
 type PostId = WakeDataModel["posts"]["document"]["_id"];
 type UsageAccountId = WakeDataModel["usageAccounts"]["document"]["_id"];
+type UsageReservationId =
+  WakeDataModel["usageReservations"]["document"]["_id"];
 type TasteControls = WakeDataModel["agents"]["document"]["tasteControls"];
 
 export const wakeLimits = {
@@ -34,6 +36,8 @@ export const wakeLimits = {
   MAX_REQUEST_KEY_CHARS: 128,
   MAX_PERIOD_KEY_CHARS: 64,
   MAX_CURRENCY_CHARS: 16,
+  MAX_PRICE_VERSION_CHARS: 128,
+  MAX_ROLLOVER_CARRY_SCAN: 100,
   MAX_CONVERSATION_SOURCE_LOOKUP: 100,
   MAX_COPY_SCRUB_TRANSACTION_BYTES: 8 * 1024 * 1024,
   PROFILE_COPY_SCRUB_BATCH: 50,
@@ -53,7 +57,7 @@ export class WakeModelError extends Error {
   }
 }
 
-const requireSafeInteger = (
+export const requireSafeInteger = (
   value: unknown,
   field: string,
   minimum = 0,
@@ -80,7 +84,7 @@ export const assertLedgerUnits = (
   }
 };
 
-const requireText = (value: unknown, field: string, maxChars: number): string => {
+export const requireText = (value: unknown, field: string, maxChars: number): string => {
   if (
     typeof value !== "string" ||
     value.trim().length === 0 ||
@@ -467,8 +471,8 @@ export type UsageReservationInput = {
 };
 
 export type UsageReservationResult =
-  | { state: "inserted"; reservationId: string }
-  | { state: "existing"; reservationId: string };
+  | { state: "inserted"; reservationId: UsageReservationId }
+  | { state: "existing"; reservationId: UsageReservationId };
 
 export const insertUsageReservation = async (
   ctx: WakeMutationCtx,
@@ -539,7 +543,7 @@ export const insertUsageReservation = async (
   requireText(
     input.configuration.providerPriceVersion,
     "providerPriceVersion",
-    128,
+    wakeLimits.MAX_PRICE_VERSION_CHARS,
   );
   requireSafeInteger(
     input.configuration.inputPricePerMillionMinorUnits,
