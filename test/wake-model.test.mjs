@@ -190,6 +190,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
     "by_agentId_and_requestKey",
     "by_agentId_and_createdAt",
     "by_agentId_and_state",
+    "by_ownerSubjectId_and_profileFindMe",
     "by_postId",
     "by_state_and_updatedAt",
   ]);

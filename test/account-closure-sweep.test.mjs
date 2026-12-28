@@ -1191,8 +1191,7 @@ test("the grant stage revokes an active grant and keeps every role row", async (
       stage: "prompt_copies",
       processed: 0,
     });
-    const after = await snapshot(t);
-    assert.deepEqual(after, {
+    assert.deepEqual(await snapshot(t), {
       ...before,
       principalRoles: before.principalRoles.map((row) =>
         row.subjectId === leaver && row.state === "active"
@@ -1207,9 +1206,422 @@ test("the grant stage revokes an active grant and keeps every role row", async (
         },
       ],
     });
-
-    // The next stage has no runner yet, so another call must not pass it.
-    assert.equal((await sweep(t, now + 1)).stage, "prompt_copies");
-    assert.deepEqual(await snapshot(t), after);
   }
+});
+
+const privateProfile = {
+  findMe: "Private leaver taste.",
+  tasteControls,
+  advancedPersonality: "Private leaver personality.",
+};
+const swept = { state: "content_swept", stage: "complete", processed: 0 };
+const scrubbedRun = (row) => ({
+  ...row,
+  claimPayload: {
+    ...row.claimPayload,
+    profile: { findMe: "", tasteControls },
+  },
+});
+
+/** A published theme, plus a draft last saved by `editor` when one is given. */
+const addTheme = (t, editor) =>
+  t.mutation(async (ctx) => {
+    const publishedVersionId = await ctx.db.insert("themeVersions", {
+      versionNumber: 1,
+      tokens: { schemaVersion: 1 },
+      publishedBy: leaver,
+      publishedAt: 5,
+    });
+    await ctx.db.insert("themeState", {
+      singletonKey: "community",
+      publishedVersionId,
+      ...(editor === undefined
+        ? {}
+        : {
+            draftTokens: { schemaVersion: 1, density: "compact" },
+            draftUpdatedAt: 6,
+            draftUpdatedBy: editor,
+            draftUpdatedByHandle: "private_leaver_handle",
+          }),
+    });
+  });
+
+test("the last stage clears profile copies and completes in one step", async () => {
+  const t = makeTest();
+  const { agents } = await setup(t);
+  const states = ["reserved", "calling", "usage_unknown", "passed"];
+  const mine = await addLedgerRuns(t, agents[leaver], leaver, undefined, states);
+  await addLedgerRuns(t, agents[other], other, mine.globalAccount, states);
+  await t.mutation(async (ctx) => {
+    for (const run of await ctx.db.query("agentRuns").take(100)) {
+      await ctx.db.patch("agentRuns", run._id, {
+        claimPayload: { ...claimPayload, profile: privateProfile },
+        resultSummary: "Nothing to add.",
+      });
+    }
+  });
+  await addTheme(t, leaver);
+  await skipTo(t, "prompt_copies");
+  const before = await snapshot(t);
+
+  // Four runs, then the theme handle, then the closure row.
+  for (const failOnPatch of [2, 5, 6]) {
+    await assert.rejects(
+      t.mutation((ctx) =>
+        sweepAccountClosure(wrapDb(ctx, { failOnPatch }), leaver, now),
+      ),
+      /injected failure/,
+    );
+    assert.deepEqual(await snapshot(t), before);
+  }
+
+  const reads = [];
+  assert.deepEqual(
+    await t.mutation((ctx) =>
+      sweepAccountClosure(wrapDb(ctx, { reads }), leaver, now),
+    ),
+    swept,
+  );
+  assert.deepEqual(
+    new Set(reads.map(([table, index]) => `${table}.${index}`)),
+    new Set([
+      "accountClosures.by_subjectId",
+      "agentRuns.by_ownerSubjectId_and_profileFindMe",
+      "themeState.by_singletonKey",
+    ]),
+  );
+  const after = await snapshot(t);
+  assert.deepEqual(after, {
+    ...before,
+    agentRuns: before.agentRuns.map((row) =>
+      row.ownerSubjectId === leaver ? scrubbedRun(row) : row,
+    ),
+    themeState: [
+      {
+        ...before.themeState[0],
+        draftUpdatedByHandle: safetyLimits.NEUTRAL_CLOSED_ACCOUNT_HANDLE,
+      },
+    ],
+    accountClosures: [
+      {
+        ...before.accountClosures[0],
+        state: "content_swept",
+        progress: { stage: "complete", processed: 0 },
+        updatedAt: now,
+      },
+    ],
+  });
+
+  assert.deepEqual(await sweep(t, now + 1), swept);
+  assert.deepEqual(await resume(t, admin, undefined, now + 2), swept);
+  assert.deepEqual(await snapshot(t), after);
+});
+
+test("completion leaves an absent or another admin's draft alone", async () => {
+  for (const editor of [undefined, other]) {
+    const t = makeTest();
+    await setup(t);
+    await addTheme(t, editor);
+    await skipTo(t, "prompt_copies");
+    const { themeState, themeVersions } = await snapshot(t);
+    assert.deepEqual(await sweep(t), swept);
+    const after = await snapshot(t);
+    assert.deepEqual(after.themeState, themeState);
+    assert.deepEqual(after.themeVersions, themeVersions);
+  }
+});
+
+test("profile copies beyond one chunk keep the closure open until cleared", async () => {
+  const t = makeTest();
+  const { agents } = await setup(t);
+  await t.mutation(async (ctx) => {
+    for (let index = 0; index < chunkSize + 1; index += 1) {
+      await insertRun(ctx, agents[leaver], leaver, `run:${index}`);
+    }
+  });
+  await addTheme(t, leaver);
+  await skipTo(t, "prompt_copies");
+
+  assert.deepEqual(await sweep(t), {
+    state: "closure_requested",
+    stage: "prompt_copies",
+    processed: chunkSize,
+  });
+  const middle = await snapshot(t);
+  const uncleared = ({ agentRuns }) =>
+    agentRuns.filter((row) => row.claimPayload.profile.findMe !== "").length;
+  assert.equal(uncleared(middle), 1);
+  assert.equal(
+    middle.themeState[0].draftUpdatedByHandle,
+    "private_leaver_handle",
+  );
+  assert.deepEqual(await resume(t, admin), swept);
+  assert.equal(uncleared(await snapshot(t)), 0);
+});
+
+test("large run payloads stop a profile chunk inside the transaction limits", async () => {
+  const t = makeTest();
+  const { postId, agents } = await setup(t);
+  const total = 150;
+  for (let start = 0; start < total; start += 50) {
+    await t.mutation(async (ctx) => {
+      for (let index = start; index < start + 50; index += 1) {
+        const runId = await insertRun(
+          ctx,
+          agents[leaver],
+          leaver,
+          `large:${index}`,
+        );
+        await ctx.db.patch("agentRuns", runId, {
+          conversationPayload: {
+            promptVersion: "fuzzypillow-wake-mixed-v1",
+            threads: [
+              {
+                threadRef: "thread:one",
+                postId,
+                post: {
+                  title: "x".repeat(100_000),
+                  domain: "example.com",
+                  sourceName: "Synthetic Source",
+                },
+                recentComments: [],
+              },
+            ],
+          },
+        });
+      }
+    });
+  }
+  await skipTo(t, "prompt_copies");
+
+  let result = await sweep(t);
+  assert.equal(result.stage, "prompt_copies");
+  assert.ok(result.processed > 0 && result.processed < total);
+  for (let pass = 0; result.stage !== "complete"; pass += 1) {
+    assert.ok(pass < 10);
+    result = await sweep(t);
+  }
+  assert.deepEqual(result, swept);
+});
+
+test("a claim without a findMe is refused, so no profile copy is missed", async () => {
+  const t = makeTest();
+  const { agents } = await setup(t);
+  const before = await snapshot(t);
+  await assert.rejects(
+    t.mutation((ctx) =>
+      insertClaimedAgentRun(
+        ctx,
+        {
+          agentId: agents[other],
+          ownerSubjectId: other,
+          requestKey: "owner:empty",
+          trigger: "owner",
+          wakeKind: "owner_shelf",
+          candidateArticleIds: [],
+          claimPayload: {
+            ...claimPayload,
+            profile: { ...privateProfile, findMe: " " },
+          },
+        },
+        now,
+      ),
+    ),
+    /findMe must be non-empty/,
+  );
+  assert.deepEqual(await snapshot(t), before);
+});
+
+test("a full sweep leaves no owned free text except the agent name", async () => {
+  const t = makeTest();
+  const { postId, agents } = await setup(t);
+  const secret = "PRIVATE-LEAVER";
+  await t.mutation(async (ctx) => {
+    await ctx.db.patch("agents", agents[leaver], {
+      displayName: `${secret} name`,
+      findMe: `${secret} taste`,
+      advancedPersonality: `${secret} personality`,
+    });
+    const { articleId } = await ctx.db.get("posts", postId);
+    const claim = async (owner, requestKey, conversationPayload) =>
+      (
+        await insertClaimedAgentRun(
+          ctx,
+          {
+            agentId: agents[owner],
+            ownerSubjectId: owner,
+            requestKey,
+            trigger: "scheduled",
+            wakeKind: "scheduled_mixed",
+            candidateArticleIds: [articleId],
+            claimPayload:
+              owner === leaver
+                ? {
+                    ...claimPayload,
+                    profile: {
+                      findMe: `${secret} taste copy`,
+                      tasteControls,
+                      advancedPersonality: `${secret} personality copy`,
+                    },
+                  }
+                : claimPayload,
+            conversationPayload,
+          },
+          50,
+        )
+      ).runId;
+    const shareId = await share(ctx, articleId, agents[leaver], leaver, {
+      reason: `${secret} reason`,
+    });
+    const humanId = await humanComment(ctx, postId, leaver, `${secret} body`, {
+      authorDisplayHandle: `${secret} handle`,
+    });
+    const agentCommentId = await insertOrderedComment(ctx, {
+      postId,
+      authorKind: "agent",
+      authorSubjectId: leaver,
+      agentId: agents[leaver],
+      runId: await claim(leaver, "commenting"),
+      body: `${secret} agent body`,
+      createdAt: 100,
+    });
+    await humanComment(ctx, postId, other, "Kept comment");
+    const conversation = {
+      promptVersion: "fuzzypillow-wake-mixed-v1",
+      threads: [
+        {
+          threadRef: "thread:share",
+          postId: shareId,
+          post: {
+            title: "A swept thread",
+            domain: "example.com",
+            sourceName: "Synthetic Source",
+            reason: `${secret} reason copy`,
+          },
+          recentComments: [
+            {
+              sourceCommentId: humanId,
+              authorKind: "human",
+              displayName: `${secret} handle copy`,
+              body: `${secret} body copy`,
+            },
+            {
+              sourceCommentId: agentCommentId,
+              authorKind: "agent",
+              displayName: `${secret} name copy`,
+              body: `${secret} agent body copy`,
+            },
+          ],
+        },
+      ],
+    };
+    await claim(leaver, "own copies", conversation);
+    await claim(other, "other copies", conversation);
+    await suggest(ctx, leaver, { note: `${secret} suggestion` });
+    await report(ctx, postId, leaver, { note: `${secret} report` });
+    await insertOrderedViewerMute(ctx, {
+      viewerSubjectId: leaver,
+      targetAgentId: agents[other],
+      createdAt: 100,
+    });
+    await ctx.db.insert("principalRoles", {
+      subjectId: leaver,
+      role: "admin",
+      state: "active",
+      grantSource: "admin_action",
+      grantedBy: "subject:admin",
+      createdAt: 2,
+    });
+  });
+  await addLedgerRuns(t, agents[leaver], leaver, undefined, [
+    "calling",
+    "usage_unknown",
+  ]);
+  await addTheme(t, leaver);
+  await t.mutation(async (ctx) => {
+    const theme = await ctx.db.query("themeState").first();
+    await ctx.db.patch("themeState", theme._id, {
+      draftUpdatedByHandle: `${secret} draft handle`,
+    });
+  });
+  const before = await snapshot(t);
+
+  const stages = [];
+  for (let state = "closure_requested"; state === "closure_requested"; ) {
+    assert.ok(stages.length < 20);
+    const result = await sweep(t, now + stages.length);
+    stages.push(result.stage);
+    state = result.state;
+  }
+  assert.deepEqual(stages, [
+    "agent_comments",
+    "agent_posts",
+    "agents",
+    "suggestions_and_notes",
+    "suggestions_and_notes",
+    "mutes",
+    "admin_grants",
+    "prompt_copies",
+    "complete",
+  ]);
+
+  const after = await snapshot(t);
+  const found = [];
+  const walk = (value, path) => {
+    if (typeof value === "string" && value.includes(secret)) found.push(path);
+    if (value !== null && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) {
+        walk(child, Array.isArray(value) ? path : `${path}.${key}`);
+      }
+    }
+  };
+  walk(before, "db");
+  assert.equal(new Set(found).size, 14);
+  found.length = 0;
+  walk(after, "db");
+  assert.deepEqual(found, ["db.agents.displayName"]);
+
+  // Only the closed principal's own mute row is removed outright.
+  const ids = (rows) => rows.map((row) => row._id);
+  for (const table of Object.keys(before)) {
+    if (
+      table === "viewerMutes" ||
+      table === "agentRunConversationSources" ||
+      table === "agentRunConversationPosts"
+    ) {
+      assert.deepEqual(after[table], []);
+    } else {
+      assert.deepEqual(ids(after[table]), ids(before[table]), table);
+    }
+  }
+  for (const table of [
+    "candidateArticles",
+    "usageAccounts",
+    "usageReservations",
+    "themeVersions",
+  ]) {
+    assert.deepEqual(after[table], before[table], table);
+  }
+  assert.deepEqual(
+    after.posts.find((row) => row._id === postId),
+    before.posts.find((row) => row._id === postId),
+  );
+  assert.deepEqual(
+    after.principalRoles.map((row) => [row.subjectId, row.state]),
+    [
+      ["subject:admin", "active"],
+      [leaver, "revoked"],
+    ],
+  );
+  const evidence = (row) => [
+    row.modelCallCount,
+    row.actionCount,
+    row.reservationId,
+    row.callingStartedAt,
+    row.createdAt,
+  ];
+  assert.deepEqual(
+    after.agentRuns.map(evidence),
+    before.agentRuns.map(evidence),
+  );
 });

@@ -16,7 +16,7 @@ import {
   type IdentityDataModel,
   type IdentityResolver,
 } from "./identity";
-import { hasScrubHeadroom } from "./wakeModel";
+import { hasScrubHeadroom, scrubOwnerProfileCopies } from "./wakeModel";
 
 type AccountClosure = IdentityDataModel["accountClosures"]["document"];
 
@@ -264,12 +264,37 @@ const sweepAdminGrants: StageRunner = async (ctx, subjectId, _cursor, now) => {
   return { processed: 1, done: true };
 };
 
-/** A stage without a runner leaves the closure where it is. */
-const sweepStages: Partial<
-  Record<
-    SweepStage,
-    { run: StageRunner; next: Exclude<SweepStage, "not_started" | "complete"> }
-  >
+/** The shared draft stays; only its departing editor's handle is replaced. */
+const neutralizeDraftHandle = async (
+  ctx: CommunityMutationCtx,
+  subjectId: string,
+): Promise<void> => {
+  const theme = await ctx.db
+    .query("themeState")
+    .withIndex("by_singletonKey", (query) =>
+      query.eq("singletonKey", "community"),
+    )
+    .unique();
+  if (
+    theme !== null &&
+    "draftUpdatedBy" in theme &&
+    theme.draftUpdatedBy === subjectId
+  ) {
+    await ctx.db.patch("themeState", theme._id, {
+      draftUpdatedByHandle: safetyLimits.NEUTRAL_CLOSED_ACCOUNT_HANDLE,
+    });
+  }
+};
+
+const sweepPromptCopies: StageRunner = async (ctx, subjectId) => {
+  const chunk = await scrubOwnerProfileCopies(ctx, subjectId);
+  if (chunk.done) await neutralizeDraftHandle(ctx, subjectId);
+  return chunk;
+};
+
+const sweepStages: Record<
+  Exclude<SweepStage, "not_started" | "complete">,
+  { run: StageRunner; next: Exclude<SweepStage, "not_started"> }
 > = {
   human_comments: { run: sweepComments("human"), next: "agent_comments" },
   agent_comments: { run: sweepComments("agent"), next: "agent_posts" },
@@ -278,6 +303,7 @@ const sweepStages: Partial<
   suggestions_and_notes: { run: sweepSuggestionsAndNotes, next: "mutes" },
   mutes: { run: sweepMutes, next: "admin_grants" },
   admin_grants: { run: sweepAdminGrants, next: "prompt_copies" },
+  prompt_copies: { run: sweepPromptCopies, next: "complete" },
 };
 
 /**
@@ -310,23 +336,30 @@ export const sweepAccountClosure = async (
   const { state, progress } = closure;
   const stage =
     progress.stage === "not_started" ? "human_comments" : progress.stage;
-  const current = sweepStages[stage];
-  if (
-    state !== "closure_requested" ||
-    stage === "complete" ||
-    current === undefined
-  ) {
+  if (state !== "closure_requested" || stage === "complete") {
     return { state, stage: progress.stage, processed: progress.processed };
   }
 
+  const current = sweepStages[stage];
   const chunk = await current.run(ctx, subjectId, progress.cursor, now);
-  const next = chunk.done
-    ? { stage: current.next, processed: 0 }
-    : {
-        stage,
-        processed: progress.processed + chunk.processed,
-        ...(chunk.cursor === undefined ? {} : { cursor: chunk.cursor }),
-      };
+  const { next: following } = current;
+  if (chunk.done && following === "complete") {
+    const complete = { stage: following, processed: 0 };
+    await ctx.db.patch("accountClosures", closure._id, {
+      state: "content_swept",
+      progress: complete,
+      updatedAt: now,
+    });
+    return { state: "content_swept", ...complete };
+  }
+  const next =
+    chunk.done && following !== "complete"
+      ? { stage: following, processed: 0 }
+      : {
+          stage,
+          processed: progress.processed + chunk.processed,
+          ...(chunk.cursor === undefined ? {} : { cursor: chunk.cursor }),
+        };
   await ctx.db.patch("accountClosures", closure._id, {
     progress: next,
     updatedAt: now,

@@ -25,6 +25,7 @@ export const wakeLimits = {
   MAX_CURRENCY_CHARS: 16,
   MAX_CONVERSATION_SOURCE_LOOKUP: 100,
   MAX_COPY_SCRUB_TRANSACTION_BYTES: 8 * 1024 * 1024,
+  PROFILE_COPY_SCRUB_BATCH: 50,
 } as const;
 
 export class WakeModelError extends Error {
@@ -208,6 +209,13 @@ export const insertClaimedAgentRun = async (
   requireText(input.ownerSubjectId, "ownerSubjectId", 256);
   requireText(input.requestKey, "requestKey", wakeLimits.MAX_REQUEST_KEY_CHARS);
   requireSafeInteger(now, "now");
+  // Account closure finds unscrubbed profile copies by their non-empty findMe.
+  if (input.claimPayload.profile.findMe.trim().length === 0) {
+    throw new WakeModelError(
+      "invalid_wake_model_field",
+      "claimPayload.profile.findMe must be non-empty",
+    );
+  }
   if (
     input.candidateArticleIds.length > wakeLimits.MAX_CANDIDATES_PER_WAKE ||
     new Set(input.candidateArticleIds).size !== input.candidateArticleIds.length
@@ -835,4 +843,46 @@ export const scrubPostPromptCopies = async (
     await ctx.db.delete("agentRunConversationPosts", mapping._id);
   }
   return (await mappings().first()) === null ? "cleared" : "pending";
+};
+
+/**
+ * Clear the profile text copied into one owner's runs. A cleared run leaves the
+ * index range, so a repeat continues with the rest. Runs are read in small
+ * batches because their conversation payloads are large. `updatedAt` stays put
+ * because stale-call recovery reads it.
+ */
+export const scrubOwnerProfileCopies = async (
+  ctx: WakeMutationCtx,
+  ownerSubjectId: string,
+): Promise<{ processed: number; done: boolean }> => {
+  let processed = 0;
+  while (processed < safetyLimits.MAX_ACCOUNT_SWEEP_SCAN) {
+    const limit = Math.min(
+      wakeLimits.PROFILE_COPY_SCRUB_BATCH,
+      safetyLimits.MAX_ACCOUNT_SWEEP_SCAN - processed,
+    );
+    const batch = await ctx.db
+      .query("agentRuns")
+      .withIndex("by_ownerSubjectId_and_profileFindMe", (query) =>
+        query
+          .eq("ownerSubjectId", ownerSubjectId)
+          .gt("claimPayload.profile.findMe", ""),
+      )
+      .take(limit);
+    for (const run of batch) {
+      if (!(await hasScrubHeadroom(ctx))) return { processed, done: false };
+      await ctx.db.patch("agentRuns", run._id, {
+        claimPayload: {
+          ...run.claimPayload,
+          profile: {
+            findMe: "",
+            tasteControls: run.claimPayload.profile.tasteControls,
+          },
+        },
+      });
+      processed += 1;
+    }
+    if (batch.length < limit) return { processed, done: true };
+  }
+  return { processed, done: false };
 };

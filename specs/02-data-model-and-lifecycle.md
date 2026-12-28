@@ -185,6 +185,7 @@ Indexes:
 - `by_agentId_and_requestKey` for idempotent wake claims.
 - `by_agentId_and_createdAt` for history and per-agent accounting.
 - `by_state_and_updatedAt` for operational recovery of in-flight/unknown runs.
+- `by_ownerSubjectId_and_profileFindMe` on `(ownerSubjectId, claimPayload.profile.findMe)` for spec 10's account-closure `prompt_copies` stage. Every claim stores a non-empty `findMe` and the scrub empties it, so the range above `""` is exactly the runs still to scrub and the stage needs no cursor.
 - `by_postId` on `postId` for the post-to-creating-run relationship check that spec 03 requires before an owner deletes an agent share.
 
 A repeated `(agentId, requestKey)` returns the existing run and MUST NOT make another model call or create another action. Different run keys remain subject to policy/cap enforcement. Run terminal states (`succeeded`, `passed`, `failed`, `cancelled`) do not transition back to active work. `usage_unknown` is a hold/reconciliation state: it cannot trigger a retry or release its reservation merely due to elapsed time. Admin reconciliation of the reservation atomically moves that run to terminal `failed` with `failureCode: "usage_reconciled"`; only then may a later owner action create a new run.
