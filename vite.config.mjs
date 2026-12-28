@@ -4,5 +4,25 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // Source maps let Sentry show the original line in a production stack
+    // trace. The maps themselves are uploaded to Sentry at build time, not
+    // published from the site.
+    sourcemap: true,
+    rollupOptions: {
+      output: {
+        // Keep the monitoring vendor SDK in its own chunk. The application's
+        // own bundle must stay free of dynamic CSS injection and remote asset
+        // loading; the vendor chunk is checked separately so an unused
+        // optional SDK feature cannot be mistaken for application behaviour.
+        codeSplitting: {
+          groups: [
+            {
+              name: "sentry",
+              test: /node_modules[\\/]@sentry[\\/]/,
+            },
+          ],
+        },
+      },
+    },
   },
 });

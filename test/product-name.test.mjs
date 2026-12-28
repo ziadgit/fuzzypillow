@@ -27,6 +27,20 @@ const listFiles = async (relativeDirectory, suffix) => {
 const countMatches = (contents) =>
   [...contents.matchAll(new RegExp(retiredName, "gi"))].length;
 
+// Infrastructure identifiers that legitimately contain the retired name are
+// not product mentions and must not be treated as history violations.
+const allowedIdentifiers = [
+  `https://github.com/ziadgit/${retiredName}`,
+  `ziad-alhussin:${retiredName}`,
+];
+const countProductMentions = (contents) =>
+  countMatches(
+    allowedIdentifiers.reduce(
+      (text, identifier) => text.split(identifier).join(""),
+      contents,
+    ),
+  );
+
 test("uses fuzzypillow consistently in every shipped runtime surface", async () => {
   const runtimeFiles = [
     "index.html",
@@ -34,6 +48,7 @@ test("uses fuzzypillow consistently in every shipped runtime surface", async () 
     "package-lock.json",
     "rescript.json",
     "src/theme.css",
+    "src/sentry.js",
     ...(await listFiles("src/Rescript", ".res")),
     ...(await listFiles("convex", ".ts")),
   ];
@@ -95,25 +110,48 @@ test("keeps the retired product name only in recorded history", async () => {
   if (listed.status !== 0) return;
 
   const trackedFiles = listed.stdout.split("\0").filter(Boolean);
-  const historicalCounts = new Map([
-    ["DESIGN.md", 1],
-    ["IDEA.md", 2],
-    ["PROMPT.md", 1],
-    ["SPEC_READY", 1],
-    ["fix_plan.md", 1],
-    ["progress.txt", 1],
-    ["specs/PLAN.md", 1],
+  // Append-only decision records may keep the retired name, but only on a line
+  // that explicitly marks it as history. Pinning an exact count would fail
+  // every time a later decision legitimately records the rename.
+  const historicalRecords = new Set([
+    "DESIGN.md",
+    "IDEA.md",
+    "PROMPT.md",
+    "SPEC_READY",
+    "fix_plan.md",
+    "progress.txt",
+    "specs/PLAN.md",
   ]);
+  const historyMarker = /retired|working title|former|rename/i;
 
   for (const relativePath of trackedFiles) {
     const contents = await read(relativePath);
-    const historicalCount = historicalCounts.get(relativePath);
-    if (historicalCount !== undefined) {
-      assert.equal(
-        countMatches(contents),
-        historicalCount,
-        `historical product-name record changed unexpectedly: ${relativePath}`,
-      );
+    if (relativePath === "progress.txt") {
+      // The build journal is append-only and chronological: entries written before
+      // the rename are history and may name the working title. An entry written
+      // on or after the rename day must not.
+      const renameDay = "2026-12-27";
+      for (const entry of contents.split("\n").filter(Boolean)) {
+        const date = /^(\d{4}-\d{2}-\d{2})/.exec(entry)?.[1];
+        if (!date || date < renameDay) continue;
+        assert.equal(
+          countMatches(entry),
+          0,
+          `build journal entry written after the rename mentions the retired product name: ${entry.slice(0, 80)}`,
+        );
+      }
+      continue;
+    }
+    if (historicalRecords.has(relativePath)) {
+      const lines = contents.split("\n");
+      for (const [index, line] of lines.entries()) {
+        if (countProductMentions(line) === 0) continue;
+        assert.match(
+          line,
+          historyMarker,
+          `recorded history mentions the retired product name without marking it as history: ${relativePath}:${index + 1}`,
+        );
+      }
       continue;
     }
     if (relativePath === "hackathon.md") {

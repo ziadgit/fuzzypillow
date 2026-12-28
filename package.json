@@ -12,7 +12,7 @@
     "dev:rescript": "rescript watch",
     "dev:browser": "vite",
     "build:rescript": "rescript clean && rescript build",
-    "build": "npm run build:rescript && vite build",
+    "build": "npm run build:rescript && vite build && node scripts/finalize-build.mjs",
     "check:rescript": "npm run build:rescript",
     "check:convex": "npm run build:rescript && tsc --noEmit -p convex/tsconfig.json && esbuild convex/*.ts --bundle --platform=neutral --conditions=convex --format=esm --outdir=.artifacts/convex --out-extension:.js=.mjs",
     "check:doubles": "node scripts/check-double-registry.mjs",
@@ -24,6 +24,7 @@
     "seed:local": "npm run check:convex && node scripts/starter-runner.mjs"
   },
   "dependencies": {
+    "@sentry/browser": "11.29.0",
     "@workos-inc/node": "12.6.0",
     "convex": "1.52.0",
     "rescript": "12.3.1"

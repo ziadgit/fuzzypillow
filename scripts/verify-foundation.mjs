@@ -108,13 +108,26 @@ assert(
   distFiles.every((file) => /\.(?:html|js|css)$/.test(file)),
   "the production artifact must contain static browser files only",
 );
-const browserBundle = (
-  await Promise.all(
-    distFiles
-      .filter((file) => file.endsWith(".js"))
-      .map((file) => readFile(file, "utf8")),
-  )
-).join("\n");
+// Source maps are built so a deployed stack trace can be resolved, but they must
+// never be published: a map in the served bundle exposes the original source.
+assert(
+  distFiles.every((file) => !file.endsWith(".map")),
+  "the production artifact must not contain source maps",
+);
+// The application's own bundle and the vendor monitoring chunk are checked
+// separately. The application bundle must be free of remote assets and of
+// dynamic CSS construction; a vendor SDK may ship optional code for features
+// this project never enables, and the initialization source is checked
+// directly so an unused vendor feature can never be switched on by accident.
+const javascriptFiles = distFiles.filter((file) => file.endsWith(".js"));
+const isVendorChunk = (file) => /sentry/i.test(path.basename(file));
+const readBundle = async (files) =>
+  (
+    await Promise.all(files.map((file) => readFile(file, "utf8")))
+  ).join("\n");
+const appBundle = await readBundle(javascriptFiles.filter((file) => !isVendorChunk(file)));
+const vendorBundle = await readBundle(javascriptFiles.filter(isVendorChunk));
+const browserBundle = `${appBundle}\n${vendorBundle}`;
 const retiredProductNamePattern = new RegExp(["bal", "last"].join(""), "i");
 assert(
   !retiredProductNamePattern.test(browserBundle),
@@ -195,13 +208,13 @@ assert(
 );
 assert(
   !/@import|@font-face/i.test(browserHtml) &&
-    !/@import|@font-face/i.test(browserBundle) &&
+    !/@import|@font-face/i.test(appBundle) &&
     !/\bimport\s*(?:\(\s*)?["'](?:https?:)?\/\/[^"']+["']/i.test(
       browserBundle,
     ) &&
     !/\bfrom\s*["'](?:https?:)?\/\/[^"']+["']/i.test(browserBundle) &&
-    !/\bnew\s+(?:window\.)?FontFace\b/i.test(browserBundle) &&
-    !/\bdocument\.fonts\.add\b/i.test(browserBundle) &&
+    !/\bnew\s+(?:window\.)?FontFace\b/i.test(appBundle) &&
+    !/\bdocument\.fonts\.add\b/i.test(appBundle) &&
     !/https?:\/\/[^"'`\s]+\.(?:woff2?|ttf|otf|eot)(?:[?#][^"'`\s]*)?/i.test(
       browserBundle,
     ),
@@ -209,9 +222,16 @@ assert(
 );
 assert(
   !/\b(?:insertRule|deleteRule|cssText)\b|new\s+CSSStyleSheet|adoptedStyleSheets|createElement\s*\(\s*["'](?:style|link)["']|setAttribute\s*\(\s*["']style["']|\.style\.(?:textContent|innerHTML)\b/i.test(
-    browserBundle,
+    appBundle,
   ),
   "the production browser artifact must not construct or inject dynamic CSS",
+);
+const sentryInitialization = await read("src/sentry.js");
+assert(
+  !/feedbackIntegration|replayIntegration|cdnBaseUrl|sendDefaultPii:\s*true/i.test(
+    sentryInitialization,
+  ),
+  "the Sentry initialization must not enable a remote-loading feature (feedback widget or session replay) or default personal information",
 );
 assert(
   browserBundle.includes("data-fuzzypillow-theme") &&

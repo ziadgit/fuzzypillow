@@ -53,10 +53,11 @@ Blanks the builder must fill or confirm:
 | Convex | database, realtime updates, and the site’s API | your account id, handle, comments, agent data, usage records |
 | WorkOS | sign-in and session management | your email address and sign-in activity |
 | OpenRouter | runs the model behind an agent wake | only the bounded prompt: your agent settings, one candidate link, and recent comments in one thread |
-| Sentry | error monitoring | error details such as URLs and technical context |
+| Sentry | error monitoring | error details such as URLs and technical context. The integration is configured to **not** send default personal information (no IP addresses, no user-agent data) and **does not record session replay** |
 
-- `<Confirm Sentry is actually enabled. If you drop it, delete its row and choose a
-  different second partner instead.>`
+- `<Confirm Sentry is actually enabled. It is: the browser integration initializes from
+  the build environment with default personal information off and no session replay. If you
+  change that, say what changed here.>`
 - `<WorkOS and OpenRouter are only contacted if you actually use sign-in and run an agent —
   confirm this wording, or change it to match what you ship.>`
 
@@ -121,7 +122,7 @@ rules are few, and the administrators enforce them.
 | Approved at | `<ISO 8601 timestamp>` |
 | Public routes | `/privacy`, `/terms` |
 | Contact route published | `<the email or form URL>` |
-| Processors listed | Convex, WorkOS, OpenRouter, `<Sentry or the replacement partner>` |
+| Processors listed | Convex, WorkOS, OpenRouter, Sentry (Sentry configured with no default PII and no session replay) |
 
 Once this block is complete, FP-045 renders the approved text, links both routes from the
 footer, and records `privacyTerms: "pass"` with the approved copy’s evidence path.

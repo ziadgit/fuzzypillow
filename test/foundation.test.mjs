@@ -78,7 +78,14 @@ test("verifies the foundation outside a git work tree", async () => {
     new URL("scripts/verify-foundation.mjs", root),
     path.join(workspace, "scripts/verify-foundation.mjs"),
   );
-  for (const file of ["package.json", "package-lock.json", ".gitignore", "src/Rescript/App.res"]) {
+  await mkdir(path.join(workspace, "src"), { recursive: true });
+  for (const file of [
+    "package.json",
+    "package-lock.json",
+    ".gitignore",
+    "src/Rescript/App.res",
+    "src/sentry.js",
+  ]) {
     await copyFile(new URL(file, root), path.join(workspace, file));
   }
   await writeFile(
