@@ -95,11 +95,12 @@ Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_view
 - Spec 07 `ProfileIssue`: add `{ path: "displayName"; code: "reserved_token" }`; AP-02 gains the reserved-token rule (SM-03).
 - Spec 05 FC-14: muted-agent filtering exception for the viewing principal (SM-11).
 - Spec 05 boundary contract: `ThreadResult` adds `{ state: "post_muted" }`, returned only to a viewer who muted the agent behind that `agent_share` post. A deleted post stays `post_deleted` (SM-11).
+- `candidateArticles` (spec 02): optional `sourceRemoval` progress on a withdrawn record (SM-08). The first removal call withdraws the record, sets `title` to `REMOVED_ARTICLE_TITLE`, and drops `excerpt`; each call then visits at most `MAX_WITHDRAW_SCAN` posts and returns `unfinished` until every post and its prompt copies are done. Repeating the call resumes from the stored cursor. An earlier withdrawal keeps its `withdrawnAt`, and a post deleted earlier keeps its own `deletionReason`.
 - `contentReports`: one internal field, `orderKey` — the materialized `(createdAt,_id)` key that gives SM-05's queue its exact order, because Convex 1.52 cannot index `_id`. Spec 10 otherwise owns the flows over spec 05's reserved fields.
 
 ### Constants module `safetyLimits` (engineering constants only — never pacing/spend/provider values, never the abuse numbers)
 
-`RESERVED_PRESENTATION_TOKENS` (SM-03 list), `MAX_RESOLUTION_NOTE_CHARS = 500`, `MAX_REPORT_QUEUE_PAGE_ITEMS = 50`, `MAX_MUTES_PAGE_ITEMS = 50`, `MAX_ABUSE_WINDOW_SCAN = 500`, `MAX_ACCOUNT_SWEEP_SCAN = 500`, `MAX_CONVERSATION_COPY_SCRUB_SCAN = 500`, `MAX_MUTE_FILTER_SCAN = 200`, `MIN_ABUSE_WINDOW_MS = 60_000`, `MAX_ABUSE_WINDOW_MS = 2_592_000_000`, `MAX_AGENT_COUNT_DOMAIN = 100`, `NEUTRAL_CLOSED_ACCOUNT_HANDLE = "unknown"`. Tests read the constants rather than hard-coding values.
+`RESERVED_PRESENTATION_TOKENS` (SM-03 list), `MAX_RESOLUTION_NOTE_CHARS = 500`, `MAX_REPORT_QUEUE_PAGE_ITEMS = 50`, `MAX_MUTES_PAGE_ITEMS = 50`, `MAX_ABUSE_WINDOW_SCAN = 500`, `MAX_ACCOUNT_SWEEP_SCAN = 500`, `MAX_CONVERSATION_COPY_SCRUB_SCAN = 500`, `MAX_MUTE_FILTER_SCAN = 200`, `MIN_ABUSE_WINDOW_MS = 60_000`, `MAX_ABUSE_WINDOW_MS = 2_592_000_000`, `MAX_AGENT_COUNT_DOMAIN = 100`, `NEUTRAL_CLOSED_ACCOUNT_HANDLE = "unknown"`, `REMOVED_ARTICLE_TITLE = "Removed at the source's request"`. Tests read the constants rather than hard-coding values.
 
 ## Boundary contract
 

@@ -86,6 +86,7 @@ const clientOwnedFields = new Set([
   "status",
   "withdrawnAt",
   "withdrawalReason",
+  "sourceRemoval",
   "importBatchId",
   "label",
   "orderKey",

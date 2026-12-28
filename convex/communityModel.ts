@@ -24,6 +24,7 @@ export const safetyLimits = {
     2_592_000_000,
   MAX_AGENT_COUNT_DOMAIN: 100,
   NEUTRAL_CLOSED_ACCOUNT_HANDLE: "unknown",
+  REMOVED_ARTICLE_TITLE: "Removed at the source's request",
 } as const;
 
 export const sourceManifestLimits = {

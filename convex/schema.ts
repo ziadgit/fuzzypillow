@@ -34,6 +34,12 @@ const withdrawalReason = v.union(
   v.literal("invalid_record"),
 );
 
+/** The cursor is the `orderKey` of the last finished post. */
+const sourceRemovalProgress = v.object({
+  state: v.union(v.literal("running"), v.literal("completed")),
+  cursor: v.optional(v.string()),
+});
+
 export const postDeletionReason = v.union(
   v.literal("author_request"),
   v.literal("moderation"),
@@ -155,6 +161,7 @@ export const candidateArticleDocument = v.union(
     status: v.literal("withdrawn"),
     withdrawnAt: v.number(),
     withdrawalReason: withdrawalReason,
+    sourceRemoval: v.optional(sourceRemovalProgress),
   }),
 );
 
@@ -183,6 +190,7 @@ export default defineSchema({
     .index("by_createdAt", ["createdAt"])
     .index("by_deletedAt_and_orderKey", ["deletedAt", "orderKey"])
     .index("by_articleId_and_kind", ["articleId", "kind"])
+    .index("by_articleId_and_orderKey", ["articleId", "orderKey"])
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
     .index("by_authorSubjectId_and_orderKey", ["authorSubjectId", "orderKey"]),
   comments: defineTable(commentDocument)

@@ -25,6 +25,7 @@ export type ContentDeletionMutationCtx =
 type PostDocument = ContentDeletionDataModel["posts"]["document"];
 type CommentDocument = ContentDeletionDataModel["comments"]["document"];
 type DeletionReason = "author_request" | "moderation" | "account_deletion";
+type PostDeletionReason = DeletionReason | "source_removal";
 
 export type DeleteOwnCommentArgs = { commentId: string };
 export type DeleteOwnPostArgs = { postId: string };
@@ -169,7 +170,7 @@ export const tombstoneComment = async (
 export const tombstonePost = async (
   ctx: ContentDeletionMutationCtx,
   post: PostDocument,
-  deletionReason: DeletionReason,
+  deletionReason: PostDeletionReason,
   now: number,
 ): Promise<ContentDeletionResult> => {
   if ("deletedAt" in post) {

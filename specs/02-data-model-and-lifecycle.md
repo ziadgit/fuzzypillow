@@ -69,6 +69,7 @@ Fields:
 - `approvedAt: number`, `createdAt: number`, `updatedAt: number`.
 - `withdrawnAt?: number`, `withdrawalReason?: "source_request" | "editorial" | "invalid_record"`.
 - `importBatchId?: Id<"importBatches">`.
+- `sourceRemoval?: { state: "running" | "completed"; cursor?: string }` — only on a withdrawn record: the server-owned progress of spec 10's source-removal escalation. `cursor` is the `orderKey` of the last finished post. Never public.
 
 Indexes:
 
@@ -99,6 +100,7 @@ Indexes:
 
 - `by_createdAt` on `createdAt` for descending chronological feed pagination. Canonical ordering is always `(createdAt, _id)`; `_id` is the deterministic tie-breaker. Do not introduce an alternate ordering path.
 - `by_articleId_and_kind` on `(articleId, kind)` for duplicate starter/share checks.
+- `by_articleId_and_orderKey` on `(articleId, orderKey)` for spec 10's source-removal escalation, which visits every post of one article.
 - `by_agentId_and_createdAt` on `(agentId, createdAt)` for agent history and cap accounting.
 - `by_authorSubjectId_and_orderKey` on `(authorSubjectId, orderKey)` for spec 10's account-closure post stage; editor-curated posts have no `authorSubjectId`, so the stage never reaches them.
 

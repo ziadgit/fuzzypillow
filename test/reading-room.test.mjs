@@ -78,6 +78,7 @@ test("defines the core reading-room tables and canonical indexes", () => {
     "by_createdAt",
     "by_deletedAt_and_orderKey",
     "by_articleId_and_kind",
+    "by_articleId_and_orderKey",
     "by_agentId_and_createdAt",
     "by_authorSubjectId_and_orderKey",
   ]);
