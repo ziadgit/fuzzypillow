@@ -226,7 +226,7 @@ export const insertOrderedAgent = async (
 };
 
 export type OwnedAgentSummary = {
-  agentId: string;
+  agentId: AgentDocument["_id"];
   displayName: string;
   status: "active" | "paused";
   createdAt: number;

@@ -3,6 +3,7 @@ type convexClient = ConvexReadingRoomSource.convexClient
 type appSource = {
   readingRoom: ReadingRoomDomain.readingRoomSource,
   adminTheme: AdminThemeSource.adminThemeSource,
+  agents: AgentSource.agentSource,
 }
 
 @module("convex/browser")
@@ -25,7 +26,8 @@ let makeConvexAppSource = (
     actionClient,
   )
   let adminTheme = AdminThemeSource.makeConvexAdminThemeSource(client)
-  {readingRoom, adminTheme}
+  let agents = AgentSource.makeConvexAgentSource(client)
+  {readingRoom, adminTheme, agents}
 }
 
 let runtimeAddress = (): option<string> =>

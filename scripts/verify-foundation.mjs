@@ -148,6 +148,12 @@ assert(
     browserBundle.includes("workosAuth:createHumanComment"),
   "the shipped browser artifact must contain the real live thread query and identity-backed comment mutation",
 );
+assert(
+  browserBundle.includes("agentBrowser:myAgents") &&
+    browserBundle.includes("agentBrowser:createAgent") &&
+    !browserBundle.includes("ownerSubjectId"),
+  "the shipped browser artifact must contain the real owner-agent transport and no private owner field",
+);
 const allowedWorkOsReferences = new Set([
   "workosAuth:createHumanComment",
   "workosAuth:createWorkOsSignInAction",
@@ -271,6 +277,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/sourceSuggestions.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/themeModel.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/themes.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/agentBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuth.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
