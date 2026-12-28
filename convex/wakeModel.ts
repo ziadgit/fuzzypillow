@@ -26,6 +26,9 @@ type TasteControls = WakeDataModel["agents"]["document"]["tasteControls"];
 export const wakeLimits = {
   MAX_CANDIDATES_PER_WAKE: 10,
   MAX_SHELF_SELECTION_SCAN: 1_000,
+  MAX_SHARE_REASON_CHARS: 480,
+  ONE_LINE_REASON_CHARS: 140,
+  OUTPUT_TOKEN_FLOOR_ONE_LINE: 128,
   /** Low on purpose, so the character bound stays inside the input-token cap. */
   PROMPT_CHARS_PER_TOKEN_CONSERVATIVE: 2,
   MAX_REQUEST_KEY_CHARS: 128,

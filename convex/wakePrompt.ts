@@ -4,6 +4,7 @@ import {
   type ClaimPayloadInput,
   type WakeDataModel,
 } from "./wakeModel";
+import { wakeNoteBounds } from "./wakeOutput";
 
 type CandidateDocument = WakeDataModel["candidateArticles"]["document"];
 
@@ -39,4 +40,6 @@ export const assembleWakePrompt = (
         : { excerpt: metadata.excerpt }),
     })),
     wakeLimits.PROMPT_CHARS_PER_TOKEN_CONSERVATIVE * maxInputTokensPerCall,
+    wakeNoteBounds(claimPayload.profile.tasteControls.noteLength)
+      .maxReasonChars,
   ) as WakePromptAssembly;

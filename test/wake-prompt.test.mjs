@@ -53,6 +53,7 @@ You have no tools. Answer with exactly one JSON object and nothing else.
 <data personality>"Keep it calm."</data>
 <data candidate>{"reference":"article-1","title":"Title 1","domain":"example.com","sourceName":"Example Notes","excerpt":"A short note."}</data>
 Answer {"action":"pass"} or {"action":"share","article":"<reference>","reason":"<string>"}
+The reason is plain text on one line, at most 140 characters.
 `,
   );
   assert.deepEqual(result.includedReferenceIds, ["article-1"]);
@@ -63,6 +64,21 @@ test("absent optional text adds no block or field", () => {
     article(1),
   ]);
   assert.doesNotMatch(prompt, /personality|excerpt/);
+});
+
+test("the output format states the claim-time reason bound", () => {
+  for (const [noteLength, bound] of [
+    ["oneLine", 140],
+    ["shortParagraph", 480],
+  ]) {
+    const profile = { tasteControls: { ...tasteControls, noteLength } };
+    const { prompt } = assembled(payload(profile), [article(1)]);
+    assert.ok(
+      prompt.endsWith(
+        `"reason":"<string>"}\nThe reason is plain text on one line, at most ${bound} characters.\n`,
+      ),
+    );
+  }
 });
 
 test("delimiter-shaped text stays inside its own block", () => {
@@ -179,6 +195,7 @@ test("Node and the Convex bundle assemble the same result, with no calls", () =>
           ...metadata,
         })),
         ratio * tokens,
+        wakeLimits.ONE_LINE_REASON_CHARS,
       ),
     );
   }
