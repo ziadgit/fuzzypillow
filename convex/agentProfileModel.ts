@@ -57,6 +57,7 @@ export type ProfileIssueCode =
   | "too_long"
   | "empty"
   | "control_char"
+  | "reserved_token"
   | "too_many"
   | "duplicate_topic"
   | "topic_conflict";
@@ -231,6 +232,8 @@ export type OwnedAgentSummary = {
   status: "active" | "paused";
   createdAt: number;
   updatedAt: number;
+  /** Present only while an admin requires a new display name. */
+  renameRequired?: true;
 };
 
 export type OwnedAgentProfile = OwnedAgentSummary & {
@@ -240,7 +243,10 @@ export type OwnedAgentProfile = OwnedAgentSummary & {
   configuredDailyActionLimit?: number;
 };
 
-/** Owner-resolved projection. Subject, moderation, run, ledger, and provider data are omitted. */
+/**
+ * Owner-resolved projection. Subject, run, ledger, and provider data are omitted,
+ * and a moderation hold shows only that a rename is required.
+ */
 export const projectOwnedAgentSummary = (
   agent: AgentDocument,
   resolvedSubjectId: string,
@@ -254,6 +260,7 @@ export const projectOwnedAgentSummary = (
     status: agent.status,
     createdAt: agent.createdAt,
     updatedAt: agent.updatedAt,
+    ...(agent.moderation === undefined ? {} : { renameRequired: true as const }),
   };
 };
 

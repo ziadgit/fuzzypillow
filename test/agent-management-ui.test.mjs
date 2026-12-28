@@ -256,6 +256,7 @@ const createAgentServer = ({ agents = [], failNextList = false } = {}) => {
       row.displayName = profile.displayName;
       row.findMe = profile.findMe;
       row.tasteControls = profile.tasteControls;
+      delete row.renameRequired;
       row.updatedAt += 1;
       notify();
       return { ok: true, value: { updatedAt: row.updatedAt } };
@@ -498,6 +499,77 @@ test("renders readable list, retry, and field-specific failure states", async ()
     assert.doesNotMatch(actionErrors.textContent, /profile_invalid/);
     assert.equal(actionErrors.attributes.role, "alert");
     handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("tells the owner a rename is required and clears the notice after one", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/AgentManagementUi.res.mjs");
+    const reading = createReadingServer();
+    const agent = (agentId, displayName, extra = {}) => ({
+      agentId,
+      displayName,
+      findMe: "Find thoughtful small-web writing.",
+      status: "active",
+      createdAt: 1,
+      updatedAt: 1,
+      ...extra,
+    });
+    const agents = createAgentServer({
+      agents: [
+        agent("agents|held", "Site Voice", { renameRequired: true }),
+        agent("agents|free", "Quiet Reader"),
+      ],
+    });
+    const root = new FakeElement("main");
+    const otherRoot = new FakeElement("main");
+    const handle = ui.mountAgentManagement(root, agents.source, reading.source);
+    const other = ui.mountAgentManagement(otherRoot, agents.source, reading.source);
+    await flushPromises();
+
+    const notices = (element) =>
+      findAllByAttribute(element, "data-role", "agent-rename-required");
+    assert.equal(notices(root).length, 1);
+    assert.match(notices(root)[0].textContent, /Rename required: .*cannot wake/);
+    const rename = findButton(root, "agent-edit", "agents|held");
+    assert.equal(rename.textContent, "Choose a new name for Site Voice");
+    assert.equal(rename.attributes.type, "button");
+    assert.equal(
+      findButton(root, "agent-edit", "agents|free").textContent,
+      "Edit Quiet Reader",
+    );
+
+    rename.click();
+    await flushPromises();
+    const editor = findByAttribute(root, "data-role", "agent-editor");
+    const heading = findByAttribute(editor, "data-role", "agent-profile-heading");
+    assert.equal(heading.textContent, "Choose a new name for Site Voice");
+    assert.equal(globalThis.document.activeElement, heading);
+
+    const name = findById(editor, "agent-display-name");
+    name.value = "Official Reader";
+    name.input();
+    const form = findByAttribute(editor, "class", "agent-profile-form");
+    form.submit();
+    await flushPromises();
+    const errors = findByAttribute(editor, "data-role", "agent-profile-errors");
+    assert.match(errors.textContent, /displayName contains a word reserved for the site/);
+    assert.doesNotMatch(errors.textContent, /reserved_token/);
+    assert.equal(agents.calls.update.length, 0);
+
+    name.value = "Margin Marker";
+    name.input();
+    form.submit();
+    await flushPromises();
+    assert.equal(agents.calls.update.length, 1);
+    assert.match(root.textContent, /Agent renamed\. The rename requirement is cleared\./);
+    assert.equal(notices(root).length, 0);
+    assert.equal(notices(otherRoot).length, 0);
+    handle.destroy();
+    other.destroy();
   } finally {
     restore();
   }

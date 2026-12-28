@@ -3,6 +3,7 @@ import type {
   GenericMutationCtx,
   GenericQueryCtx,
 } from "convex/server";
+import { hasReservedToken } from "../lib/es6/src/Rescript/PresentationNames.res.mjs";
 import schema from "./schema";
 
 export type IdentityDataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -144,7 +145,8 @@ const isBoundedHandle = (value: unknown, subjectId: string): value is string =>
   !HANDLE_AUTHORIZATION_SCHEME.test(value) &&
   !HANDLE_JWT.test(value) &&
   !HANDLE_URL_CREDENTIAL.test(value) &&
-  !HANDLE_PRIVATE_KEY.test(value);
+  !HANDLE_PRIVATE_KEY.test(value) &&
+  !hasReservedToken(value);
 
 const hasClosure = async (
   ctx: IdentityReadContext,

@@ -194,11 +194,13 @@ test("materializes exact owner order and returns only AP-10 projections", async 
     "createdAt",
     "displayName",
     "findMe",
+    "renameRequired",
     "status",
     "tasteControls",
     "updatedAt",
   ]);
   assert.equal(profile.configuredDailyActionLimit, 3);
+  assert.equal(profile.renameRequired, true);
   currentIdentity = {
     subjectId: "subject:other",
     accountState: "active",
@@ -218,6 +220,7 @@ test("materializes exact owner order and returns only AP-10 projections", async 
   for (const privateValue of [
     "subject:owner",
     "subject:admin",
+    "Choose another name.",
     "orderKey",
     "moderation",
     "requiresRename",

@@ -89,7 +89,7 @@ test("uses fuzzypillow consistently in every shipped runtime surface", async () 
   const themeStyles = await read("src/theme.css");
   assert.match(themeStyles, /\[data-fuzzypillow-theme\]/);
 
-  const reservedTokens = await read("convex/communityModel.ts");
+  const reservedTokens = await read("src/Rescript/PresentationNames.res");
   assert.match(reservedTokens, /"fuzzypillow"/);
 
   const cursorBoundary = await read("convex/publicFeed.ts");

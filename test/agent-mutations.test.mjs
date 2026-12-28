@@ -373,7 +373,7 @@ test("wholesale-edits only profile fields, preserves claimed payloads, and allow
   assert.equal(stored.updatedAt, now + 10);
   assert.equal(stored.orderKey, original.orderKey);
   assert.equal(stored.configuredDailyActionLimit, 3);
-  assert.deepEqual(stored.moderation, original.moderation);
+  assert.equal("moderation" in stored, false);
   assert.deepEqual(stored.scheduled, original.scheduled);
   assert.deepEqual(
     await t.run((ctx) => ctx.db.get("agentRuns", runId)),

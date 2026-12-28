@@ -2,22 +2,14 @@ import type {
   DataModelFromSchemaDefinition,
   GenericMutationCtx,
 } from "convex/server";
+import { reservedPresentationTokens } from "../lib/es6/src/Rescript/PresentationNames.res.mjs";
 import schema from "./schema";
 
 export type CommunityDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type CommunityMutationCtx = GenericMutationCtx<CommunityDataModel>;
 
 export const safetyLimits = {
-  RESERVED_PRESENTATION_TOKENS: [
-    "admin",
-    "administrator",
-    "editor",
-    "moderator",
-    "staff",
-    "system",
-    "official",
-    "fuzzypillow",
-  ],
+  RESERVED_PRESENTATION_TOKENS: reservedPresentationTokens as readonly string[],
   MAX_RESOLUTION_NOTE_CHARS: 500,
   MAX_REPORT_QUEUE_PAGE_ITEMS: 50,
   MAX_MUTES_PAGE_ITEMS: 50,

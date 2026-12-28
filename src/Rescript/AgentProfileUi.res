@@ -139,6 +139,7 @@ let profileIssueText = (issue: AgentProfileDomain.profileIssue): string => {
   | "too_long" => "is too long"
   | "empty" => "must not be empty"
   | "control_char" => "contains a control character"
+  | "reserved_token" => "contains a word reserved for the site, such as admin, editor, or official"
   | "too_many" => "has too many entries"
   | "duplicate_topic" => "contains a duplicate topic"
   | "topic_conflict" => "overlaps a preferred topic"

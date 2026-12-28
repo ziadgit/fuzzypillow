@@ -2,6 +2,7 @@ import type {
   DataModelFromSchemaDefinition,
   GenericMutationCtx,
 } from "convex/server";
+import { samePresentedName } from "../lib/es6/src/Rescript/PresentationNames.res.mjs";
 import schema from "./schema";
 import { withAbusePolicy } from "./abusePolicy";
 import { requireReader, type IdentityResolver } from "./identity";
@@ -28,6 +29,7 @@ export type AgentMutationErrorCode =
   | "denied"
   | "account_inactive"
   | "agent_deleted"
+  | "rename_required"
   | "invalid_request";
 
 /** Authorization and lifecycle failures; profile and policy errors keep their own types. */
@@ -71,7 +73,7 @@ const validateUpdateTarget = async (
   ctx: AgentMutationCtx,
   ownerSubjectId: string,
   rawArgs: unknown,
-): Promise<AgentId> => {
+): Promise<AgentDocument> => {
   if (!isRecord(rawArgs) || !Object.hasOwn(rawArgs, "agentId")) {
     throw new AgentProfileError("The agent profile is invalid.", [
       { path: "agentId", code: "missing_key" },
@@ -99,7 +101,7 @@ const validateUpdateTarget = async (
   if (agent.status === "deleted") {
     throw new AgentMutationError("agent_deleted", "agent has been deleted");
   }
-  return agentId;
+  return agent;
 };
 
 const requireOwnedLifecycleAgent = async (
@@ -164,7 +166,8 @@ export const createOwnedAgent = async (
 
 /**
  * Replace an owned agent profile wholesale. Server-owned ownership, status,
- * capability, moderation, scheduling, ordering, and creation fields stay put.
+ * capability, scheduling, ordering, and creation fields stay put. A moderation
+ * hold accepts only a new display name, which clears the hold in the same write.
  */
 export const updateOwnedAgent = async (
   ctx: AgentMutationCtx,
@@ -174,7 +177,7 @@ export const updateOwnedAgent = async (
 ): Promise<UpdateOwnedAgentResult> => {
   requireNow(now);
   const ownerSubjectId = await requireActiveReader(ctx, resolver);
-  const agentId = await validateUpdateTarget(ctx, ownerSubjectId, rawArgs);
+  const agent = await validateUpdateTarget(ctx, ownerSubjectId, rawArgs);
 
   const rawProfile = isRecord(rawArgs)
     ? Object.fromEntries(
@@ -182,12 +185,22 @@ export const updateOwnedAgent = async (
       )
     : rawArgs;
   const profile = validateProfile(rawProfile);
+  if (
+    agent.moderation !== undefined &&
+    samePresentedName(profile.displayName, agent.displayName)
+  ) {
+    throw new AgentMutationError(
+      "rename_required",
+      "the agent needs a new display name",
+    );
+  }
 
-  await ctx.db.patch("agents", agentId, {
+  await ctx.db.patch("agents", agent._id, {
     displayName: profile.displayName,
     findMe: profile.findMe,
     tasteControls: profile.tasteControls,
     advancedPersonality: profile.advancedPersonality,
+    moderation: undefined,
     updatedAt: now,
   });
   return { updatedAt: now };

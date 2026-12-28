@@ -350,6 +350,9 @@ let validateDisplayName = (
     } else if hasDisplayControlCharacter(trimmed, 0) {
       addIssue(issues, "displayName", "control_char")
       None
+    } else if PresentationNames.hasReservedToken(trimmed) {
+      addIssue(issues, "displayName", "reserved_token")
+      None
     } else {
       Some(trimmed)
     }

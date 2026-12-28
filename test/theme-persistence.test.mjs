@@ -29,7 +29,7 @@ const readerSubjectId = "subject:reader";
 const admin = async () => ({
   subjectId: adminSubjectId,
   accountState: "active",
-  publicDisplayHandle: "theme-admin",
+  publicDisplayHandle: "theme-curator",
 });
 const adminWithoutHandle = async () => ({
   subjectId: adminSubjectId,
@@ -137,7 +137,7 @@ const createThemePublishRaceHarness = () => {
     draftTokens: PRESET_TOKENS,
     draftUpdatedAt: 1,
     draftUpdatedBy: adminSubjectId,
-    draftUpdatedByHandle: "theme-admin",
+    draftUpdatedByHandle: "theme-curator",
   };
 
   const begin = () => {
@@ -255,16 +255,16 @@ test("saves and discards one admin-only shared draft without touching the publis
   assert.equal(state.draftTokens.palette.background, "#F5EFE3");
   assert.equal(state.draftUpdatedAt, now);
   assert.equal(state.draftUpdatedBy, adminSubjectId);
-  assert.equal(state.draftUpdatedByHandle, "theme-admin");
+  assert.equal(state.draftUpdatedByHandle, "theme-curator");
   assert.equal(state.publishedVersionId, undefined);
   const renamedAdmin = async () => ({
     subjectId: adminSubjectId,
     accountState: "active",
-    publicDisplayHandle: "renamed-admin",
+    publicDisplayHandle: "renamed-curator",
   });
   assert.equal(
     (await readDraft(t, renamedAdmin)).draftUpdatedByHandle,
-    "theme-admin",
+    "theme-curator",
   );
   assert.deepEqual(await readPublished(t), {
     state: "preset",
@@ -285,7 +285,7 @@ test("saves and discards one admin-only shared draft without touching the publis
   );
   assert.equal([now + 1, now + 2].includes(finalState.draftUpdatedAt), true);
   assert.equal(finalState.draftUpdatedBy, adminSubjectId);
-  assert.equal(finalState.draftUpdatedByHandle, "theme-admin");
+  assert.equal(finalState.draftUpdatedByHandle, "theme-curator");
   const finalFrame = await readDraft(t, admin);
   assert.equal(finalFrame.state, "saved");
   assert.equal(finalFrame.draftUpdatedAt, finalState.draftUpdatedAt);

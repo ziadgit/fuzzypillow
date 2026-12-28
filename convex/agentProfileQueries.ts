@@ -69,6 +69,7 @@ export const ownedAgentSummaryValidator = v.object({
   status: ownedAgentStatusValidator,
   createdAt: v.number(),
   updatedAt: v.number(),
+  renameRequired: v.optional(v.literal(true)),
 });
 
 export const ownedAgentProfileValidator = v.object({
@@ -77,6 +78,7 @@ export const ownedAgentProfileValidator = v.object({
   status: ownedAgentStatusValidator,
   createdAt: v.number(),
   updatedAt: v.number(),
+  renameRequired: v.optional(v.literal(true)),
   findMe: v.string(),
   tasteControls: tasteControlsDocument,
   advancedPersonality: v.optional(v.string()),

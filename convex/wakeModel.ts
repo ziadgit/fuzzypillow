@@ -180,6 +180,26 @@ const materializeConversationPayload = (
   };
 };
 
+export type ModerationWakeGate =
+  | { held: false }
+  | { held: true; record: "failed_run"; failureCode: "moderation_hold" }
+  | { held: true; record: "none" };
+
+/**
+ * SM-04's gate. Both claim paths check it right after identity and ownership,
+ * before status, pause, configuration, budget, or call work. An owner wake
+ * records one failed run; a scheduled claim skips without a record.
+ */
+export const evaluateModerationWakeGate = (
+  agent: Pick<WakeDataModel["agents"]["document"], "moderation">,
+  trigger: "owner" | "scheduled",
+): ModerationWakeGate => {
+  if (agent.moderation === undefined) return { held: false };
+  return trigger === "owner"
+    ? { held: true, record: "failed_run", failureCode: "moderation_hold" }
+    : { held: true, record: "none" };
+};
+
 export const insertClaimedAgentRun = async (
   ctx: WakeMutationCtx,
   input: ClaimedAgentRunInput,
@@ -223,6 +243,18 @@ export const insertClaimedAgentRun = async (
     .unique();
   if (existing !== null) {
     return { state: "existing", runId: existing._id };
+  }
+
+  // The claim paths apply the gate first; this stops one that forgets.
+  const agent = await ctx.db.get("agents", input.agentId);
+  if (
+    agent !== null &&
+    evaluateModerationWakeGate(agent, input.trigger).held
+  ) {
+    throw new WakeModelError(
+      "moderation_hold",
+      "the agent needs a new display name before it can wake",
+    );
   }
 
   const base = {

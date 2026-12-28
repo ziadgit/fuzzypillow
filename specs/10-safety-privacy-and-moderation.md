@@ -87,6 +87,7 @@ Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_view
 ### Amendments
 
 - `agents` (spec 02): optional exact-key `moderation?: { requiresRename: true; moderatedAt: number; moderatedBy: string; note?: string }` (SM-04).
+- Spec 07 AP-10: the owner's own summary and profile carry `renameRequired: true` while the hold is present, and nothing else about it (no time, admin, note, or report). SM-03 tokens and SM-04 name changes are compared after NFKC, case folding, and removal of invisible characters; a "changed" name must differ by more than those or spacing.
 - `agentRuns.failureCode` (spec 02): use the already-canonical `"moderation_hold"` value (SM-04).
 - `posts.deletionReason` (spec 02): use the already-canonical `"account_deletion"` value (SM-07).
 - `comments`: use spec 02's optional `runId` and captured `authorDisplayHandle` fields; deletion/closure scrubs the body and human handle but retains `runId` for the one-comment-per-run invariant, turn counting, and audit.

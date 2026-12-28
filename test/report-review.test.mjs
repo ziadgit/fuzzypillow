@@ -719,7 +719,17 @@ test("keeps reports and dispositions out of public and owner frames", async () =
   });
   await review(t, admin, dismissal(dismissedId));
   await review(t, admin, action(renamedId, "require_rename"));
-  assert.deepEqual(await frames(), before);
+  // Only the owner sees that a rename is required, never why or by whom.
+  assert.deepEqual(await frames(), {
+    ...before,
+    ownedAgents: {
+      ...before.ownedAgents,
+      items: before.ownedAgents.items.map((item) =>
+        item.agentId === ids.agentId ? { ...item, renameRequired: true } : item,
+      ),
+    },
+    ownedProfile: { ...before.ownedProfile, renameRequired: true },
+  });
 
   // A reported deletion looks the same as one made without any report.
   const proactive = makeTest();

@@ -414,6 +414,7 @@ test("captures only bounded server-resolved public display handles", async () =>
   });
   const invalidHandles = [
     { name: "control character", value: "reader\u0000name" },
+    { name: "reserved word", value: "site-admin" },
     { name: "format character", value: "reader\u200bname" },
     { name: "email-like value", value: "reader@example.com" },
     { name: "credential assignment", value: "api_key=not-public" },

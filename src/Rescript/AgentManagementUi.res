@@ -16,7 +16,11 @@ type agentManagementHandle = {destroy: unit => unit}
 type editorTarget = {
   agentId: option<string>,
   title: string,
+  renameRequired: bool,
 }
+
+let needsRename = (agent: AgentSource.agentSummary): bool =>
+  agent.renameRequired == Some(true)
 
 let makeChild = (tag: string, value: string): BrowserDom.element => {
   let child = document->createElement(tag)
@@ -190,7 +194,21 @@ let mountAgentManagement = (
           ),
         )
 
-        let editButton = makeChild("button", `Edit ${agent.displayName}`)
+        if needsRename(agent) {
+          let notice = makeChild(
+            "p",
+            "Rename required: an admin asked for a different display name. This agent cannot wake until you save a new one.",
+          )
+          notice->setAttribute("data-role", "agent-rename-required")
+          item->appendChild(notice)
+        }
+
+        let editButton = makeChild(
+          "button",
+          needsRename(agent)
+            ? `Choose a new name for ${agent.displayName}`
+            : `Edit ${agent.displayName}`,
+        )
         editButton->setAttribute("type", "button")
         editButton->setAttribute("data-role", "agent-edit")
         editButton->setAttribute("data-agent-id", agent.agentId)
@@ -323,7 +341,7 @@ let mountAgentManagement = (
       | None =>
         mountEditor(
           AgentProfileDomain.defaultProfile(),
-          {agentId: None, title: "Create an agent"},
+          {agentId: None, title: "Create an agent", renameRequired: false},
         )
       | Some(summary) =>
         let generation = authGeneration.contents
@@ -341,7 +359,13 @@ let mountAgentManagement = (
             | Some(profile) =>
               mountEditor(
                 profileFromAgent(profile),
-                {agentId: Some(summary.agentId), title: `Edit ${summary.displayName}`},
+                {
+                  agentId: Some(summary.agentId),
+                  title: needsRename(summary)
+                    ? `Choose a new name for ${summary.displayName}`
+                    : `Edit ${summary.displayName}`,
+                  renameRequired: needsRename(summary),
+                },
               )
             | None =>
               showFailure({
@@ -399,7 +423,17 @@ let mountAgentManagement = (
             | None => true
             | Some(selected) => selected.agentId == None
             }
-            announcement->setText(creating ? "Agent created." : "Agent updated.")
+            let renamed = switch selectedTarget {
+            | Some(selected) => selected.renameRequired
+            | None => false
+            }
+            announcement->setText(
+              creating
+                ? "Agent created."
+                : renamed
+                ? "Agent renamed. The rename requirement is cleared."
+                : "Agent updated.",
+            )
             closeEditor()
             switch agentPager.contents {
             | Some(pager) => pager.restart()

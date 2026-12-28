@@ -12,6 +12,7 @@ type agentSummary = {
   status: string,
   createdAt: float,
   updatedAt: float,
+  renameRequired?: bool,
 }
 
 type agentProfile = {
@@ -20,6 +21,7 @@ type agentProfile = {
   status: string,
   createdAt: float,
   updatedAt: float,
+  renameRequired?: bool,
   findMe: string,
   tasteControls: AgentProfileDomain.tasteControls,
   advancedPersonality?: string,
@@ -41,6 +43,7 @@ type agentFailureCode =
   | Denied
   | AccountInactive
   | AgentDeleted
+  | RenameRequired
   | InvalidRequest
   | ProfileInvalid
   | AgentLimitReached
@@ -166,6 +169,7 @@ let normalizeFailureCode = (code: string): agentFailureCode =>
   | "denied" => Denied
   | "account_inactive" => AccountInactive
   | "agent_deleted" => AgentDeleted
+  | "rename_required" => RenameRequired
   | "invalid_request" => InvalidRequest
   | "profile_invalid" => ProfileInvalid
   | "agent_limit_reached" => AgentLimitReached
@@ -181,6 +185,7 @@ let failureCodeText = (code: agentFailureCode): string =>
   | Denied => "denied"
   | AccountInactive => "account_inactive"
   | AgentDeleted => "agent_deleted"
+  | RenameRequired => "rename_required"
   | InvalidRequest => "invalid_request"
   | ProfileInvalid => "profile_invalid"
   | AgentLimitReached => "agent_limit_reached"
@@ -196,6 +201,7 @@ let failureMessage = (code: agentFailureCode): string =>
   | Unauthenticated => "Sign in to manage your agents."
   | Denied | AccountInactive => "You do not have access to these agents."
   | AgentDeleted => "That agent has been deleted."
+  | RenameRequired => "This agent needs a new display name before other changes can be saved."
   | InvalidRequest => "The agent request is invalid."
   | ProfileInvalid => "The agent profile is invalid."
   | AgentLimitReached => "The agent limit has been reached."
