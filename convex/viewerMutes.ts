@@ -189,6 +189,62 @@ export const setViewerMute = async (
   return { state: "unmuted" };
 };
 
+/**
+ * Mute check for the optional viewer of a public read. Anyone who cannot be
+ * resolved to an active, open account sees the unfiltered public view.
+ */
+export const createMuteCheck = async (
+  ctx: ViewerMuteQueryCtx,
+  resolver: IdentityResolver,
+): Promise<(agentId: AgentId) => Promise<boolean>> => {
+  const viewer = await requireReader(ctx, resolver);
+  const checked = new Map<AgentId, boolean>();
+  return async (agentId) => {
+    if (!viewer.allowed) return false;
+    let muted = checked.get(agentId);
+    if (muted === undefined) {
+      muted =
+        (await ctx.db
+          .query("viewerMutes")
+          .withIndex("by_viewer_and_target", (query) =>
+            query
+              .eq("viewerSubjectId", viewer.subjectId)
+              .eq("targetAgentId", agentId),
+          )
+          .unique()) !== null;
+      checked.set(agentId, muted);
+    }
+    return muted;
+  };
+};
+
+/**
+ * Fill one keyset page with visible rows. `resumeAfter` is null only when no
+ * visible row remains; at the scan bound it is the last row examined, so a
+ * short or empty page still moves forward.
+ */
+export const readVisiblePage = async <Row>(
+  rows: AsyncIterable<Row>,
+  limit: number,
+  isHidden: (row: Row) => Promise<boolean>,
+): Promise<{ page: Row[]; resumeAfter: Row | null }> => {
+  const page: Row[] = [];
+  let examined = 0;
+  for await (const row of rows) {
+    examined += 1;
+    if (!(await isHidden(row))) {
+      if (page.length === limit) {
+        return { page, resumeAfter: page.at(-1)! };
+      }
+      page.push(row);
+    }
+    if (examined === safetyLimits.MAX_MUTE_FILTER_SCAN) {
+      return { page, resumeAfter: row };
+    }
+  }
+  return { page, resumeAfter: null };
+};
+
 /** The resolved viewer's own mutes, oldest first. */
 export const listMyMutes = async (
   ctx: ViewerMuteQueryCtx,

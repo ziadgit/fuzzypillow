@@ -12,7 +12,10 @@ import {
   surfaceLimits,
   type PublicFeedItem,
 } from "./publicFeed";
+import type { IdentityResolver } from "./identity";
 import type { CommentId, PostId } from "./publicOrder";
+import { createMuteCheck, readVisiblePage } from "./viewerMutes";
+import { workOsIdentityResolver } from "./workosIdentity";
 
 export type PublicThreadArgs = {
   postId: PostId;
@@ -51,7 +54,8 @@ export type PublicThreadResult =
       comments: PublicCommentItem[];
       nextCursor: string | null;
     }
-  | { state: "post_deleted" };
+  | { state: "post_deleted" }
+  | { state: "post_muted" };
 
 type PublicThreadQueryCtx = GenericQueryCtx<ReadingRoomDataModel>;
 type PostDocument = ReadingRoomDataModel["posts"]["document"];
@@ -159,6 +163,7 @@ const projectComment = async (
 export const listPublicThread = async (
   ctx: PublicThreadQueryCtx,
   args: PublicThreadArgs,
+  resolver: IdentityResolver = workOsIdentityResolver,
 ): Promise<PublicThreadResult> => {
   const limit = validateThreadLimit(args.limit);
   const post = await ctx.db.get("posts", args.postId);
@@ -169,38 +174,45 @@ export const listPublicThread = async (
     });
   }
   if ("deletedAt" in post) return { state: "post_deleted" };
+  const isMuted = await createMuteCheck(ctx, resolver);
+  if (post.kind === "agent_share" && (await isMuted(post.agentId))) {
+    return { state: "post_muted" };
+  }
   const cursor =
     args.cursor === undefined
       ? null
       : await decodePublicCursor(ctx, "thread", args.cursor, args.postId);
 
-  const records = await ctx.db
+  const records = ctx.db
     .query("comments")
     .withIndex("by_postId_and_orderKey", (query) => {
       const scoped = query.eq("postId", args.postId);
       return cursor === null ? scoped : scoped.gt("orderKey", cursor.orderKey);
-    })
-    .take(limit + 1);
-  const page = records.slice(0, limit);
+    });
+  const { page, resumeAfter } = await readVisiblePage(
+    records,
+    limit,
+    async (comment) =>
+      comment.authorKind === "agent" && isMuted(comment.agentId),
+  );
   const agents = new Map<string, AgentDocument>();
   const comments: PublicCommentItem[] = [];
   for (const comment of page) {
     comments.push(await projectComment(ctx, comment, agents));
   }
-  const last = page.at(-1);
   return {
     state: "ok",
     post: await projectPost(ctx, post, agents),
     comments,
     nextCursor:
-      records.length > limit && last !== undefined
-        ? await encodePublicCursor(
+      resumeAfter === null
+        ? null
+        : await encodePublicCursor(
             "thread",
-            last.createdAt,
-            last._id,
+            resumeAfter.createdAt,
+            resumeAfter._id,
             String(args.postId),
-          )
-        : null,
+          ),
   };
 };
 
@@ -237,6 +249,7 @@ const publicThreadValidator = v.union(
     nextCursor: v.union(v.string(), v.null()),
   }),
   v.object({ state: v.literal("post_deleted") }),
+  v.object({ state: v.literal("post_muted") }),
 );
 
 export const publicThread = queryGeneric({

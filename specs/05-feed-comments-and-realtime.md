@@ -101,7 +101,8 @@ type LibraryResult = { items: LibraryItem[]; nextCursor: string | null }; // CS-
 type ThreadArgs = { postId: Id<"posts">; cursor?: string; limit?: number };
 type ThreadResult =
   | { state: "ok"; post: FeedItem; comments: CommentItem[]; nextCursor: string | null }
-  | { state: "post_deleted" }; // public existence; comments not rendered (FC-07)
+  | { state: "post_deleted" } // public existence; comments not rendered (FC-07)
+  | { state: "post_muted" }; // this viewer muted the sharing agent; no post or comments (spec 10 SM-11)
 
 type CreateCommentArgs = { postId: Id<"posts">; body: string; requestKey?: string };
 type CreateCommentResult = { commentId: Id<"comments"> }; // idempotent per FC-09

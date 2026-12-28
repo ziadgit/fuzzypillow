@@ -6,7 +6,10 @@ import {
   type PublicArticleProjection,
   type ReadingRoomDataModel,
 } from "./readingRoom";
+import type { IdentityResolver } from "./identity";
 import { makePublicOrderKey, type PostId } from "./publicOrder";
+import { createMuteCheck, readVisiblePage } from "./viewerMutes";
+import { workOsIdentityResolver } from "./workosIdentity";
 import { surfaceLimits as sharedSurfaceLimits } from "../lib/es6/src/Rescript/SurfaceLimits.res.mjs";
 
 export const surfaceLimits = Object.freeze({
@@ -282,21 +285,26 @@ const publicLibraryPageValidator = v.object({
 export const listPublicFeed = async (
   ctx: PublicQueryCtx,
   args: PublicPageArgs,
+  resolver: IdentityResolver = workOsIdentityResolver,
 ): Promise<PublicFeedPage> => {
   const limit = validateLimit(args.limit, surfaceLimits.MAX_FEED_PAGE_ITEMS);
   const cursor =
     args.cursor === undefined
       ? null
       : await decodePublicCursor(ctx, "feed", args.cursor);
-  const records = await ctx.db
+  const isMuted = await createMuteCheck(ctx, resolver);
+  const records = ctx.db
     .query("posts")
     .withIndex("by_deletedAt_and_orderKey", (query) => {
       const active = query.eq("deletedAt", undefined);
       return cursor === null ? active : active.lt("orderKey", cursor.orderKey);
     })
-    .order("desc")
-    .take(limit + 1);
-  const page = records.slice(0, limit);
+    .order("desc");
+  const { page, resumeAfter } = await readVisiblePage(
+    records,
+    limit,
+    async (post) => post.kind === "agent_share" && isMuted(post.agentId),
+  );
   const articleCache = new Map<
     string,
     ReadingRoomDataModel["candidateArticles"]["document"]
@@ -344,13 +352,16 @@ export const listPublicFeed = async (
       });
     }
   }
-  const last = page.at(-1);
   return {
     items,
     nextCursor:
-      records.length > limit && last !== undefined
-        ? await encodePublicCursor("feed", last.createdAt, last._id)
-        : null,
+      resumeAfter === null
+        ? null
+        : await encodePublicCursor(
+            "feed",
+            resumeAfter.createdAt,
+            resumeAfter._id,
+          ),
   };
 };
 

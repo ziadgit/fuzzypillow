@@ -277,6 +277,8 @@ let makeConvexReadingRoomSource = (
       let onThread = (payload: publicThreadPayload) => {
         if payload.state == "post_deleted" {
           onError("post_not_available")
+        } else if payload.state == "post_muted" {
+          onError("post_muted")
         } else {
           onPost(payload.post)
           onPage({

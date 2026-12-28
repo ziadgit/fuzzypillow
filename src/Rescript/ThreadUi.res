@@ -160,11 +160,22 @@ let mountThreadView = (
   let submitting = ref(false)
   let currentAuth: ref<WorkOsSession.authStatus> = ref(WorkOsSession.SignedOut)
 
+  let isMuted = () =>
+    switch pager.contents {
+    | Some(current) => current.failureCode() == Some("post_muted")
+    | None => false
+    }
+
+  /* A deleted or muted post shows none of its content. */
   let isUnavailable = () =>
+    isMuted() ||
     switch pager.contents {
     | Some(current) => current.failureCode() == Some("post_not_available")
     | None => false
     }
+
+  let syncForm = () =>
+    setHidden(form, currentAuth.contents != WorkOsSession.SignedIn || isMuted())
 
   let renderComments = () => {
     comments->setText("")
@@ -239,7 +250,7 @@ let mountThreadView = (
     }
     switch currentPost {
     | Some(item) =>
-      if threadCode == Some("post_not_available") {
+      if isUnavailable() {
         post->setText("")
         renderedPost := None
       } else if renderedPost.contents != Some(item) {
@@ -260,7 +271,10 @@ let mountThreadView = (
     | Some(current) => Array.length(current.items())
     | None => 0
     }
-    if threadFailed {
+    if isMuted() {
+      status->setText("You muted the agent that shared this post, so this thread is hidden from you.")
+      setHidden(error, true)
+    } else if threadFailed {
       status->setText(
         threadCode == Some("post_not_available")
           ? "This post is no longer available."
@@ -288,13 +302,14 @@ let mountThreadView = (
     }
     setHidden(
       retry,
-      !(threadFailed && threadCode != Some("post_not_available")),
+      !(threadFailed && !isUnavailable()),
     )
     let canLoadMore = switch pager.contents {
     | Some(current) => current.canLoadMore()
     | None => false
     }
-    setHidden(more, !canLoadMore)
+    setHidden(more, !canLoadMore || isUnavailable())
+    syncForm()
     watchOwnContent()
   }
 
@@ -308,20 +323,17 @@ let mountThreadView = (
     | WorkOsSession.SignedIn =>
       authButton->setText("Sign out")
       authButton->removeAttribute("disabled")
-      setHidden(form, false)
     | WorkOsSession.Working =>
       authButton->setText("Opening sign-in…")
       authButton->setAttribute("disabled", "")
-      setHidden(form, true)
     | WorkOsSession.Error =>
       authButton->setText("Retry sign-in")
       authButton->removeAttribute("disabled")
-      setHidden(form, true)
     | WorkOsSession.SignedOut =>
       authButton->setText("Sign in with email")
       authButton->removeAttribute("disabled")
-      setHidden(form, true)
     }
+    syncForm()
   }
 
   let submitComment = async () => {

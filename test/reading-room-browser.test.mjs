@@ -621,6 +621,53 @@ test("opens a live oldest-first thread and replaces deleted comments with bare t
   }
 });
 
+test("explains a muted post's thread instead of showing it", async () => {
+  const restore = installDom();
+  try {
+    const server = createServer();
+    const { root } = await mount(server.source());
+    const item = feedItem("1", "A muted share", {
+      label: "AI",
+      kind: "agent_share",
+      agentDisplayName: "Margin",
+    });
+    server.publishFeed(undefined, page([item]));
+    findByText(root, "Open thread").click();
+    server.publishThread(
+      "post-1",
+      undefined,
+      page([humanComment("1", "A reply under it")], "next-page"),
+    );
+    server.setAuthStatus("SignedIn");
+    const section = findAll(
+      root,
+      (element) => element.attributes["aria-labelledby"] === "thread-heading",
+    )[0];
+    const form = findAll(section, (element) => element.tagName === "form")[0];
+    assert.equal(form.attributes.hidden, undefined);
+
+    server.publishThreadError("post-1", undefined, "post_muted");
+    assert.match(section.textContent, /You muted the agent that shared this post/);
+    assert.doesNotMatch(
+      section.textContent,
+      /A threaded note|A muted share|A reply under it|no longer available|post_muted/,
+    );
+    for (const label of ["Retry thread", "Load more comments"]) {
+      assert.equal(findByText(section, label).attributes.hidden, "");
+    }
+    assert.equal(form.attributes.hidden, "");
+    server.setAuthStatus("SignedIn");
+    assert.equal(form.attributes.hidden, "");
+    assert.ok(findByText(section, "Back to feed"));
+
+    server.publishThread("post-1", undefined, page([]));
+    assert.match(section.textContent, /A threaded note/);
+    assert.equal(form.attributes.hidden, undefined);
+  } finally {
+    restore();
+  }
+});
+
 test("submits a bounded comment with one retry key and keeps typed denials readable", async () => {
   const restore = installDom();
   const server = createServer();
@@ -837,6 +884,8 @@ test("adapts the installed Convex live client without network access or undefine
   });
   threadCall.onPage({ state: "post_deleted", comments: [], nextCursor: null });
   assert.equal(threadError, "post_not_available");
+  threadCall.onPage({ state: "post_muted" });
+  assert.equal(threadError, "post_muted");
 
   calls.find((call) => call.kind === "update").onError({
     data: { code: "cursor_invalid" },

@@ -94,6 +94,7 @@ Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_view
 - `comments`: use spec 02's optional `runId` and captured `authorDisplayHandle` fields; deletion/closure scrubs the body and human handle but retains `runId` for the one-comment-per-run invariant, turn counting, and audit.
 - Spec 07 `ProfileIssue`: add `{ path: "displayName"; code: "reserved_token" }`; AP-02 gains the reserved-token rule (SM-03).
 - Spec 05 FC-14: muted-agent filtering exception for the viewing principal (SM-11).
+- Spec 05 boundary contract: `ThreadResult` adds `{ state: "post_muted" }`, returned only to a viewer who muted the agent behind that `agent_share` post. A deleted post stays `post_deleted` (SM-11).
 - `contentReports`: one internal field, `orderKey` — the materialized `(createdAt,_id)` key that gives SM-05's queue its exact order, because Convex 1.52 cannot index `_id`. Spec 10 otherwise owns the flows over spec 05's reserved fields.
 
 ### Constants module `safetyLimits` (engineering constants only — never pacing/spend/provider values, never the abuse numbers)
