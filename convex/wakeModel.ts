@@ -20,9 +20,10 @@ type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
 type ArticleId = WakeDataModel["candidateArticles"]["document"]["_id"];
 type CommentId = WakeDataModel["comments"]["document"]["_id"];
 type PostId = WakeDataModel["posts"]["document"]["_id"];
-type UsageAccountId = WakeDataModel["usageAccounts"]["document"]["_id"];
-type UsageReservationId =
-  WakeDataModel["usageReservations"]["document"]["_id"];
+type UsageAccount = WakeDataModel["usageAccounts"]["document"];
+type UsageAccountId = UsageAccount["_id"];
+type UsageReservation = WakeDataModel["usageReservations"]["document"];
+type UsageReservationId = UsageReservation["_id"];
 type TasteControls = WakeDataModel["agents"]["document"]["tasteControls"];
 
 export const wakeLimits = {
@@ -594,25 +595,13 @@ export type ReleaseHeldUsageReservationResult =
   | { state: "not_releasable" };
 
 /**
- * Release a held reservation and its exact hold from both referenced accounts.
- * Settled and unknown reservations are never released by this helper.
+ * The global and agent accounts behind an unresolved reservation, once their
+ * identities match and each is shown to carry the full hold.
  */
-export const releaseHeldUsageReservation = async (
-  ctx: WakeMutationCtx,
-  reservationId: WakeDataModel["usageReservations"]["document"]["_id"],
-  now: number,
-): Promise<ReleaseHeldUsageReservationResult> => {
-  requireSafeInteger(now, "now");
-  const reservation = await ctx.db.get("usageReservations", reservationId);
-  if (reservation === null) {
-    throw new WakeModelError(
-      "invalid_usage_reservation",
-      "the usage reservation does not exist",
-    );
-  }
-  if (reservation.state === "released") return { state: "already_released" };
-  if (reservation.state !== "held") return { state: "not_releasable" };
-
+export const loadReservationAccounts = async (
+  ctx: WakeQueryCtx,
+  reservation: UsageReservation,
+): Promise<UsageAccount[]> => {
   assertLedgerUnits({ reservedUnits: reservation.reservedUnits });
   if (
     reservation.accountIds.length !== 2 ||
@@ -667,7 +656,31 @@ export const releaseHeldUsageReservation = async (
       );
     }
   }
-  for (const account of presentAccounts) {
+  return presentAccounts;
+};
+
+/**
+ * Release a held reservation and its exact hold from both referenced accounts.
+ * Settled and unknown reservations are never released by this helper.
+ */
+export const releaseHeldUsageReservation = async (
+  ctx: WakeMutationCtx,
+  reservationId: WakeDataModel["usageReservations"]["document"]["_id"],
+  now: number,
+): Promise<ReleaseHeldUsageReservationResult> => {
+  requireSafeInteger(now, "now");
+  const reservation = await ctx.db.get("usageReservations", reservationId);
+  if (reservation === null) {
+    throw new WakeModelError(
+      "invalid_usage_reservation",
+      "the usage reservation does not exist",
+    );
+  }
+  if (reservation.state === "released") return { state: "already_released" };
+  if (reservation.state !== "held") return { state: "not_releasable" };
+
+  const accounts = await loadReservationAccounts(ctx, reservation);
+  for (const account of accounts) {
     const nextReservedUnits = account.reservedUnits - reservation.reservedUnits;
     assertLedgerUnits({ reservedUnits: nextReservedUnits });
     await ctx.db.patch("usageAccounts", account._id, {
