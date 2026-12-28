@@ -233,6 +233,12 @@ export default defineSchema({
     .index("by_agentId_and_requestKey", ["agentId", "requestKey"])
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
     .index("by_agentId_and_state", ["agentId", "state"])
+    .index("by_agentId_and_state_and_actionCount_and_createdAt", [
+      "agentId",
+      "state",
+      "actionCount",
+      "createdAt",
+    ])
     .index("by_ownerSubjectId_and_profileFindMe", [
       "ownerSubjectId",
       "claimPayload.profile.findMe",

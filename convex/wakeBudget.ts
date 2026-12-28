@@ -46,15 +46,20 @@ const blocked = (reason: WakeBudgetBlock["reason"]): WakeBudgetBlock => ({
   reason,
 });
 
+export const readModelConfiguration = (
+  ctx: WakeQueryCtx,
+): Promise<ModelConfiguration | null> =>
+  ctx.db
+    .query("modelConfiguration")
+    .withIndex("by_singletonKey", (query) => query.eq("singletonKey", "wake"))
+    .unique();
+
 /** Undefined when any budget value is absent or unusable, so callers fail closed. */
 const readWakeBudget = async (
   ctx: WakeQueryCtx,
   now: number,
 ): Promise<WakeBudget | undefined> => {
-  const configuration = await ctx.db
-    .query("modelConfiguration")
-    .withIndex("by_singletonKey", (query) => query.eq("singletonKey", "wake"))
-    .unique();
+  const configuration = await readModelConfiguration(ctx);
   if (configuration === null) return undefined;
   const key = periodKey(configuration.budgetPeriodPolicy, now);
   if (key === undefined) return undefined;

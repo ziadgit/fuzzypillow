@@ -36,6 +36,7 @@ import { seedEditorCuratedPost } from "../.artifacts/convex/starterPost.mjs";
 import { PRESET_TOKENS } from "../.artifacts/convex/themeModel.mjs";
 import * as themes from "../.artifacts/convex/themes.mjs";
 import * as mutes from "../.artifacts/convex/viewerMutes.mjs";
+import { claimOwnerWake } from "../.artifacts/convex/wakeClaim.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
@@ -205,10 +206,11 @@ const snapshot = (t) =>
 
 const denialCodes = new Set(["unauthenticated", "denied", "account_inactive"]);
 
-/** One outcome shape for boundaries that throw and role helpers that return. */
+/** One outcome shape for boundaries that throw and helpers that return a denial. */
 const outcome = async (operation) => {
   try {
     const value = await operation;
+    if (value?.outcome === "blocked") return { code: value.reason };
     return value?.allowed === false ? { code: value.code } : { value };
   } catch (error) {
     const code = error.code ?? error.data?.code;
@@ -223,7 +225,8 @@ const withArgs = (operation, args) => (ctx, resolver, ids) =>
 /**
  * Every boundary that authorizes a principal, keyed by its export name. An open
  * principal must get past authorization with the same arguments; import rows
- * then stop at validation, which `opens` names.
+ * then stop at validation and the wake claim at its configuration gate, which
+ * `opens` names.
  */
 const principalBoundaries = {
   configureAbusePolicy: { run: withArgs(abusePolicy.configureAbusePolicy, policy) },
@@ -241,6 +244,13 @@ const principalBoundaries = {
   },
   deleteOwnedAgent: {
     run: withArgs(agentMutations.deleteOwnedAgent, ({ agentId }) => agentId),
+  },
+  claimOwnerWake: {
+    run: withArgs(claimOwnerWake, ({ agentId }) => ({
+      agentId,
+      requestKey: "wake",
+    })),
+    opens: "configuration_missing",
   },
   listOwnedAgents: { run: withArgs(agentQueries.listOwnedAgents, {}) },
   readOwnedAgentProfile: {

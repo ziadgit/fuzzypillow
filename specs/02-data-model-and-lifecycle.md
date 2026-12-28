@@ -188,6 +188,7 @@ Indexes:
 
 - `by_agentId_and_requestKey` for idempotent wake claims.
 - `by_agentId_and_createdAt` for history and per-agent accounting.
+- `by_agentId_and_state_and_actionCount_and_createdAt` for spec 08 WK-15's daily count, which reads at most the effective limit of successful one-action runs and never the day's failed or passed ones.
 - `by_state_and_updatedAt` for operational recovery of in-flight/unknown runs.
 - `by_ownerSubjectId_and_profileFindMe` on `(ownerSubjectId, claimPayload.profile.findMe)` for spec 10's account-closure `prompt_copies` stage. Every claim stores a non-empty `findMe` and the scrub empties it, so the range above `""` is exactly the runs still to scrub and the stage needs no cursor.
 - `by_postId` on `postId` for the post-to-creating-run relationship check that spec 03 requires before an owner deletes an agent share.
