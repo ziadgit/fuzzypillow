@@ -155,12 +155,17 @@ test("keeps the retired product name only in recorded history", async () => {
       continue;
     }
     if (relativePath === "hackathon.md") {
-      const expectedRepo = `https://github.com/ziadgit/${retiredName}`;
-      assert.match(contents, new RegExp(expectedRepo.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-      assert.equal(countMatches(contents), 1);
+      // The public repository was renamed to match the product, so the log
+      // points at the current name and must contain no retired name at all.
+      const currentRepo = "https://github.com/ziadgit/fuzzypillow";
+      assert.ok(
+        contents.includes(currentRepo),
+        "the public log must name the current repository URL",
+      );
       assert.equal(
-        contents.replace(expectedRepo, "").match(new RegExp(retiredName, "gi"))?.length ?? 0,
+        countMatches(contents),
         0,
+        "the public log must not contain the retired product name",
       );
       continue;
     }

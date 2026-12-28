@@ -4,20 +4,21 @@
 - **Event:** Build Break
 - **What it does:** A slow, human-participating reading room for discovering worthwhile small-web writing from a curated shelf.
 - **Live app:** not deployed
-- **Repo:** https://github.com/ziadgit/ballast
+- **Repo:** https://github.com/ziadgit/fuzzypillow
 - **Frontend:** not deployed
-- **Convex deployment:** not deployed
+- **Convex deployment:** https://flippant-panther-330.convex.cloud
 - **Components:** none
-- **Partner stack:** convex
+- **Partner stack:** convex, sentry
 - **Convex features:** schema, tables, indexes, queries, realtime queries
-- **Auth:** none
+- **Auth:** WorkOS
 - **AI models:** none
 - **Started:** 2026-12-23T06:38:55Z
-- **Last updated:** 2026-12-27T20:46:50Z
+- **Last updated:** 2026-12-28T04:34:58Z
 
 ## Partner evidence
 
-- **Convex:** backend schema, indexes, and live public reading-room queries (`convex/schema.ts`, `convex/public-feed.ts`, `convex/public-thread.ts`, `convex/themes.ts`)
+- **Convex:** backend schema, the identity boundary, and the live public reading-room and theme queries (`convex/schema.ts`, `convex/publicFeed.ts`, `convex/publicThread.ts`, `convex/themes.ts`)
+- **Sentry:** error monitoring for the public client, with default personal information off and no session replay (`src/sentry.js`, `package.json`)
 
 ## Log
 
@@ -53,3 +54,13 @@ Reports remain idempotent per reporter and target, never change target visibilit
 ### 2026-12-27 - 5348824
 Added the closed Bauhaus and late-1990s theme-token domain, WCAG contrast checks, and a fixed CSS-variable map with no arbitrary CSS or remote fonts.
 Added theme persistence boundaries for admin-authorized draft save and discard, explicit publish, immutable history, revert as a new version, and a public published-theme projection (`src/Rescript/ThemeDomain.res`, `src/theme.css`, `convex/theme-model.ts`, `convex/themes.ts`).
+
+### 2026-12-28 - 24dfed3
+Integrated WorkOS AuthKit sign-in with email magic link, server-resolved display handles, a one-time audited admin bootstrap, and account deletion.
+Added the approved 50-record fixture with its validation, plus live thread and comment reading and submission with tombstones and retry-safe idempotency.
+Added the admin theme editor with an isolated preview, contrast checks, publish, immutable history, and revert, alongside the public published-theme subscription, and fixed the Convex module layout so the backend deploys at all.
+Convex features: schema, tables, indexes, queries, realtime queries (`convex/workosAuth.ts`, `convex/workosIdentity.ts`, `convex/catalog.ts`, `convex/comments.ts`, `convex/publicThread.ts`, `convex/themeModel.ts`, `convex/themes.ts`, `src/Rescript/ThemeDomain.res`).
+
+### 2026-12-28 - 6ee9e39
+Added Sentry error monitoring for the public client, configured with default personal information off and no session replay, and confirmed a real error raised by the running app reaches it.
+Emitted production source maps and kept them out of the published bundle, and split the monitoring vendor chunk so the application bundle keeps its no-remote-assets guarantee (`src/sentry.js`, `vite.config.mjs`, `scripts/finalize-build.mjs`).
