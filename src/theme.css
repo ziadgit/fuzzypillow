@@ -27,6 +27,7 @@
   top: 0;
 }
 
+[data-role^="abuse-policy-"][type="button"],
 [data-role^="account-deletion-"][type="button"],
 [data-role^="report-"][type="button"],
 [data-role^="deletion-"][type="button"],
@@ -40,6 +41,7 @@
   padding: calc(var(--b-space-unit) * 0.6) calc(var(--b-space-unit) * 1.2);
 }
 
+[data-role^="abuse-policy-"][aria-disabled="true"],
 [data-role^="account-deletion-"][aria-disabled="true"],
 [data-role^="report-"][aria-disabled="true"],
 [data-role^="deletion-"][aria-disabled="true"],
@@ -55,6 +57,7 @@
   padding-left: calc(var(--b-space-unit) * 2);
 }
 
+.abuse-policy h2,
 .report-review h2,
 .report-review h3 {
   font-family: var(--b-font-heading);
@@ -66,10 +69,13 @@
   padding: var(--b-row-pad);
 }
 
+.abuse-policy label,
 .report-review label {
   display: block;
 }
 
+.abuse-policy input,
+.abuse-policy select,
 .report-review input {
   background: var(--b-surface);
   border: var(--b-border-w) solid var(--b-rule);

@@ -227,6 +227,7 @@ const withArgs = (operation, args) => (ctx, resolver, ids) =>
  */
 const principalBoundaries = {
   configureAbusePolicy: { run: withArgs(abusePolicy.configureAbusePolicy, policy) },
+  readAdminAbusePolicy: { run: abusePolicy.readAdminAbusePolicy },
   createOwnedAgent: { run: withArgs(agentMutations.createOwnedAgent, profile) },
   updateOwnedAgent: {
     run: withArgs(agentMutations.updateOwnedAgent, ({ agentId }) => ({

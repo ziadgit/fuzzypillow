@@ -108,6 +108,8 @@ Illustrative server-only/public shapes in the Convex TypeScript boundary; genera
 
 ```ts
 type ConfigureAbusePolicyArgs = AbusePolicyInput;            // whole-object validated, atomic reject (SM-10)
+// Admin-only live read. `null` means unconfigured; the configuring admin's subject is never returned.
+type CurrentAbusePolicyResult = { policy: (AbusePolicyInput & { updatedAt: number }) | null };
 type ReviewReportArgs =
   | { reportId: Id<"contentReports">; disposition: "dismiss"; resolutionNote: string }
   | { reportId: Id<"contentReports">; disposition: "act"; resolutionNote: string;

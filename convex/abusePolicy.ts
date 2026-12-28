@@ -1,6 +1,7 @@
 import type {
   DataModelFromSchemaDefinition,
   GenericMutationCtx,
+  GenericQueryCtx,
 } from "convex/server";
 import {
   abuseWindowStart,
@@ -20,6 +21,7 @@ import {
 
 export type AbusePolicyDataModel = DataModelFromSchemaDefinition<typeof schema>;
 export type AbusePolicyMutationCtx = GenericMutationCtx<AbusePolicyDataModel>;
+export type AbusePolicyQueryCtx = GenericQueryCtx<AbusePolicyDataModel>;
 export type AbusePolicyId = AbusePolicyDataModel["abusePolicy"]["document"]["_id"];
 
 export type AbusePolicyConfiguration = {
@@ -175,7 +177,7 @@ export const configureAbusePolicy = async (
 };
 
 const readConfiguredPolicy = async (
-  ctx: AbusePolicyMutationCtx,
+  ctx: Pick<AbusePolicyQueryCtx, "db">,
 ): Promise<AbusePolicyInput | null> => {
   try {
     const stored = await ctx.db
@@ -198,6 +200,25 @@ const readConfiguredPolicy = async (
   } catch {
     return null;
   }
+};
+
+export type AdminAbusePolicyResult = {
+  policy: (AbusePolicyConfiguration & { updatedAt: number }) | null;
+};
+
+/** Admin-only. A null policy is exactly what enforcement treats as unconfigured. */
+export const readAdminAbusePolicy = async (
+  ctx: AbusePolicyQueryCtx,
+  resolver: IdentityResolver,
+): Promise<AdminAbusePolicyResult> => {
+  const decision = await requireAdmin(ctx, resolver);
+  if (!decision.allowed) {
+    throw new AbusePolicyError("denied", "administrator authorization is required");
+  }
+  const stored = await readConfiguredPolicy(ctx);
+  if (stored === null) return { policy: null };
+  const { singletonKey: _key, updatedBy: _admin, ...policy } = stored;
+  return { policy };
 };
 
 const requireConfiguredPolicy = async (

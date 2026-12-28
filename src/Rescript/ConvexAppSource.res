@@ -7,6 +7,7 @@ type appSource = {
   moderation: ModerationSource.moderationSource,
   mutes: MuteSource.muteSource,
   accountDeletion: AccountDeletionSource.accountDeletionSource,
+  abusePolicy: AbusePolicySource.abusePolicySource,
 }
 
 @module("convex/browser")
@@ -39,7 +40,11 @@ let makeConvexAppSource = (
     client,
     ~subscribeAuth=readingRoom.subscribeAuth,
   )
-  {readingRoom, adminTheme, agents, moderation, mutes, accountDeletion}
+  let abusePolicy = AbusePolicySource.makeConvexAbusePolicySource(
+    client,
+    ~subscribeAuth=readingRoom.subscribeAuth,
+  )
+  {readingRoom, adminTheme, agents, moderation, mutes, accountDeletion, abusePolicy}
 }
 
 let runtimeAddress = (): option<string> =>

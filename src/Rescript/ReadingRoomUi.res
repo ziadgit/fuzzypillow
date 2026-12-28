@@ -153,6 +153,7 @@ let mountReadingRoom = (
   ~moderationSource: option<ModerationSource.moderationSource>=None,
   ~muteSource: option<MuteSource.muteSource>=None,
   ~accountDeletionSource: option<AccountDeletionSource.accountDeletionSource>=None,
+  ~abusePolicySource: option<AbusePolicySource.abusePolicySource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -275,6 +276,22 @@ let mountReadingRoom = (
     ReportReviewUi.mountReportReview(
       reviewHost,
       moderation,
+      ~subscribeAuth=source.subscribeAuth,
+    ).destroy
+  | None => () => ()
+  }
+
+  let stopAbusePolicy = switch abusePolicySource {
+  | Some(abusePolicy) =>
+    let details = document->createElement("details")
+    details->setAttribute("data-abuse-policy-entry", "true")
+    details->appendChild(makeChild("summary", "Community limits (admin)"))
+    let policyHost = document->createElement("div")
+    details->appendChild(policyHost)
+    root->appendChild(details)
+    AbusePolicyUi.mountAbusePolicy(
+      policyHost,
+      abusePolicy,
       ~subscribeAuth=source.subscribeAuth,
     ).destroy
   | None => () => ()
@@ -534,6 +551,7 @@ let mountReadingRoom = (
       | None => ()
       }
       stopReportReview()
+      stopAbusePolicy()
       stopAccountDeletion()
       threadHandle.destroy()
       mutes->Option.forEach(mutes => mutes.destroy())

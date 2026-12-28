@@ -290,6 +290,9 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/importProgress.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/starterPost.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/abusePolicy.mjs")) &&
+    convexArtifactFiles.some((file) =>
+      file.endsWith("/abusePolicyBrowser.mjs"),
+    ) &&
     convexArtifactFiles.some((file) => file.endsWith("/comments.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/reports.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/reportReview.mjs")) &&
@@ -308,8 +311,10 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuthConfig.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, mute-browser, account-closure-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, abuse-policy-browser, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, mute-browser, account-closure-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
 );
+const abuseLimitDefault =
+  /\b(?:maxAgentsPerOwner|max(?:Comments|Reports|Suggestions)PerWindow|(?:comment|report|suggestion)WindowMs)["']?\s*[:=]\s*[-+(]*\.?\d/;
 const allowedServerDependencyMarkers = [
   "-----BEGIN " + "PRIVATE KEY-----",
   "sk-" + "1234567890abcdef",
@@ -321,6 +326,10 @@ for (const file of [...distFiles, ...convexArtifactFiles]) {
   assert(
     !retiredProductNamePattern.test(contents),
     `retired product name in built artifact: ${file}`,
+  );
+  assert(
+    !abuseLimitDefault.test(contents),
+    `an abuse limit must be configured at runtime, not built into ${file}`,
   );
   if (file.includes(`${path.sep}.artifacts${path.sep}convex${path.sep}`)) {
     for (const marker of allowedServerDependencyMarkers) {

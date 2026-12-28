@@ -156,6 +156,10 @@ test("verifies the foundation outside a git work tree", async () => {
     "export const abusePolicy = {};\n",
   );
   await writeFile(
+    path.join(workspace, ".artifacts/convex/abusePolicyBrowser.mjs"),
+    "export const abusePolicyBrowser = {};\n",
+  );
+  await writeFile(
     path.join(workspace, ".artifacts/convex/comments.mjs"),
     "export const comments = {};\n",
   );
