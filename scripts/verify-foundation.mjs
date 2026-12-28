@@ -154,6 +154,13 @@ assert(
     !browserBundle.includes("ownerSubjectId"),
   "the shipped browser artifact must contain the real owner-agent transport and no private owner field",
 );
+assert(
+  browserBundle.includes("moderationBrowser:reportQueue") &&
+    browserBundle.includes("moderationBrowser:deleteOwnComment") &&
+    !browserBundle.includes("reporterSubjectId") &&
+    !browserBundle.includes("reviewedBy"),
+  "the shipped browser artifact must contain the real moderation transport and no private report field",
+);
 const allowedWorkOsReferences = new Set([
   "workosAuth:createHumanComment",
   "workosAuth:createWorkOsSignInAction",
@@ -280,11 +287,12 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/themeModel.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/themes.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/agentBrowser.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/moderationBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuth.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuthConfig.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, report-review, content-deletion, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, comment, report, report-review, content-deletion, moderation-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
 );
 const allowedServerDependencyMarkers = [
   "-----BEGIN " + "PRIVATE KEY-----",

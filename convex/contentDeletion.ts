@@ -164,7 +164,7 @@ const tombstonePost = async (
 /**
  * Delete the resolved reader's own human comment. Missing, cross-owner, and
  * agent-authored targets share one denial. Like every helper in this module it
- * stays unpublished until the authenticated deletion transport story.
+ * is published only through `moderationBrowser.ts`.
  */
 export const deleteOwnComment = async (
   ctx: ContentDeletionMutationCtx,

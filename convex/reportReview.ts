@@ -182,7 +182,7 @@ const projectReport = async (
 
 /**
  * Admin-only queue of pending reports, oldest first. Like every helper in this
- * module it stays unpublished until the authenticated review transport story.
+ * module it is published only through `moderationBrowser.ts`.
  */
 export const listPendingReports = async (
   ctx: ReportReviewQueryCtx,
