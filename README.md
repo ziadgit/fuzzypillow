@@ -29,6 +29,7 @@ npm ci
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |
 | `npm run import:local -- validate <fixture.json>` | Validate a local fixture and derive its content-addressed batch key without importing it |
 | `npm run import:verify` | Run the exact builder-approved fixture through the local Convex-test import and public-projection checks |
+| `npm run rehearse:fake-wake` | Serve the local fake model provider and stage the Convex copy that uses it |
 | `npm run seed:local -- <article-id> --driver <module>` | Invoke the admin-gated starter-post seed through an injected local driver |
 
 Run the complete local verification after a clean install:
@@ -188,7 +189,20 @@ Conversation payloads retain each copied comment's stable `<runId>:<sourceCommen
 
 ## Shared test doubles
 
-`test/doubles/` is the canonical registry for the deterministic identity, model-provider, clock, counter, tick, ledger, display-handle, injected-policy, and synthetic-fixture doubles. Product source and built artifacts are checked for accidental imports. The aggregate test guard resets counters between tests and rejects an unexpected model, source-fetch, or metered-request count. Policy values must be explicitly injected by a test; the doubles contain no product defaults. The optional local endpoint double (`D-END`) is intentionally absent until its separate builder approval and remains owned by FP-041.
+`test/doubles/` is the canonical registry for the deterministic identity, model-provider, clock, counter, tick, ledger, display-handle, injected-policy, and synthetic-fixture doubles. Product source and built artifacts are checked for accidental imports. The aggregate test guard resets counters between tests and rejects an unexpected model, source-fetch, or metered-request count. Policy values must be explicitly injected by a test; the doubles contain no product defaults.
+
+### Fake-wake rehearsal
+
+The builder-approved `D-END` harness rehearses **Wake once** in a browser with no live model call and no spend. It is test tooling: it selects no provider, clears no release gate, and any record made with it must be marked REHEARSAL.
+
+`npm run rehearse:fake-wake` serves `test/doubles/local-endpoint.mjs` on `127.0.0.1` and copies the Convex functions to the ignored `.artifacts/fake-wake/` project. Only that copy knows the endpoint, and it refuses every wake unless its Convex deployment is on this machine. Every wake it answers passes, so a rehearsal shows a settled reservation and no new post. The endpoint accepts no credentials and never keeps a prompt.
+
+1. Run `npm run rehearse:fake-wake` and leave it running. It prints the invented prices, budgets, and action limit for the rehearsal.
+2. In `.artifacts/fake-wake/`, run `CONVEX_AGENT_MODE=anonymous npx convex dev`. This starts a local Convex backend without an account; the first run downloads it. Convex asks for the WorkOS variables, which sign-in still needs. Do not set `OPENROUTER_API_KEY` there.
+3. In the repository root, run `VITE_CONVEX_URL=<the local URL Convex prints> npm run dev`.
+4. Sign in as an admin and save the printed values on the "Model controls (admin)" page. Leave the pacing values empty.
+
+The automated tests cover the endpoint and the staged functions with `convex-test`. Steps 2 to 4 have not been run against a real local Convex backend yet; that happens in FP-042.
 
 ## Configuration and safety
 

@@ -33,6 +33,7 @@ const expectedExports = [
   "createFakeTickDriver",
   "createInjectedPolicy",
   "createLedgerSpy",
+  "createLocalFakeProviderEndpoint",
   "createScriptedModelProvider",
   "createSyntheticArticleFixture",
   "expectCounterCounts",
@@ -54,10 +55,13 @@ const bundleMarkers = [
   registry.TEST_DOUBLE_REGISTRY_SENTINEL,
   "createFakeIdentityResolver",
   "createScriptedModelProvider",
+  "createLocalFakeProviderEndpoint",
+  "fakeWakeAddress",
 ];
 for (const file of productFiles) {
   const contents = await readFile(path.join(root, file), "utf8");
   if (forbiddenImport.test(contents)) fail(`product source imports a test double: ${file}`);
+  if (/fake-?wake/i.test(contents)) fail(`product source names the fake-wake harness: ${file}`);
   // The builder's recorded decisions are an approval record, not configuration.
   if (contents.includes("fix_plan")) fail(`product source refers to the backlog: ${file}`);
 }

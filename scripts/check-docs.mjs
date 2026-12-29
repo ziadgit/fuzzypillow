@@ -19,6 +19,7 @@ const doubleExports = {
   "D-HANDLE": "createDisplayHandle",
   "D-POL": "createInjectedPolicy",
   "D-FIX": "createSyntheticArticleFixture",
+  "D-END": "createLocalFakeProviderEndpoint",
 };
 
 export const specTestItems = (text) =>
