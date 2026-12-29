@@ -36,12 +36,16 @@ const entries = Object.fromEntries(
 );
 const blank = Object.fromEntries(Object.keys(settings).map((name) => [name, ""]));
 
+const paceIds = ["pacing.cooldownFloorMs", "pacing.maxThreadTurns", "pacing"];
+const paceEntries = [String(pacing.cooldownFloorMs), String(pacing.maxThreadTurns), ""];
+
 const names = {
   view: "wakeAdminBrowser:currentModelConfiguration",
   agent: "wakeAdminBrowser:adminAgentUsage",
   pause: "wakeAdminBrowser:setGlobalModelPause",
   configure: "wakeAdminBrowser:configureModel",
   limit: "wakeAdminBrowser:setUsageAccountLimit",
+  cap: "wakeAdminBrowser:setAgentDailyCap",
 };
 const as = (t, subject) => t.withIdentity({ issuer, subject });
 const call = (t, name, args) => as(t, admin).mutation(makeFunctionReference(names[name]), args);
@@ -234,6 +238,7 @@ const mount = (t, subject = admin) => {
       await settled();
     },
     values: () => Object.fromEntries(Object.keys(settings).map((id) => [id, ui.byId(id).value])),
+    pace: () => paceIds.map((id) => ui.byId(id).value),
     showAgent: async (agentId) => {
       ui.type({ "limit-scope": "agent", "limit-agent": agentId });
       await ui.press("limit-show");
@@ -409,21 +414,24 @@ test("enters a configuration with nothing prefilled and lists every problem", as
   await ui.press("config-save");
   assert.match(
     ui.role("config-issues").textContent,
-    /Saved scheduling pace: is wrong\..*Configuration: is too large\./,
+    /Most agent comments in one thread \(optional\): is wrong\..*Configuration: is too large\./,
   );
+  assert.match(ui.text("pacing.maxThreadTurns-problem"), /is wrong/);
 });
 
 test("sends stored pacing back, including pacing saved while editing", async () => {
   const { t } = await setup(settings);
   const ui = mount(t);
   await ui.sync();
-  assert.match(ui.text("config-pace"), /No scheduling pace/);
+  assert.match(ui.text("config-pace"), /Scheduling is not configured/);
+  assert.deepEqual(ui.pace(), ["", "", ""]);
   ui.type({ providerLabel: "second-fake" });
   await call(t, "configure", { ...settings, pacing });
   await ui.sync();
   assert.equal(ui.byId("providerLabel").value, "second-fake");
   assert.match(ui.text("config-outcome"), /changed while you were editing/);
-  assert.match(ui.text("config-pace"), /keeps it unchanged/);
+  assert.match(ui.text("config-pace"), /at least 1 hour, .*at most 2 agent comments/);
+  assert.deepEqual(ui.pace(), paceEntries);
   await ui.press("config-save");
   assert.deepEqual(ui.sent[0][1], { ...settings, providerLabel: "second-fake", pacing });
   assert.deepEqual((await rows(t, "modelConfiguration"))[0].pacing, pacing);
@@ -431,6 +439,129 @@ test("sends stored pacing back, including pacing saved while editing", async () 
   ui.type({ providerLabel: "third" });
   await ui.press("config-discard");
   assert.equal(ui.byId("providerLabel").value, "second-fake");
+});
+
+test("sets a pace only from two entered values, and keeps a refused entry", async () => {
+  const { t } = await setup(settings);
+  const ui = mount(t);
+  await ui.sync();
+  assert.equal(ui.byId("pacing").isVisible, false);
+
+  ui.type({ "pacing.cooldownFloorMs": "5" });
+  await ui.press("config-save");
+  assert.deepEqual(ui.sent, []);
+  assert.match(ui.text("pacing.maxThreadTurns-problem"), /is required when the other/);
+  assert.equal(ui.document.activeElement, ui.byId("pacing.maxThreadTurns"));
+  ui.type({ "pacing.maxThreadTurns": "1.5" });
+  await ui.press("config-save");
+  assert.deepEqual(ui.sent, []);
+  assert.match(ui.text("pacing.maxThreadTurns-problem"), /whole number/);
+
+  ui.type({ "pacing.maxThreadTurns": "0" });
+  await ui.press("config-save");
+  assert.equal(ui.sent.length, 1);
+  assert.equal(ui.role("config-issues").children.length, 2);
+  assert.match(ui.text("pacing.cooldownFloorMs-problem"), /integer from 3600000 to 2592000000/);
+  assert.equal(ui.byId("pacing.maxThreadTurns").attributes["aria-invalid"], "true");
+  assert.deepEqual(ui.pace(), ["5", "0", ""]);
+  assert.equal("pacing" in (await rows(t, "modelConfiguration"))[0], false);
+
+  ui.type({ "pacing.cooldownFloorMs": "5400000", "pacing.maxThreadTurns": "4" });
+  assert.equal(ui.text("pacing.cooldownFloorMs-readout"), "About 1 hour 30 minutes.");
+  ui.respond = loseAnswer;
+  await ui.press("config-save");
+  assert.match(ui.text("config-outcome"), /^Configuration saved\./);
+  assert.equal(ui.sent.length, 2);
+  assert.deepEqual((await rows(t, "modelConfiguration"))[0].pacing, {
+    cooldownFloorMs: 5_400_000,
+    maxThreadTurns: 4,
+  });
+});
+
+test("clears a stored pace only after an explicit choice", async () => {
+  const { t } = await setup({ ...settings, pacing });
+  const ui = mount(t);
+  await ui.sync();
+  assert.deepEqual(ui.pace(), paceEntries);
+  assert.equal(ui.byId("pacing").isVisible, true);
+
+  ui.type({ "pacing.cooldownFloorMs": "", "pacing.maxThreadTurns": "" });
+  await ui.press("config-save");
+  assert.deepEqual(ui.sent, []);
+  assert.match(ui.text("pacing-problem"), /the choice to clear the pace/);
+  assert.equal(ui.document.activeElement, ui.byId("pacing"));
+
+  await ui.press("config-discard");
+  assert.deepEqual(ui.pace(), paceEntries);
+  ui.type({ pacing: "clear" });
+  await ui.press("config-save");
+  assert.deepEqual(ui.sent, [[names.configure, settings]]);
+  assert.equal("pacing" in (await rows(t, "modelConfiguration"))[0], false);
+  assert.match(ui.text("config-pace"), /Scheduling is not configured/);
+  assert.deepEqual(ui.pace(), ["", "", ""]);
+  assert.equal(ui.byId("pacing").isVisible, false);
+});
+
+test("lowers one agent's daily cap and never sends one above the limit", async () => {
+  const { t, agentId } = await setup(settings);
+  const cap = async () =>
+    (await rows(t, "agents")).find(({ _id }) => _id === agentId).configuredDailyActionLimit;
+  const ui = mount(t);
+  await ui.sync();
+  assert.match(ui.text("cap-effect"), /can only lower the configured daily limit/);
+  assert.match(ui.text("cap-state"), /configured limit is 2 .*choose "One agent"/);
+  assert.equal(ui.role("cap-save").isVisible, false);
+  await ui.showAgent(agentId);
+  assert.match(ui.text("cap-state"), /has no cap of its own/);
+  for (const value of ["", "0", "3", "1.5"]) {
+    ui.type({ "cap-limit": value });
+    await ui.press("cap-save");
+    assert.match(ui.text("cap-limit-problem"), /from 1 to 2, the configured limit/);
+    assert.equal(ui.byId("cap-limit").value, value);
+    assert.equal(ui.document.activeElement, ui.byId("cap-limit"));
+  }
+  assert.deepEqual(ui.sent, []);
+
+  ui.type({ "cap-limit": "1" });
+  await ui.press("cap-save");
+  assert.deepEqual(ui.sent, [[names.cap, { agentId, dailyActionLimit: 1 }]]);
+  assert.equal(await cap(), 1);
+  assert.match(ui.text("cap-state"), new RegExp(`The cap for .*${agentId} is 1\\.$`));
+  assert.match(ui.text("cap-outcome"), /is now 1\.$/);
+  assert.equal(ui.byId("cap-limit").value, "");
+
+  // Another admin lowers the limit before this page hears of it.
+  ui.type({ "cap-limit": "2" });
+  await call(t, "configure", { ...settings, perAgentDailyActionLimit: 1 });
+  await ui.press("cap-save");
+  assert.match(ui.text("cap-outcome"), /did not accept this cap/);
+  assert.equal(ui.byId("cap-limit").value, "2");
+  await call(t, "configure", settings);
+
+  ui.respond = loseAnswer;
+  await ui.press("cap-save");
+  assert.match(ui.text("cap-outcome"), /is now 2\.$/);
+  assert.equal(await cap(), 2);
+  ui.respond = neverArrives;
+  ui.type({ "cap-limit": "1" });
+  await ui.press("cap-save");
+  assert.match(ui.text("cap-outcome"), /does not show it.*not sent again/);
+  assert.equal(ui.byId("cap-limit").value, "1");
+  assert.deepEqual(ui.reads, [names.agent, names.agent]);
+  assert.equal(ui.sent.length, 4);
+  await call(t, "cap", { agentId, dailyActionLimit: 1 });
+  await ui.sync();
+  assert.match(ui.text("cap-outcome"), /is now 1\.$/);
+
+  await call(t, "cap", { agentId, dailyActionLimit: 2 });
+  await call(t, "configure", { ...settings, perAgentDailyActionLimit: 1 });
+  await ui.sync();
+  assert.match(ui.text("cap-state"), /because the saved cap of 2 is higher/);
+  const { perAgentDailyActionLimit, ...withoutLimit } = settings;
+  await call(t, "configure", withoutLimit);
+  await ui.sync();
+  assert.match(ui.text("cap-state"), /No daily limit is configured/);
+  assert.equal(ui.role("cap-save").isVisible, false);
 });
 
 test("reads back a configuration save whose answer was lost, and never resends it", async () => {
@@ -610,11 +741,13 @@ test("hides and clears everything from anyone without admin access", async () =>
       assert.equal(button.isVisible, false);
     }
     assert.deepEqual(ui.values(), blank);
-    for (const id of ["limit-agent", "limit-units", "limit-reason"]) {
+    assert.deepEqual(ui.pace(), ["", "", ""]);
+    for (const id of ["limit-agent", "limit-units", "limit-reason", "cap-limit"]) {
       assert.equal(ui.byId(id).value, "", id);
     }
     assert.doesNotMatch(ui.root.textContent, /Quiet|USD|scripted|402|frozen account/);
-    for (const id of ["pause", "config", "limit"]) assert.equal(ui.text(`${id}-outcome`), "");
+    for (const id of ["config-pace", "cap-state"]) assert.equal(ui.text(id), "");
+    for (const id of ["pause", "config", "limit", "cap"]) assert.equal(ui.text(`${id}-outcome`), "");
     assert.equal(timers.size, 0);
   };
   const visitor = mount(t, reader);
@@ -631,6 +764,8 @@ test("hides and clears everything from anyone without admin access", async () =>
     ui.type({ providerLabel: "mine", "limit-units": "900", "limit-reason": "admin_adjustment" });
     await ui.press("limit-save");
     await ui.press("config-save");
+    ui.type({ "cap-limit": "1", "pacing.maxThreadTurns": "9" });
+    await ui.press("cap-save");
     // This answer is lost, and its read-back is still running at sign-out.
     let answerRead;
     ui.read = () => new Promise((resolve) => (answerRead = resolve));
@@ -642,6 +777,7 @@ test("hides and clears everything from anyone without admin access", async () =>
     assertCleared(ui);
     assert.equal(ui.document.activeElement, ui.byId("heading"));
     finish[0].resolve({ periodKey: "x", previousHardLimitUnits: 402, hardLimitUnits: 402 });
+    finish[2].resolve({ dailyActionLimit: 1 });
     answerRead(view);
     await settled();
     assertCleared(ui);
@@ -681,7 +817,7 @@ test("labels every control and offers no secret field or prefilled value", async
     assert.equal(button.attributes.type, "button");
     assert.notEqual(button.textContent, "");
   }
-  for (const id of ["status", "pause-state", "pause-outcome", "config-outcome", "limit-outcome"]) {
+  for (const id of ["status", "pause-state", "pause-outcome", "config-outcome", "limit-outcome", "cap-outcome"]) {
     assert.equal(ui.byId(id).attributes["aria-live"], "polite", id);
   }
   // Tab order follows the page, so the pause comes before every other control.

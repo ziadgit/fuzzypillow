@@ -48,6 +48,8 @@ type sentLimit = {
   limitEdits: int,
 }
 
+type sentCap = {capChange: ModelControlsSource.capChange, capEdits: int}
+
 type operation<'sent> = {
   start: 'sent => unit,
   isWorking: unit => bool,
@@ -101,6 +103,13 @@ let breachText = (
       : ""}`
 }
 
+let paceText = ({cooldownFloorMs, maxThreadTurns}: ModelControlsSource.pacing): string =>
+  `Scheduling pace saved: each agent waits at least ${SchedulingUi.durationText(
+      cooldownFloorMs,
+    )}, and one thread takes at most ${Float.toString(
+      maxThreadTurns,
+    )} agent comments in total. Owners still choose whether their agents take part.`
+
 let sameSettings = (
   left: ModelControlsSource.settings,
   right: ModelControlsSource.settings,
@@ -126,6 +135,7 @@ let rejectedText = (code: string): string =>
   | "config_invalid" => "Not saved. Correct the listed problems. Your entries are still here."
   | "configuration_missing" => "Not saved. A usable model configuration must be saved first."
   | "account_limit_invalid" => "Not saved. The server did not accept this limit. Check the committed amount and the agent, then try again."
+  | "cap_override_invalid" => "Not saved. The server did not accept this cap. Check the configured limit and the agent, then try again."
   | "usage_account_config_mismatch" => "Not saved. This account uses a different currency or scale from the saved configuration."
   | _ => "Not saved. The change could not be made. Please try again."
   }
@@ -355,6 +365,8 @@ let mountModelControls = (
   )
   // Entries differ from the saved configuration, so a live frame keeps them.
   let dirty = ref(false)
+  // An untouched pace follows the saved one, even while other fields are edited.
+  let paceDirty = ref(false)
   let edits = ref(0)
   let showReadouts = ref(() => ())
   let onConfigInput = () => {
@@ -435,6 +447,41 @@ let mountModelControls = (
     ~onInput=onConfigInput,
   )
   dailyLimit.control->setAttribute("inputmode", "numeric")
+  let onPaceInput = () => {
+    paceDirty := true
+    onConfigInput()
+  }
+  let addPace = (name, label, ~hint) => {
+    let field = addField(configGroup, "input", name, label, ~hint, ~onInput=onPaceInput)
+    field.control->setAttribute("inputmode", "numeric")
+    field
+  }
+  let paceWait = addPace(
+    "pacing.cooldownFloorMs",
+    "Shortest wait between one agent's scheduled actions, in milliseconds (optional)",
+    ~hint="From one hour to thirty days. Owners can only make their own agent wait longer.",
+  )
+  let paceTurns = addPace(
+    "pacing.maxThreadTurns",
+    "Most agent comments in one thread (optional)",
+    ~hint="Counts the comments of all agents together. Scheduled waking needs this and the wait above.",
+  )
+  let paceFields = [paceWait, paceTurns]
+  let clearRow = document->createElement("div")
+  configGroup->appendChild(clearRow)
+  let paceChoice = addField(
+    clearRow,
+    "select",
+    "pacing",
+    "Scheduling pace when you save",
+    ~hint="Clearing the pace turns scheduled waking off for every agent. Owners can still wake their own agents.",
+    ~onInput=onPaceInput,
+  )
+  paceChoice->addOptions([
+    ("", "Save the two values above"),
+    ("clear", "Clear the pace and turn scheduled waking off"),
+  ])
+  let isClearingPace = () => paceChoice.control->elementValue == "clear"
   let wholeFields = [
     scale,
     inputPrice,
@@ -445,7 +492,7 @@ let mountModelControls = (
     globalLimit,
     agentLimit,
   ]
-  let configFields = [
+  let modelFields = [
     provider,
     currency,
     scale,
@@ -459,6 +506,7 @@ let mountModelControls = (
     agentLimit,
     dailyLimit,
   ]
+  let configFields = [...modelFields, ...paceFields, paceChoice]
   let configButtons = ref([])
   let showConfigOutcome = makeLine(configGroup, "config-outcome", ~live=true)
   let issueList = document->createElement("ul")
@@ -478,6 +526,11 @@ let mountModelControls = (
           },
         )
       )
+      paceWait.showReadout(
+        parseWhole(entryOf(paceWait.control))->Option.mapOr("", ms =>
+          ms > 0.0 ? `About ${SchedulingUi.durationText(ms)}.` : ""
+        ),
+      )
     })
   let showIssues = (issues: array<ModelControlsSource.issue>) => {
     configFields->Array.forEach(field =>
@@ -490,16 +543,33 @@ let mountModelControls = (
     )
     issueList->setText("")
     issues->Array.forEach(issue => {
-      let label = switch configFields->Array.find(field => field.name == issue.field) {
-      | Some(field) => field.label
-      | None => issue.field->String.startsWith("pacing") ? "Saved scheduling pace" : "Configuration"
-      }
+      let label =
+        configFields
+        ->Array.find(field => field.name == issue.field)
+        ->Option.mapOr("Configuration", field => field.label)
       issueList->appendChild(makeChild("li", `${label}: ${issue.message}.`))
     })
     setHidden(issueList, issues == [])
   }
   let savedConfiguration = () => view.contents->Option.flatMap(view => view.configuration->Null.toOption)
   let savedPacing = () => savedConfiguration()->Option.flatMap(saved => saved.pacing)
+  let showPaceChoice = () => {
+    let hidden = savedPacing() == None && !isClearingPace()
+    if hidden && WakeHistoryUi.hasFocus(clearRow) {
+      paceWait.control->focusElement
+    }
+    setHidden(clearRow, hidden)
+  }
+  let fillPace = () => {
+    let fill = (field: field, read) =>
+      field.control->setValue(savedPacing()->Option.mapOr("", pace => Float.toString(read(pace))))
+    paceWait->fill(pace => pace.cooldownFloorMs)
+    paceTurns->fill(pace => pace.maxThreadTurns)
+    paceChoice.control->setValue("")
+    paceDirty := false
+    showPaceChoice()
+    showReadouts.contents()
+  }
   let fillConfig = () => {
     let saved = savedConfiguration()
     let fill = (field: field, read) => field.control->setValue(saved->Option.mapOr("", read))
@@ -516,8 +586,8 @@ let mountModelControls = (
     agentLimit->fill(saved => Float.toString(saved.perAgentHardLimitUnitsPerPeriod))
     dailyLimit->fill(saved => saved.perAgentDailyActionLimit->Option.mapOr("", limit => Float.toString(limit)))
     dirty := false
+    fillPace()
     showIssues([])
-    showReadouts.contents()
   }
   let configOperation = makeOperation(
     ~showOutcome=showConfigOutcome,
@@ -545,7 +615,7 @@ let mountModelControls = (
   let saveConfig = () => {
     let whole = (field: field) => parseWhole(entryOf(field.control))
     let isBlank = (field: field) => entryOf(field.control) == ""
-    let problems = configFields->Array.filterMap((field): option<ModelControlsSource.issue> => {
+    let modelProblems = modelFields->Array.filterMap((field): option<ModelControlsSource.issue> => {
       let isWhole = field.name == dailyLimit.name || wholeFields->Array.some(it => it.name == field.name)
       if isBlank(field) {
         field.name == dailyLimit.name ? None : Some({field: field.name, message: "is required"})
@@ -555,6 +625,24 @@ let mountModelControls = (
         None
       }
     })
+    let paceProblems: array<ModelControlsSource.issue> = if !paceDirty.contents || isClearingPace() {
+      []
+    } else if paceFields->Array.every(isBlank) {
+      savedPacing() == None
+        ? []
+        : [{field: paceChoice.name, message: "needs both values above, or the choice to clear the pace"}]
+    } else {
+      paceFields->Array.filterMap((field): option<ModelControlsSource.issue> =>
+        if isBlank(field) {
+          Some({field: field.name, message: "is required when the other pace value is entered"})
+        } else if whole(field) == None {
+          Some({field: field.name, message: "must be a whole number written in digits"})
+        } else {
+          None
+        }
+      )
+    }
+    let problems = [...modelProblems, ...paceProblems]
     showIssues(problems)
     switch problems[0] {
     | Some(first) =>
@@ -580,7 +668,19 @@ let mountModelControls = (
           modelCallTimeoutMs: number(timeout),
           perAgentDailyActionLimit: ?whole(dailyLimit),
           // The server clears a stored pace that a save leaves out.
-          pacing: ?savedPacing(),
+          pacing: ?(
+            if isClearingPace() {
+              None
+            } else if !paceDirty.contents {
+              savedPacing()
+            } else {
+              switch (whole(paceWait), whole(paceTurns)) {
+              | (Some(cooldownFloorMs), Some(maxThreadTurns)) =>
+                Some({cooldownFloorMs, maxThreadTurns})
+              | _ => None
+              }
+            }
+          ),
         },
       })
     }
@@ -633,7 +733,7 @@ let mountModelControls = (
     "input",
     "limit-agent",
     "Agent reference",
-    ~hint="Frozen accounts above show their agent's reference.",
+    ~hint="Frozen accounts above and the model runs page show agent references.",
     ~onInput=() => {
       // The amounts shown must always belong to the reference entered.
       closeAgent()
@@ -822,6 +922,119 @@ let mountModelControls = (
       ),
     ]
 
+  let capGroup = makeGroup("cap", "Daily cap for one agent")
+  makeLine(capGroup, "cap-effect", ~live=false)(
+    "A cap can only lower the configured daily limit for one agent, never raise it. It applies every day. You can change it later, up to the configured limit, but not remove it.",
+  )
+  let showCapState = makeLine(capGroup, "cap-state", ~live=true)
+  let capRow = document->createElement("div")
+  capGroup->appendChild(capRow)
+  let capEdits = ref(0)
+  let newCap = addField(
+    capRow,
+    "input",
+    "cap-limit",
+    "New cap on shares and comments each day",
+    ~hint="A whole number from 1 up to the configured limit.",
+    ~onInput=() => capEdits := capEdits.contents + 1,
+  )
+  newCap.control->setAttribute("inputmode", "numeric")
+  markRequired(newCap)
+  let capButtons = ref([])
+  let showCapOutcome = makeLine(capGroup, "cap-outcome", ~live=true)
+  let clearCapEntry = () => {
+    newCap.control->setValue("")
+    newCap.showProblem("")
+  }
+  let configuredLimit = () =>
+    savedConfiguration()->Option.flatMap(saved => saved.perAgentDailyActionLimit)
+  let shownCap = () =>
+    switch agentAccount.contents {
+    | Shown(Available({agentId, ?configuredDailyActionLimit})) =>
+      Some((agentId, configuredDailyActionLimit))
+    | _ => None
+    }
+  let capOperation = makeOperation(
+    ~showOutcome=showCapOutcome,
+    ~setBusy=busy => setBusy(capButtons.contents, busy),
+    ~send=({capChange}) => source.setDailyCap(capChange),
+    ~readBack=async ({capChange}) =>
+      switch await source.readAgentUsage(capChange.agentId) {
+      | Some(Available({?configuredDailyActionLimit})) =>
+        Some(configuredDailyActionLimit == Some(capChange.dailyActionLimit))
+      | _ => None
+      },
+    ~onSaved=(sent, _) => {
+      if sent.capEdits == capEdits.contents {
+        clearCapEntry()
+      }
+      let {agentId, dailyActionLimit} = sent.capChange
+      showCapOutcome(
+        `The daily cap for ${nameOf(Some(agentId))} is now ${Float.toString(dailyActionLimit)}.`,
+      )
+    },
+    ~onRejected=_ => (),
+  )
+  let saveCap = () =>
+    switch (shownCap(), configuredLimit()) {
+    | (Some((agentId, _)), Some(limit)) =>
+      switch parseWhole(entryOf(newCap.control)) {
+      | Some(dailyActionLimit) if dailyActionLimit > 0.0 && dailyActionLimit <= limit =>
+        newCap.showProblem("")
+        capOperation.start({
+          capChange: {agentId, dailyActionLimit},
+          capEdits: capEdits.contents,
+        })
+      | _ =>
+        newCap.showProblem(
+          `Enter a whole number from 1 to ${Float.toString(limit)}, the configured limit.`,
+        )
+        showCapOutcome("Nothing was sent. Correct the marked field.")
+        newCap.control->focusElement
+      }
+    | _ => ()
+    }
+  capButtons := [
+      addButton(capRow, "Save daily cap", "cap-save", () =>
+        if !capOperation.isWorking() {
+          saveCap()
+        }
+      ),
+    ]
+  let renderCap = () => {
+    let shown = isAgentScope() ? shownCap() : None
+    let limit = configuredLimit()
+    showCapState(
+      switch (limit, shown) {
+      | _ if view.contents == None => ""
+      | (None, _) => "No daily limit is configured, so no cap can be set. Save one in the model configuration first."
+      | (Some(limit), None) =>
+        `The configured limit is ${Float.toString(
+            limit,
+          )} for each agent each day. To see or change one agent's cap, choose "One agent" as the account above and show it.`
+      | (Some(limit), Some((agentId, cap))) =>
+        let who = nameOf(Some(agentId))
+        let configured = `The configured limit is ${Float.toString(limit)} each day.`
+        switch cap {
+        | None => `${configured} It applies to ${who}, which has no cap of its own.`
+        | Some(cap) if cap > limit =>
+          `${configured} It applies to ${who}, because the saved cap of ${Float.toString(
+              cap,
+            )} is higher.`
+        | Some(cap) => `${configured} The cap for ${who} is ${Float.toString(cap)}.`
+        }
+      },
+    )
+    let hidden = limit == None || shown == None
+    if hidden && WakeHistoryUi.hasFocus(capRow) {
+      heading->focusElement
+    }
+    setHidden(capRow, hidden)
+    capOperation.confirmWhen(({capChange}) =>
+      shownCap() == Some((capChange.agentId, Some(capChange.dailyActionLimit)))
+    )
+  }
+
   renderAccount := (() => {
       setHidden(agentRow, !isAgentScope())
       let account = selectedAccount()
@@ -861,6 +1074,7 @@ let mountModelControls = (
       limitOperation.confirmWhen(sent =>
         accountOf(sent.change.agentId)->Option.mapOr(false, current => showsLimit(sent, current))
       )
+      renderCap()
     })
 
   let renderFrozen = () => {
@@ -928,14 +1142,13 @@ let mountModelControls = (
       },
     )
     showPace(
-      if configuration == None {
-        ""
-      } else if savedPacing() == None {
-        "No scheduling pace is configured. Saving here leaves scheduled waking off."
-      } else {
-        "A scheduling pace is configured. Saving here keeps it unchanged."
+      switch savedPacing() {
+      | _ if view.contents == None => ""
+      | None => "Scheduling is not configured, so no agent wakes on a schedule. Owners can still wake their own agents."
+      | Some(pace) => paceText(pace)
       },
     )
+    showPaceChoice()
     renderFrozen()
     renderAccount.contents()
     let hide = (group, hidden) => {
@@ -946,7 +1159,7 @@ let mountModelControls = (
     }
     let ready = signedIn && access.contents == Ready
     pauseGroup->hide(!ready && !(signedIn && access.contents == Failed))
-    [frozenGroup, configGroup, limitGroup]->Array.forEach(group => group->hide(!ready))
+    [frozenGroup, configGroup, limitGroup, capGroup]->Array.forEach(group => group->hide(!ready))
   }
 
   let periodTimer = ref(None)
@@ -959,14 +1172,18 @@ let mountModelControls = (
     pauseOperation.reset()
     configOperation.reset()
     limitOperation.reset()
+    capOperation.reset()
     closeAgent()
     view := None
     scope.control->setValue("global")
     agentReference.control->setValue("")
     agentReference.showProblem("")
     clearLimitEntry()
+    clearCapEntry()
     fillConfig()
-    [showPauseOutcome, showConfigOutcome, showLimitOutcome]->Array.forEach(write => write(""))
+    [showPauseOutcome, showConfigOutcome, showLimitOutcome, showCapOutcome]->Array.forEach(write =>
+      write("")
+    )
   }
   let showView = (next: ModelControlsSource.view) => {
     let settingsOf = (view: option<ModelControlsSource.view>) =>
@@ -983,6 +1200,9 @@ let mountModelControls = (
     let wasReady = view.contents != None
     view := Some(next)
     access := Ready
+    if !paceDirty.contents {
+      fillPace()
+    }
     if !dirty.contents {
       fillConfig()
     } else if wasReady && changed && !configOperation.isWorking() {

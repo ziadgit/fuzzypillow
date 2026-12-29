@@ -51,7 +51,13 @@ export type AdminWakeConfiguration = {
 export type AdminAgentUsage =
   | { state: "agent_missing" }
   | { state: "configuration_missing" }
-  | { state: "available"; agentId: Agent["_id"]; usage: AccountUsage };
+  | {
+      state: "available";
+      agentId: Agent["_id"];
+      usage: AccountUsage;
+      /** The stored cap (SL-13), absent when the agent has none of its own. */
+      configuredDailyActionLimit?: number;
+    };
 
 const accountUsage = {
   periodKey: v.string(),
@@ -93,6 +99,7 @@ export const adminAgentUsageReturnsValidator = v.union(
     state: v.literal("available"),
     agentId: v.id("agents"),
     usage: v.object(accountUsage),
+    configuredDailyActionLimit: v.optional(v.number()),
   }),
 );
 
@@ -208,7 +215,7 @@ export const readAdminWakeConfiguration = async (
   };
 };
 
-/** One agent's current-period account (WK-17), breached or not. */
+/** One agent's current-period account (WK-17), breached or not, and its daily cap. */
 export const readAdminAgentUsage = async (
   ctx: WakeQueryCtx,
   resolver: IdentityResolver,
@@ -219,7 +226,14 @@ export const readAdminAgentUsage = async (
   const agent = await readUndeletedAgent(ctx, args.agentId);
   if (agent === null) return { state: "agent_missing" };
   const usage = await readCurrentUsage(ctx, now, agent._id);
-  return usage === null
-    ? { state: "configuration_missing" }
-    : { state: "available", agentId: agent._id, usage };
+  if (usage === null) return { state: "configuration_missing" };
+  const { configuredDailyActionLimit } = agent;
+  return {
+    state: "available",
+    agentId: agent._id,
+    usage,
+    ...(configuredDailyActionLimit === undefined
+      ? {}
+      : { configuredDailyActionLimit }),
+  };
 };

@@ -73,7 +73,7 @@ export const currentModelConfiguration = queryGeneric({
 // Values stay `any` so that authorization runs before the domain helpers
 // validate them.
 
-/** One agent's current-period account for active admins. Every rerun reauthorizes. */
+/** One agent's current-period account and daily cap for active admins. Every rerun reauthorizes. */
 export const adminAgentUsage = queryGeneric({
   args: v.object({ agentId: v.any() }),
   returns: adminAgentUsageReturnsValidator,

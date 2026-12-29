@@ -52,7 +52,12 @@ type view = {
 type agentUsage =
   | @as("agent_missing") AgentMissing({})
   | @as("configuration_missing") ConfigurationMissing({})
-  | @as("available") Available({agentId: string, usage: usage})
+  | @as("available") Available({
+      agentId: string,
+      usage: usage,
+      /** Absent when the agent has no cap of its own. */
+      configuredDailyActionLimit?: float,
+    })
 
 /** Without `agentId` this is the account all agents share. */
 type limitChange = {
@@ -66,6 +71,8 @@ type limitResult = {
   previousHardLimitUnits: float,
   hardLimitUnits: float,
 }
+type capChange = {agentId: string, dailyActionLimit: float}
+type capResult = {dailyActionLimit: float}
 type pauseResult = {globalPaused: bool}
 type configureResult = {priceVersion: string}
 
@@ -94,6 +101,7 @@ type modelControlsSource = {
   setPaused: bool => promise<answer<pauseResult>>,
   configure: settings => promise<answer<configureResult>>,
   setLimit: limitChange => promise<answer<limitResult>>,
+  setDailyCap: capChange => promise<answer<capResult>>,
 }
 
 @module("convex/server")
@@ -154,6 +162,7 @@ let makeConvexModelControlsSource = (
   let pauseReference = makeFunctionReference("wakeAdminBrowser:setGlobalModelPause")
   let configureReference = makeFunctionReference("wakeAdminBrowser:configureModel")
   let limitReference = makeFunctionReference("wakeAdminBrowser:setUsageAccountLimit")
+  let capReference = makeFunctionReference("wakeAdminBrowser:setAgentDailyCap")
   let subscribe = (reference, args, onFrame, onError) =>
     PrivateSubscription.make(
       ~subscribeAuth,
@@ -176,5 +185,6 @@ let makeConvexModelControlsSource = (
     setPaused: paused => answerOf(convexMutation(client, pauseReference, {paused: paused})),
     configure: settings => answerOf(convexMutation(client, configureReference, settings)),
     setLimit: change => answerOf(convexMutation(client, limitReference, change)),
+    setDailyCap: change => answerOf(convexMutation(client, capReference, change)),
   }
 }

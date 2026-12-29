@@ -474,6 +474,15 @@ test("shows one agent's account before and after it exists", async () => {
   );
 });
 
+test("shows an agent's own daily cap only once it is set", async () => {
+  const { t, agentId } = await setup({ perAgentDailyActionLimit: 2 });
+  assert.equal("configuredDailyActionLimit" in (await readAgentAt(t, agentId)), false);
+  await mutate(t, "setAgentDailyCap", { agentId, dailyActionLimit: 1 });
+  const view = await readAgent(as(t, adminId), agentId);
+  assert.equal(view.configuredDailyActionLimit, 1);
+  assert.equal(view.usage.hardLimitUnits, 1500);
+});
+
 test("shows a breached agent account with its overspend", async () => {
   const { t, agentId } = await setup({
     perAgentHardLimitUnitsPerPeriod: OVER_UNITS - 1,
