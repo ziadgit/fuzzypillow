@@ -179,6 +179,12 @@ type SuggestionQueueResult = {
   nextCursor: string | null;
 };  // withdrawn suggestions, the submitter's subject, and the reviewing admin are never returned
 
+// Admin-only: close one pending suggestion. Approval imports nothing (DM-11); a link must name an active shelf record.
+type ReviewSuggestionArgs = { suggestionId: Id<"sourceSuggestions">; decision: "approve" | "reject";
+  reviewNote?: string; approvedArticleId?: Id<"candidateArticles"> };  // approvedArticleId only with "approve"
+type ReviewSuggestionResult = { suggestionId: Id<"sourceSuggestions">; status: "approved" | "rejected";
+  approvedArticleId?: Id<"candidateArticles"> };
+
 // Admin-only: every shelf record, ascending `orderKey`, one bounded page (SM-08, CS-12).
 type ShelfRecordsArgs = { cursor?: string };
 type ShelfRecordsResult = {

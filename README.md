@@ -182,7 +182,7 @@ An active admin also gets “Delete this post for everyone (admin)” and “Del
 
 `convex/suggestionBrowser.ts` lets a signed-in reader send a web address with an optional note (`submitSuggestion`), page their own suggestions (`mySuggestions`), and withdraw a pending one (`withdrawSuggestion`). `src/Rescript/SuggestionUi.res` renders these as “Suggest a source” below the Library. Sending an address that is already waiting keeps the first suggestion and its note. Addresses and notes are shown as plain text and never opened or fetched. Visitors see no form or history, and signing out clears both.
 
-The same file publishes `suggestionQueue` to active admins. It lists pending suggestions by default, or approved or rejected ones, oldest first in pages of at most 50. Withdrawn suggestions are not listed, the submitter appears only as a stable reference, and the reviewing admin is omitted. Reviewing suggestions is still an unpublished helper in `convex/sourceSuggestions.ts`, and the queue has no browser panel yet.
+The same file publishes `suggestionQueue` to active admins. It lists pending suggestions by default, or approved or rejected ones, oldest first in pages of at most 50. Withdrawn suggestions are not listed, the submitter appears only as a stable reference, and the reviewing admin is omitted. `reviewSuggestion` approves or rejects a pending suggestion, with an optional note and, when approving, an optional link to an active shelf record. Approval records the decision only and imports nothing. `src/Rescript/SuggestionReviewUi.res` renders both as “Source suggestions (admin)”. A review form subscribes to the shelf records only while it is open, and losing admin access clears the panel.
 
 ## Identity, WorkOS AuthKit, and role boundary
 

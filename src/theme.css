@@ -124,6 +124,7 @@
 .report-review input,
 .shelf-records select,
 .source-suggestions input,
+.source-suggestions select,
 .thread-deletion-confirm input,
 .thread-deletion-confirm select {
   background: var(--b-surface);

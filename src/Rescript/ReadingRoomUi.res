@@ -325,6 +325,23 @@ let mountReadingRoom = (
   | None => () => ()
   }
 
+  let stopSuggestionReview = switch suggestionSource {
+  | Some(suggestions) =>
+    let details = document->createElement("details")
+    details->setAttribute("data-suggestion-review-entry", "true")
+    details->appendChild(makeChild("summary", "Source suggestions (admin)"))
+    let reviewHost = document->createElement("div")
+    details->appendChild(reviewHost)
+    root->appendChild(details)
+    SuggestionReviewUi.mountSuggestionReview(
+      reviewHost,
+      suggestions,
+      ~shelfSource,
+      ~subscribeAuth=source.subscribeAuth,
+    ).destroy
+  | None => () => ()
+  }
+
   let stopShelf = switch shelfSource {
   | Some(shelf) =>
     let details = document->createElement("details")
@@ -659,6 +676,7 @@ let mountReadingRoom = (
       }
       stopReportReview()
       stopSuggestions()
+      stopSuggestionReview()
       stopShelf()
       stopAbusePolicy()
       stopModelControls()

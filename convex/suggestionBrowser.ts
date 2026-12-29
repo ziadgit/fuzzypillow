@@ -4,6 +4,7 @@ import { AbusePolicyError } from "./abusePolicy";
 import {
   listMySourceSuggestions,
   listSuggestionQueue,
+  reviewSourceSuggestion,
   SourceSuggestionError,
   submitSourceSuggestion,
   withdrawSourceSuggestion,
@@ -133,6 +134,33 @@ export const suggestionQueue = queryGeneric({
         ctx as unknown as SourceSuggestionQueryCtx,
         workOsIdentityResolver,
         args,
+      ),
+    ),
+});
+
+/**
+ * Close one pending suggestion as an active admin. Approval records the
+ * decision only: nothing is fetched, imported, or added to the shelf.
+ */
+export const reviewSuggestion = mutationGeneric({
+  args: v.object({
+    suggestionId: v.any(),
+    decision: v.any(),
+    reviewNote: v.optional(v.any()),
+    approvedArticleId: v.optional(v.any()),
+  }),
+  returns: v.object({
+    suggestionId: v.id("sourceSuggestions"),
+    status: v.union(v.literal("approved"), v.literal("rejected")),
+    approvedArticleId: v.optional(v.id("candidateArticles")),
+  }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      reviewSourceSuggestion(
+        ctx as unknown as SourceSuggestionMutationCtx,
+        workOsIdentityResolver,
+        args,
+        Date.now(),
       ),
     ),
 });

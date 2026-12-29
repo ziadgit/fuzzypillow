@@ -188,6 +188,8 @@ assert(
   browserBundle.includes("suggestionBrowser:submitSuggestion") &&
     browserBundle.includes("suggestionBrowser:mySuggestions") &&
     browserBundle.includes("suggestionBrowser:withdrawSuggestion") &&
+    browserBundle.includes("suggestionBrowser:suggestionQueue") &&
+    browserBundle.includes("suggestionBrowser:reviewSuggestion") &&
     !browserBundle.includes("submittedBy"),
   "the shipped browser artifact must contain the real suggestion transport and no private submitter field",
 );

@@ -330,7 +330,8 @@ export const submitSourceSuggestion = async (
 /**
  * Admin-only terminal review. Approval records review state and an optional
  * reference to an already-imported active article; it never creates, imports,
- * crawls, or fetches an article.
+ * crawls, or fetches an article. Published only through
+ * `suggestionBrowser.ts`.
  */
 export const reviewSourceSuggestion = async (
   ctx: SourceSuggestionMutationCtx,

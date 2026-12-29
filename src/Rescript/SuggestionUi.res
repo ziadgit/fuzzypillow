@@ -69,7 +69,7 @@ let submitFailure = (failure: SuggestionSource.failure): string =>
   | Unavailable => "Suggestions are temporarily unavailable. Please try again later."
   | NetworkError =>
     "We could not confirm that your suggestion was sent. It is safe to try again."
-  | AlreadyReviewed | CursorInvalid | Unknown =>
+  | AlreadyReviewed | ArticleUnavailable | CursorInvalid | Unknown =>
     "The suggestion could not be sent. Please try again."
   }
 

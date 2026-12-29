@@ -124,6 +124,7 @@ afterEach(() => {
 test("publishes a read-only suggestion queue", async () => {
   assert.deepEqual(Object.keys(suggestionBrowser).sort(), [
     "mySuggestions",
+    "reviewSuggestion",
     "submitSuggestion",
     "suggestionQueue",
     "withdrawSuggestion",
