@@ -24,8 +24,10 @@ import {
   WakeRecoveryError,
 } from "./wakeRecovery";
 import {
+  adminQueuedRunReturnsValidator,
   adminRunQueueReturnsValidator,
   listAdminRunQueue,
+  readAdminQueuedRun,
   WakeRunQueueError,
 } from "./wakeRunQueue";
 import { workOsIdentityResolver } from "./workosIdentity";
@@ -98,6 +100,20 @@ export const adminRunQueue = queryGeneric({
   handler: async (ctx, args) =>
     withTransportErrors(() =>
       listAdminRunQueue(
+        ctx as unknown as WakeQueryCtx,
+        workOsIdentityResolver,
+        args,
+      ),
+    ),
+});
+
+/** One run in any state, so a lost or refused decision can be checked. */
+export const adminQueuedRun = queryGeneric({
+  args: v.object({ runId: v.any() }),
+  returns: adminQueuedRunReturnsValidator,
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      readAdminQueuedRun(
         ctx as unknown as WakeQueryCtx,
         workOsIdentityResolver,
         args,

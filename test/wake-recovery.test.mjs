@@ -539,6 +539,7 @@ test("invalid units or decisions leave the hold untouched", async () => {
 test("the published mutations give every non-admin the same denial", async () => {
   assert.deepEqual(Object.keys(wakeAdminBrowser).sort(), [
     "adminAgentUsage",
+    "adminQueuedRun",
     "adminRunQueue",
     "configureModel",
     "currentModelConfiguration",

@@ -55,6 +55,10 @@ const as = (t, subject, tokenIssuer = issuer) =>
   t.withIdentity({ issuer: tokenIssuer, subject });
 const queue = (caller, args) =>
   caller.query(makeFunctionReference("wakeAdminBrowser:adminRunQueue"), args);
+const one = (caller, runId) =>
+  caller.query(makeFunctionReference("wakeAdminBrowser:adminQueuedRun"), {
+    runId,
+  });
 const list = (t, state, args = {}) => queue(as(t, adminId), { state, ...args });
 const mutate = (t, name, args, subject = adminId) =>
   as(t, subject).mutation(
@@ -456,6 +460,8 @@ test("a run moves between states with its evidence and each acting admin", async
     for (const hidden of [PRIVATE, owner]) {
       assert.equal(frame.includes(hidden), false, hidden);
     }
+    // One run can be read whatever state it has reached.
+    assert.deepEqual(await one(as(t, secondAdminId), runId), failed);
     // The owner's own reads never name the admins.
     for (const name of ["myAgentRuns", "myAgentUsage"]) {
       const owned = JSON.stringify(
@@ -520,6 +526,7 @@ test("an inconsistent reservation is flagged without hiding other runs", async (
 
 test("denies every non-admin alike and stops a revoked admin", async () => {
   const { t, agentId } = await setup();
+  const runIds = [];
   const denied = async (caller) => {
     for (const args of [
       { state: "usage_unknown" },
@@ -527,6 +534,9 @@ test("denies every non-admin alike and stops a revoked admin", async () => {
       { state: "junk", trigger: "junk", cursor: "junk", limit: 0 },
     ]) {
       assert.deepEqual(await failure(queue(caller, args)), DENIED);
+    }
+    for (const runId of [...runIds, "junk", 7]) {
+      assert.deepEqual(await failure(one(caller, runId)), DENIED);
     }
   };
   const callers = [
@@ -536,8 +546,12 @@ test("denies every non-admin alike and stops a revoked admin", async () => {
     as(t, adminId, "https://example.com/other-issuer"),
   ];
   for (const caller of callers) await denied(caller);
-  await addRun(t, agentId, { state: "usage_unknown" });
+  runIds.push(await addRun(t, agentId, { state: "usage_unknown" }));
   for (const caller of callers) await denied(caller);
+  assert.equal((await one(as(t, adminId), runIds[0])).runId, runIds[0]);
+  for (const missing of ["junk", 7, agentId]) {
+    assert.equal(await one(as(t, adminId), missing), null);
+  }
 
   const second = as(t, secondAdminId);
   assert.equal((await queue(second, { state: "usage_unknown" })).items.length, 1);

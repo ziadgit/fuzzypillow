@@ -155,6 +155,7 @@ let mountReadingRoom = (
   ~accountDeletionSource: option<AccountDeletionSource.accountDeletionSource>=None,
   ~abusePolicySource: option<AbusePolicySource.abusePolicySource>=None,
   ~modelControlsSource: option<ModelControlsSource.modelControlsSource>=None,
+  ~runQueueSource: option<RunQueueSource.runQueueSource>=None,
   ~wakeSource: option<WakeSource.wakeSource>=None,
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
@@ -324,6 +325,18 @@ let mountReadingRoom = (
       modelControls,
       ~subscribeAuth=source.subscribeAuth,
     ).destroy
+  | None => () => ()
+  }
+
+  let stopRunQueue = switch runQueueSource {
+  | Some(runQueue) =>
+    let details = document->createElement("details")
+    details->setAttribute("data-run-queue-entry", "true")
+    details->appendChild(makeChild("summary", "Model runs (admin)"))
+    let queueHost = document->createElement("div")
+    details->appendChild(queueHost)
+    root->appendChild(details)
+    RunQueueUi.mountRunQueue(queueHost, runQueue, ~subscribeAuth=source.subscribeAuth).destroy
   | None => () => ()
   }
 
@@ -582,6 +595,7 @@ let mountReadingRoom = (
       stopReportReview()
       stopAbusePolicy()
       stopModelControls()
+      stopRunQueue()
       stopAccountDeletion()
       threadHandle.destroy()
       mutes->Option.forEach(mutes => mutes.destroy())

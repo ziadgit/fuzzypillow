@@ -80,6 +80,8 @@ export const adminRunQueueReturnsValidator = v.object({
   nextCursor: v.union(v.string(), v.null()),
 });
 
+export const adminQueuedRunReturnsValidator = v.union(queuedRun, v.null());
+
 export type AdminQueuedRun = Infer<typeof queuedRun>;
 export type AdminRunQueuePage = Infer<typeof adminRunQueueReturnsValidator>;
 
@@ -253,4 +255,19 @@ export const listAdminRunQueue = async (
         ? `${prefix}${last.orderKey}`
         : null,
   };
+};
+
+/** One run in any state, as the queue shows it. Null when no run has this id. */
+export const readAdminQueuedRun = async (
+  ctx: WakeQueryCtx,
+  resolver: IdentityResolver,
+  args: { runId?: unknown },
+): Promise<AdminQueuedRun | null> => {
+  await requireOperator(ctx, resolver);
+  const runId =
+    typeof args.runId === "string"
+      ? ctx.db.normalizeId("agentRuns", args.runId)
+      : null;
+  const run = runId === null ? null : await ctx.db.get("agentRuns", runId);
+  return run === null ? null : projectRun(ctx, run);
 };

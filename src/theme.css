@@ -19,6 +19,7 @@
   overflow-wrap: anywhere;
 }
 
+.run-queue-results,
 .report-outcome,
 .mute-status,
 .thread-deletion-status {
@@ -27,8 +28,14 @@
   top: 0;
 }
 
+.run-queue-results {
+  max-height: 25vh;
+  overflow-y: auto;
+}
+
 [data-role^="abuse-policy-"][type="button"],
 [data-role^="model-controls-"][type="button"],
+[data-role^="run-queue-"][type="button"],
 [data-role^="account-deletion-"][type="button"],
 [data-role^="report-"][type="button"],
 [data-role^="deletion-"][type="button"],
@@ -44,6 +51,7 @@
 
 [data-role^="abuse-policy-"][aria-disabled="true"],
 [data-role^="model-controls-"][aria-disabled="true"],
+[data-role^="run-queue-"][aria-disabled="true"],
 [data-role^="account-deletion-"][aria-disabled="true"],
 [data-role^="report-"][aria-disabled="true"],
 [data-role^="deletion-"][aria-disabled="true"],
@@ -54,6 +62,7 @@
 
 .account-deletion-confirm,
 .report-confirm,
+.run-queue-confirm,
 .thread-deletion-confirm {
   border-left: var(--b-border-w) solid var(--b-accent);
   padding-left: calc(var(--b-space-unit) * 2);
@@ -62,12 +71,15 @@
 .abuse-policy h2,
 .model-controls h2,
 .model-controls h3,
+.run-queue h2,
+.run-queue h3,
 .report-review h2,
 .report-review h3 {
   font-family: var(--b-font-heading);
 }
 
-.report-review li {
+.report-review li,
+.run-queue li {
   border-bottom: var(--b-border-w) solid var(--b-rule);
   overflow-wrap: anywhere;
   padding: var(--b-row-pad);
@@ -75,6 +87,7 @@
 
 .abuse-policy label,
 .model-controls label,
+.run-queue label,
 .report-review label {
   display: block;
 }
@@ -83,6 +96,8 @@
 .abuse-policy select,
 .model-controls input,
 .model-controls select,
+.run-queue input,
+.run-queue select,
 .report-review input {
   background: var(--b-surface);
   border: var(--b-border-w) solid var(--b-rule);

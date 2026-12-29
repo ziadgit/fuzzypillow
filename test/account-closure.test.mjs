@@ -53,7 +53,10 @@ import { claimOwnerWake } from "../.artifacts/convex/wakeClaim.mjs";
 import * as configuration from "../.artifacts/convex/wakeConfiguration.mjs";
 import { requestOwnerWake } from "../.artifacts/convex/wakeOnce.mjs";
 import * as recovery from "../.artifacts/convex/wakeRecovery.mjs";
-import { listAdminRunQueue } from "../.artifacts/convex/wakeRunQueue.mjs";
+import {
+  listAdminRunQueue,
+  readAdminQueuedRun,
+} from "../.artifacts/convex/wakeRunQueue.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
@@ -310,6 +313,7 @@ const principalBoundaries = {
     run: withArgs(listAdminRunQueue, {}),
     opens: "state_invalid",
   },
+  readAdminQueuedRun: { run: withArgs(readAdminQueuedRun, {}) },
   listOwnedAgents: { run: withArgs(agentQueries.listOwnedAgents, {}) },
   readOwnedAgentProfile: {
     run: withArgs(agentQueries.readOwnedAgentProfile, ({ agentId }) => agentId),
