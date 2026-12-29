@@ -90,7 +90,7 @@ Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_view
 - `postId: Id<"posts">`, `commentId?: Id<"comments">` — the deleted target; `commentId` is absent when the post itself was deleted.
 - `deletionReason: "author_request"` with `ownerSubjectId: string` (the opaque reference already stored on that content), or `deletionReason: "moderation"` with no principal.
 
-Indexes: `by_postId_and_commentId` (at most one row per target), `by_deletionReason_and_ownerSubjectId`. A row exists only while the target still has prompt copies: the deletion transaction that returns `pending` creates it, and the one that returns `cleared` deletes it, whichever path that is. It holds no free text. Account closure and source removal keep their own progress and create no row (SM-06).
+Indexes: `by_postId_and_commentId` (at most one row per target), `by_deletionReason_and_ownerSubjectId`. A row exists only while the target still has prompt copies: the deletion transaction that returns `pending` creates it, and the one that returns `cleared` deletes it, whichever path that is. It holds no free text. Account closure and source removal keep their own progress and create no row (SM-06). Account closure's `prompt_copies` stage first finishes every `author_request` row the closed principal still owns, at most `MAX_ACCOUNT_SWEEP_SCAN` per chunk, because an editor-curated post they deleted is reached by no earlier stage; editor-curated posts that were not deleted stay untouched (SM-07). A row created for an `author_request` deletion after its principal requested closure is stored as `moderation`, so active admins can finish it.
 
 ### Amendments
 

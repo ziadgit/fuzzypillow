@@ -9,6 +9,11 @@ import {
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import {
+  deleteOwnPost,
+  moderateDelete,
+  readModeratedUnfinishedErasures,
+} from "../.artifacts/convex/contentDeletion.mjs";
+import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
   insertOrderedContentReport,
@@ -1307,6 +1312,7 @@ test("the last stage clears profile copies and completes in one step", async () 
     new Set(reads.map(([table, index]) => `${table}.${index}`)),
     new Set([
       "accountClosures.by_subjectId",
+      "unfinishedErasures.by_deletionReason_and_ownerSubjectId",
       "agentRuns.by_ownerSubjectId_and_profileFindMe",
       "themeState.by_singletonKey",
     ]),
@@ -1647,4 +1653,225 @@ test("a full sweep leaves no owned free text except the agent name", async () =>
     after.agentRuns.map(evidence),
     before.agentRuns.map(evidence),
   );
+});
+
+const copyLimit = safetyLimits.MAX_CONVERSATION_COPY_SCRUB_SCAN;
+const curatedPost = (ctx, articleId, createdBySubjectId, extra = {}) =>
+  insertOrderedPost(ctx, {
+    articleId,
+    kind: "editor_curated",
+    createdBySubjectId,
+    label: "Editor-curated",
+    createdAt: 100,
+    updatedAt: 100,
+    ...extra,
+  });
+
+/** Give one post mapped title copies, each in its own run of another owner. */
+const addPostCopies = async (t, agentId, postId, count) => {
+  for (let start = 0; start < count; start += 300) {
+    await t.mutation(async (ctx) => {
+      const end = Math.min(count, start + 300);
+      for (let index = start; index < end; index += 1) {
+        const runId = await insertRun(ctx, agentId, other, `${postId}:${index}`);
+        await ctx.db.patch("agentRuns", runId, {
+          conversationPayload: {
+            promptVersion: "fuzzypillow-wake-mixed-v1",
+            threadsLead: false,
+            threads: [
+              {
+                threadRef: "thread:one",
+                postId,
+                post: {
+                  title: "A swept thread",
+                  domain: "example.com",
+                  sourceName: "Synthetic Source",
+                },
+                recentComments: [],
+              },
+            ],
+          },
+        });
+        await ctx.db.insert("agentRunConversationPosts", {
+          runId,
+          postId,
+          createdAt: 50,
+        });
+      }
+    });
+  }
+};
+const titleCopies = ({ agentRuns }, postId) =>
+  agentRuns.filter((run) =>
+    run.conversationPayload?.threads.some(
+      (thread) => thread.postId === postId && thread.post.title !== "",
+    ),
+  ).length;
+
+/** The leaver deletes a curated post, leaves copies behind, then closes. */
+const setupCuratedErasure = async (t, copies) => {
+  const { postId: livePostId, agents } = await setup(t);
+  const deletedPostId = await t.mutation(async (ctx) => {
+    const closure = await ctx.db.query("accountClosures").first();
+    await ctx.db.delete("accountClosures", closure._id);
+    const { articleId } = await ctx.db.get("posts", livePostId);
+    return curatedPost(ctx, articleId, leaver);
+  });
+  await addPostCopies(t, agents[other], deletedPostId, copies);
+  await addPostCopies(t, agents[other], livePostId, 1);
+  assert.deepEqual(
+    await t.mutation((ctx) =>
+      deleteOwnPost(ctx, as(leaver), { postId: deletedPostId }, 150),
+    ),
+    { state: "deleted", promptCopies: "pending" },
+  );
+  await t.mutation((ctx) => requestAccountClosure(ctx, as(leaver), 200));
+  return { livePostId, deletedPostId, agents };
+};
+
+test("a full sweep finishes a departed creator's curated-post erasure", async () => {
+  const t = makeTest();
+  const { livePostId, deletedPostId } = await setupCuratedErasure(
+    t,
+    copyLimit + 1,
+  );
+  const before = await snapshot(t);
+  assert.equal(before.unfinishedErasures.length, 1);
+  assert.equal(titleCopies(before, deletedPostId), 1);
+
+  let result = await sweep(t);
+  for (let pass = 0; result.state === "closure_requested"; pass += 1) {
+    assert.ok(pass < 20);
+    result = await sweep(t);
+  }
+  assert.deepEqual(result, swept);
+
+  const after = await snapshot(t);
+  assert.deepEqual(after.unfinishedErasures, []);
+  assert.equal(titleCopies(after, deletedPostId), 0);
+  // The live curated post, its copy, and the first deletion's record stay.
+  assert.deepEqual(after.posts, before.posts);
+  assert.equal(titleCopies(after, livePostId), 1);
+});
+
+test("a long erasure holds the last stage open, resumes, and rolls back", async () => {
+  const t = makeTest();
+  const { deletedPostId } = await setupCuratedErasure(t, 2 * copyLimit + 1);
+  await addTheme(t, leaver);
+  await skipTo(t, "prompt_copies");
+  const before = await snapshot(t);
+  assert.equal(titleCopies(before, deletedPostId), copyLimit + 1);
+
+  await assert.rejects(
+    t.mutation((ctx) =>
+      sweepAccountClosure(wrapDb(ctx, { failOnPatch: 2 }), leaver, now),
+    ),
+    /injected failure/,
+  );
+  assert.deepEqual(await snapshot(t), before);
+
+  const reads = [];
+  assert.deepEqual(
+    position(
+      await t.mutation((ctx) =>
+        sweepAccountClosure(wrapDb(ctx, { reads }), leaver, now),
+      ),
+    ),
+    { state: "closure_requested", stage: "prompt_copies", processed: 0 },
+  );
+  assert.deepEqual(
+    reads.filter(([, , method]) => method === "take"),
+    [
+      [
+        "unfinishedErasures",
+        "by_deletionReason_and_ownerSubjectId",
+        "take",
+        chunkSize,
+      ],
+      [
+        "agentRunConversationPosts",
+        "by_postId_and_createdAt",
+        "take",
+        copyLimit,
+      ],
+    ],
+  );
+  const middle = await snapshot(t);
+  assert.equal(titleCopies(middle, deletedPostId), 1);
+  assert.equal(middle.unfinishedErasures.length, 1);
+  assert.deepEqual(middle.themeState, before.themeState);
+
+  assert.deepEqual(await resume(t, admin), swept);
+  const after = await snapshot(t);
+  assert.equal(titleCopies(after, deletedPostId), 0);
+  assert.deepEqual(after.unfinishedErasures, []);
+});
+
+test("more erasures than one chunk are all finished, and only the leaver's", async () => {
+  const t = makeTest();
+  const { postId } = await setup(t);
+  await t.mutation(async (ctx) => {
+    const { articleId } = await ctx.db.get("posts", postId);
+    const deleted = { deletedAt: 150, deletionReason: "author_request" };
+    for (let index = 0; index <= chunkSize; index += 1) {
+      await ctx.db.insert("unfinishedErasures", {
+        postId: await curatedPost(ctx, articleId, leaver, deleted),
+        deletionReason: "author_request",
+        ownerSubjectId: leaver,
+      });
+    }
+    await ctx.db.insert("unfinishedErasures", {
+      postId: await curatedPost(ctx, articleId, other, deleted),
+      deletionReason: "author_request",
+      ownerSubjectId: other,
+    });
+    await ctx.db.insert("unfinishedErasures", {
+      postId: await curatedPost(ctx, articleId, leaver, {
+        ...deleted,
+        deletionReason: "moderation",
+      }),
+      deletionReason: "moderation",
+    });
+  });
+  await skipTo(t, "prompt_copies");
+  const before = await snapshot(t);
+
+  let { state } = await sweep(t);
+  assert.equal(state, "closure_requested");
+  for (let pass = 0; state === "closure_requested"; pass += 1) {
+    assert.ok(pass < 10);
+    ({ state } = await sweep(t));
+  }
+  const after = await snapshot(t);
+  assert.deepEqual(
+    after.unfinishedErasures,
+    before.unfinishedErasures.filter((row) => row.ownerSubjectId !== leaver),
+  );
+  assert.deepEqual(after.posts, before.posts);
+});
+
+test("an erasure first recorded after closure is offered to admins", async () => {
+  const t = makeTest();
+  const { deletedPostId } = await setupCuratedErasure(t, 2 * copyLimit + 1);
+  // A deletion made before unfinished erasures were recorded has no row.
+  await t.mutation(async (ctx) => {
+    const row = await ctx.db.query("unfinishedErasures").first();
+    await ctx.db.delete("unfinishedErasures", row._id);
+  });
+  const target = { targetType: "post", postId: deletedPostId };
+  const repeat = () =>
+    t.mutation((ctx) => moderateDelete(ctx, admin, target, now));
+  const offered = async () =>
+    (await t.run((ctx) => readModeratedUnfinishedErasures(ctx, admin))).items;
+
+  assert.deepEqual(await repeat(), {
+    state: "already_deleted",
+    promptCopies: "pending",
+  });
+  assert.deepEqual(await offered(), [target]);
+  const [row] = (await snapshot(t)).unfinishedErasures;
+  assert.equal("ownerSubjectId" in row, false);
+
+  assert.equal((await repeat()).promptCopies, "cleared");
+  assert.deepEqual(await offered(), []);
 });

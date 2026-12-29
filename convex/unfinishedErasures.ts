@@ -5,7 +5,7 @@ import type {
   ContentDeletionResult,
   PostDeletionReason,
 } from "./contentDeletion";
-import type { IdentityReadContext } from "./identity";
+import { hasClosure, type IdentityReadContext } from "./identity";
 
 type PostId = ContentDeletionDataModel["posts"]["document"]["_id"];
 type CommentId = ContentDeletionDataModel["comments"]["document"]["_id"];
@@ -25,7 +25,8 @@ export type UnfinishedErasuresResult = {
 /**
  * Keep one row while a deleted target has prompt copies left, so a later
  * session can find it. Account closure and source removal store their own
- * progress, so content they deleted gets no row.
+ * progress, so content they deleted gets no row. A closed principal can finish
+ * nothing, so their row is offered to admins instead.
  */
 export const trackErasure = async (
   ctx: ContentDeletionMutationCtx,
@@ -45,14 +46,18 @@ export const trackErasure = async (
     if (row !== null) await ctx.db.delete("unfinishedErasures", row._id);
   } else if (row === null) {
     const { deletionReason, ownerSubjectId } = deletion;
-    if (deletionReason === "author_request") {
+    const isAuthorRequest = deletionReason === "author_request";
+    if (isAuthorRequest && !(await hasClosure(ctx, ownerSubjectId))) {
       await ctx.db.insert("unfinishedErasures", {
         ...target,
         deletionReason,
         ownerSubjectId,
       });
-    } else if (deletionReason === "moderation") {
-      await ctx.db.insert("unfinishedErasures", { ...target, deletionReason });
+    } else if (isAuthorRequest || deletionReason === "moderation") {
+      await ctx.db.insert("unfinishedErasures", {
+        ...target,
+        deletionReason: "moderation",
+      });
     }
   }
   return result;

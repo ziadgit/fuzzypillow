@@ -320,10 +320,55 @@ const neutralizeDraftHandle = async (
   }
 };
 
-const sweepPromptCopies: StageRunner = async (ctx, subjectId) => {
-  const chunk = await scrubOwnerProfileCopies(ctx, subjectId);
-  if (chunk.done) await neutralizeDraftHandle(ctx, subjectId);
-  return chunk;
+/**
+ * Finish the principal's own deletions that no earlier stage reaches, such as
+ * a deleted editor-curated post. A finished one leaves the index range, so a
+ * repeat continues with the rest.
+ */
+const sweepUnfinishedErasures = async (
+  ctx: CommunityMutationCtx,
+  subjectId: string,
+  now: number,
+): Promise<StageChunk> => {
+  const rows = await ctx.db
+    .query("unfinishedErasures")
+    .withIndex("by_deletionReason_and_ownerSubjectId", (query) =>
+      query
+        .eq("deletionReason", "author_request")
+        .eq("ownerSubjectId", subjectId),
+    )
+    .take(safetyLimits.MAX_ACCOUNT_SWEEP_SCAN);
+  let processed = 0;
+  for (const { postId, commentId } of rows) {
+    if (!(await hasScrubHeadroom(ctx))) return { processed, done: false };
+    let result: ContentDeletionResult;
+    if (commentId === undefined) {
+      const post = await ctx.db.get("posts", postId);
+      if (post === null) throw new Error("the deleted post is missing");
+      result = await tombstonePost(ctx, post, "account_deletion", now);
+    } else {
+      const comment = await ctx.db.get("comments", commentId);
+      if (comment === null) throw new Error("the deleted comment is missing");
+      result = await tombstoneComment(ctx, comment, "account_deletion", now);
+    }
+    if (result.promptCopies === "pending") return { processed, done: false };
+    processed += 1;
+  }
+  return {
+    processed,
+    done: rows.length < safetyLimits.MAX_ACCOUNT_SWEEP_SCAN,
+  };
+};
+
+const sweepPromptCopies: StageRunner = async (ctx, subjectId, _cursor, now) => {
+  const erasures = await sweepUnfinishedErasures(ctx, subjectId, now);
+  if (!erasures.done) return erasures;
+  const profiles = await scrubOwnerProfileCopies(ctx, subjectId);
+  if (profiles.done) await neutralizeDraftHandle(ctx, subjectId);
+  return {
+    processed: erasures.processed + profiles.processed,
+    done: profiles.done,
+  };
 };
 
 const sweepStages: Record<
