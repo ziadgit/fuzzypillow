@@ -12,6 +12,11 @@ import {
 } from "./identity";
 import { surfaceLimits } from "./publicFeed";
 import {
+  listUnfinishedErasures,
+  trackErasure,
+  type UnfinishedErasuresResult,
+} from "./unfinishedErasures";
+import {
   scrubCommentPromptCopies,
   scrubPostPromptCopies,
   type PromptCopyScrubResult,
@@ -25,7 +30,7 @@ export type ContentDeletionMutationCtx =
 type PostDocument = ContentDeletionDataModel["posts"]["document"];
 type CommentDocument = ContentDeletionDataModel["comments"]["document"];
 type DeletionReason = "author_request" | "moderation" | "account_deletion";
-type PostDeletionReason = DeletionReason | "source_removal";
+export type PostDeletionReason = DeletionReason | "source_removal";
 
 export type DeleteOwnCommentArgs = { commentId: string };
 export type DeleteOwnPostArgs = { postId: string };
@@ -147,11 +152,18 @@ export const tombstoneComment = async (
   deletionReason: DeletionReason,
   now: number,
 ): Promise<ContentDeletionResult> => {
+  const target = { postId: comment.postId, commentId: comment._id };
+  const ownerSubjectId = comment.authorSubjectId;
   if ("deletedAt" in comment) {
-    return {
-      state: "already_deleted",
-      promptCopies: await scrubCommentPromptCopies(ctx, comment._id),
-    };
+    return trackErasure(
+      ctx,
+      target,
+      { deletionReason: comment.deletionReason, ownerSubjectId },
+      {
+        state: "already_deleted",
+        promptCopies: await scrubCommentPromptCopies(ctx, comment._id),
+      },
+    );
   }
   const deletion = { body: "" as const, deletedAt: now, deletionReason };
   if (comment.authorKind === "human") {
@@ -160,10 +172,15 @@ export const tombstoneComment = async (
   } else {
     await ctx.db.replace("comments", comment._id, { ...comment, ...deletion });
   }
-  return {
-    state: "deleted",
-    promptCopies: await scrubCommentPromptCopies(ctx, comment._id),
-  };
+  return trackErasure(
+    ctx,
+    target,
+    { deletionReason, ownerSubjectId },
+    {
+      state: "deleted",
+      promptCopies: await scrubCommentPromptCopies(ctx, comment._id),
+    },
+  );
 };
 
 /** Clear an agent share's reason and prompt copies; keep the shell. */
@@ -173,11 +190,21 @@ export const tombstonePost = async (
   deletionReason: PostDeletionReason,
   now: number,
 ): Promise<ContentDeletionResult> => {
+  const target = { postId: post._id };
+  const ownerSubjectId =
+    post.kind === "editor_curated"
+      ? post.createdBySubjectId
+      : post.authorSubjectId;
   if ("deletedAt" in post) {
-    return {
-      state: "already_deleted",
-      promptCopies: await scrubPostPromptCopies(ctx, post._id),
-    };
+    return trackErasure(
+      ctx,
+      target,
+      { deletionReason: post.deletionReason, ownerSubjectId },
+      {
+        state: "already_deleted",
+        promptCopies: await scrubPostPromptCopies(ctx, post._id),
+      },
+    );
   }
   const deletion = { deletedAt: now, deletionReason };
   if (post.kind === "editor_curated") {
@@ -189,10 +216,15 @@ export const tombstonePost = async (
       ...deletion,
     });
   }
-  return {
-    state: "deleted",
-    promptCopies: await scrubPostPromptCopies(ctx, post._id),
-  };
+  return trackErasure(
+    ctx,
+    target,
+    { deletionReason, ownerSubjectId },
+    {
+      state: "deleted",
+      promptCopies: await scrubPostPromptCopies(ctx, post._id),
+    },
+  );
 };
 
 /**
@@ -295,6 +327,28 @@ export const readOwnContent = async (
       !("deletedAt" in post) && (await isOwnPost(ctx, post, reader.subjectId)),
     deletableCommentIds,
   };
+};
+
+/**
+ * The oldest of the resolved principal's own deletions that still have prompt
+ * copies. Finished ones leave the list, so later ones move into view.
+ */
+export const readOwnUnfinishedErasures = async (
+  ctx: IdentityReadContext,
+  resolver: IdentityResolver,
+): Promise<UnfinishedErasuresResult> => {
+  const reader = await requireReader(ctx, resolver);
+  assertAllowed(reader);
+  return listUnfinishedErasures(ctx, "author_request", reader.subjectId);
+};
+
+/** The same list for moderated content, which any active admin may finish. */
+export const readModeratedUnfinishedErasures = async (
+  ctx: IdentityReadContext,
+  resolver: IdentityResolver,
+): Promise<UnfinishedErasuresResult> => {
+  assertAllowed(await requireAdmin(ctx, resolver));
+  return listUnfinishedErasures(ctx, "moderation", undefined);
 };
 
 /** Proactively delete any post or comment as an active admin; no report needed. */

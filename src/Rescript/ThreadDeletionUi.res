@@ -35,6 +35,7 @@ type threadDeletion = {
   /** Redraw, then put focus back where the reader left it. */
   keepFocus: (unit => unit) => unit,
   signedOut: unit => unit,
+  destroy: unit => unit,
 }
 
 /** One ownership answer, covering at most one page of comment ids. */
@@ -100,6 +101,10 @@ let makeThreadDeletion = (
   status->setAttribute("aria-live", "polite")
   // Deleted content has no control of its own, so this outlives its thread.
   let unfinished = ErasureResume.make(~role="deletion-resume", ~status, ~fallbackFocus)
+  let stopUnfinished = switch source {
+  | Some(source) => unfinished->ErasureResume.follow(source, Own)
+  | None => () => ()
+  }
 
   let threadId: ref<option<string>> = ref(None)
   let watchers: ref<array<watcher>> = ref([])
@@ -205,7 +210,14 @@ let makeThreadDeletion = (
     | (Some(source), Some(postId)) if !working.contents =>
       let started = generation.contents
       let startedSession = session.contents
+      let erasureKey = ErasureResume.targetKey(
+        switch target {
+        | Post => ModerationSource.Post(postId)
+        | Comment(commentId) => ModerationSource.Comment({postId, commentId})
+        },
+      )
       working := true
+      unfinished.hold(erasureKey)
       status->setText(`Deleting the ${targetNoun(target)}…`)
       onChange()
       let erase = () =>
@@ -216,8 +228,9 @@ let makeThreadDeletion = (
       let result = await erase()
       let finished = ErasureResume.isCleared(result)
       if result.ok && !finished && startedSession == session.contents {
-        unfinished.add(`${postId}/${targetKey(target)}`, erase)
+        unfinished.add(erasureKey, erase)
       }
+      unfinished.release(erasureKey)
       if started == generation.contents {
         working := false
         if result.ok {
@@ -359,6 +372,10 @@ let makeThreadDeletion = (
       session := session.contents + 1
       reset()
       unfinished.clear()
+    },
+    destroy: () => {
+      closeThread()
+      stopUnfinished()
     },
   }
 }

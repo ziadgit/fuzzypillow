@@ -151,6 +151,10 @@ test("defines the theme, source, report, import, and safety schema indexes", () 
     "by_viewer_and_createdAt",
     "by_viewer_and_orderKey",
   ]);
+  assert.deepEqual(indexNames("unfinishedErasures"), [
+    "by_postId_and_commentId",
+    "by_deletionReason_and_ownerSubjectId",
+  ]);
 });
 
 test("keeps optional theme draft fields all-or-none", async () => {

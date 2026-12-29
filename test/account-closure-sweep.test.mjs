@@ -313,6 +313,7 @@ test("the comment stages scrub only the closed principal, in order", async () =>
       "accountClosures.by_subjectId",
       "comments.by_authorSubjectId_and_authorKind_and_orderKey",
       "agentRunConversationSources.by_sourceCommentId_and_createdAt",
+      "unfinishedErasures.by_postId_and_commentId",
     ]),
   );
   assert.deepEqual(

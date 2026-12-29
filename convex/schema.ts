@@ -8,6 +8,7 @@ import {
   sourceSuggestionDocument,
   themeStateDocument,
   themeVersionDocument,
+  unfinishedErasureDocument,
   viewerMuteDocument,
 } from "./communitySchema";
 import { principalRoleDocument } from "./identitySchema";
@@ -330,6 +331,12 @@ export default defineSchema({
     .index("by_viewer_and_target", ["viewerSubjectId", "targetAgentId"])
     .index("by_viewer_and_createdAt", ["viewerSubjectId", "createdAt"])
     .index("by_viewer_and_orderKey", ["viewerSubjectId", "orderKey"]),
+  unfinishedErasures: defineTable(unfinishedErasureDocument)
+    .index("by_postId_and_commentId", ["postId", "commentId"])
+    .index("by_deletionReason_and_ownerSubjectId", [
+      "deletionReason",
+      "ownerSubjectId",
+    ]),
   principalRoles: defineTable(principalRoleDocument)
     .index("by_subjectId_and_role", ["subjectId", "role"])
     .index("by_state_and_createdAt", ["state", "createdAt"])

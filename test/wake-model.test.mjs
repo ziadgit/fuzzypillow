@@ -172,6 +172,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
       "abusePolicy",
       "accountClosures",
       "viewerMutes",
+      "unfinishedErasures",
       "principalRoles",
     ],
   );

@@ -231,6 +231,10 @@ let mountReadingRoom = (
       MuteUi.makeMuteUi(muteBoundary, ~subscribeAuth=source.subscribeAuth, ~fallbackFocus=feedHeading)
     )
   let mutesHost = document->createElement("div")
+  let ownErasures =
+    moderationSource->Option.map(moderation =>
+      ErasureResume.makeOwnErasures(moderation, ~fallbackFocus=feedHeading)
+    )
   root->appendChild(header)
   switch mutes {
   | Some(mutes) =>
@@ -238,6 +242,7 @@ let mountReadingRoom = (
     mutesHost->appendChild(mutes.section)
   | None => ()
   }
+  ownErasures->Option.forEach(erasures => root->appendChild(erasures.element))
   root->appendChild(feedSection)
   root->appendChild(mutesHost)
   root->appendChild(librarySection)
@@ -364,6 +369,10 @@ let mountReadingRoom = (
     setHidden(feedSection, false)
     setHidden(librarySection, false)
     setHidden(mutesHost, false)
+    ownErasures->Option.forEach(erasures => {
+      erasures.refresh()
+      setHidden(erasures.element, false)
+    })
     setHidden(threadSection, true)
     let feedFailed = switch feedPager.contents {
     | Some(pager) => pager.hasFailed()
@@ -390,6 +399,7 @@ let mountReadingRoom = (
     setHidden(feedSection, true)
     setHidden(librarySection, true)
     setHidden(mutesHost, true)
+    ownErasures->Option.forEach(erasures => setHidden(erasures.element, true))
     setHidden(threadSection, false)
     setHidden(retry, true)
     threadHandle.openThread(postId, item)
@@ -598,6 +608,7 @@ let mountReadingRoom = (
       stopRunQueue()
       stopAccountDeletion()
       threadHandle.destroy()
+      ownErasures->Option.forEach(erasures => erasures.destroy())
       mutes->Option.forEach(mutes => mutes.destroy())
       source.close()
     },

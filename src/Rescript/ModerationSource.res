@@ -14,6 +14,7 @@ type ownContentArgs = {postId: string, commentIds: array<string>}
 type commentArgs = {commentId: string}
 type postArgs = {postId: string}
 type moderateArgs = {targetType: string, postId: string, commentId?: string}
+type noArgs = {}
 
 type reportItem = {
   reportId: string,
@@ -48,6 +49,14 @@ type disposition =
 type moderationTarget =
   | Post(string)
   | Comment({postId: string, commentId: string})
+
+/** Deleted content whose stored copies are not all erased. */
+type unfinishedErasures = {items: array<moderateArgs>}
+
+/** `Own` is the reader's own deletions; `Moderated` is only for admins. */
+type erasureScope =
+  | Own
+  | Moderated
 
 type convexError = {
   data?: {code?: string},
@@ -90,6 +99,12 @@ type moderationSource = {
     (ownContent => unit),
     (moderationFailure => unit),
   ) => unsubscribe,
+  /** `None` means the session ended or lost access, not that all is erased. */
+  subscribeUnfinishedErasures: (
+    erasureScope,
+    (option<array<moderationTarget>> => unit),
+    (moderationFailure => unit),
+  ) => unsubscribe,
   reviewReport: (reportItem, disposition, string) => promise<moderationResult<reviewResult>>,
   deleteOwnComment: string => promise<moderationResult<deletionResult>>,
   deleteOwnPost: string => promise<moderationResult<deletionResult>>,
@@ -118,6 +133,14 @@ external makeFunctionReference: string => functionReference = "makeFunctionRefer
   functionReference,
   ownContentArgs,
   (ownContent => unit),
+  (convexError => unit),
+) => unsubscribe = "onUpdate"
+
+@send external convexOnUpdateUnfinishedErasures: (
+  convexClient,
+  functionReference,
+  noArgs,
+  (unfinishedErasures => unit),
   (convexError => unit),
 ) => unsubscribe = "onUpdate"
 
@@ -212,13 +235,20 @@ let settle = (request: promise<'value>): promise<moderationResult<'value>> =>
 /** One call erases one bounded page of copies, so this bounds one deletion. */
 let maxDeletionCalls = 40
 
-/** What a report is about, or `None` when a comment report names no comment. */
-let reportTarget = (report: reportItem): option<moderationTarget> =>
-  switch report {
-  | {targetType: "post", postId} => Some(Post(postId))
-  | {targetType: "comment", postId, commentId} => Some(Comment({postId, commentId}))
+let targetOf = (
+  targetType: string,
+  postId: string,
+  commentId: option<string>,
+): option<moderationTarget> =>
+  switch (targetType, commentId) {
+  | ("post", _) => Some(Post(postId))
+  | ("comment", Some(commentId)) => Some(Comment({postId, commentId}))
   | _ => None
   }
+
+/** What a report is about, or `None` when a comment report names no comment. */
+let reportTarget = (report: reportItem): option<moderationTarget> =>
+  targetOf(report.targetType, report.postId, report.commentId)
 
 /** Run one request, telling it when the session that started it has ended. */
 let withSession = async (
@@ -283,6 +313,10 @@ let makeConvexModerationSource = (
 ): moderationSource => {
   let queueReference = makeFunctionReference("moderationBrowser:reportQueue")
   let ownContentReference = makeFunctionReference("moderationBrowser:ownContent")
+  let ownErasuresReference = makeFunctionReference("moderationBrowser:ownUnfinishedErasures")
+  let moderatedErasuresReference = makeFunctionReference(
+    "moderationBrowser:moderatedUnfinishedErasures",
+  )
   let reviewReference = makeFunctionReference("moderationBrowser:reviewReport")
   let deleteCommentReference = makeFunctionReference("moderationBrowser:deleteOwnComment")
   let deletePostReference = makeFunctionReference("moderationBrowser:deleteOwnPost")
@@ -344,6 +378,31 @@ let makeConvexModerationSource = (
           ),
         ~empty={canDeletePost: false, deletableCommentIds: []},
         onContent,
+        onError,
+      ),
+    subscribeUnfinishedErasures: (scope, onTargets, onError) =>
+      subscribePrivate(
+        ~subscribeAuth,
+        ~openQuery=(onFrame, onFailure) =>
+          convexOnUpdateUnfinishedErasures(
+            client,
+            switch scope {
+            | Own => ownErasuresReference
+            | Moderated => moderatedErasuresReference
+            },
+            {},
+            ({items}) =>
+              onFrame(
+                Some(
+                  items->Array.filterMap(item =>
+                    targetOf(item.targetType, item.postId, item.commentId)
+                  ),
+                ),
+              ),
+            onFailure,
+          ),
+        ~empty=None,
+        onTargets,
         onError,
       ),
     reviewReport: (report, disposition, resolutionNote) =>

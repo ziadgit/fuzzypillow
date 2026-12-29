@@ -227,3 +227,22 @@ export const viewerMuteDocument = v.object({
   orderKey: v.string(),
   createdAt: v.number(),
 });
+
+const unfinishedErasureTarget = {
+  postId: v.id("posts"),
+  /** Absent when the post itself was deleted. */
+  commentId: v.optional(v.id("comments")),
+};
+
+/** Exists only while deleted content still has stored prompt copies. */
+export const unfinishedErasureDocument = v.union(
+  v.object({
+    ...unfinishedErasureTarget,
+    deletionReason: v.literal("author_request"),
+    ownerSubjectId: v.string(),
+  }),
+  v.object({
+    ...unfinishedErasureTarget,
+    deletionReason: v.literal("moderation"),
+  }),
+);

@@ -355,6 +355,10 @@ const principalBoundaries = {
       commentIds: [commentId],
     })),
   },
+  readOwnUnfinishedErasures: { run: deletion.readOwnUnfinishedErasures },
+  readModeratedUnfinishedErasures: {
+    run: deletion.readModeratedUnfinishedErasures,
+  },
   moderateDelete: {
     run: withArgs(deletion.moderateDelete, ({ shareId }) => ({
       targetType: "post",

@@ -4,6 +4,7 @@ import test, { afterEach, beforeEach } from "node:test";
 import { getFunctionName } from "convex/server";
 import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
+import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import * as moderationBrowser from "../.artifacts/convex/moderationBrowser.mjs";
 import * as publicFeed from "../.artifacts/convex/publicFeed.mjs";
 import * as publicThread from "../.artifacts/convex/publicThread.mjs";
@@ -293,7 +294,10 @@ const makeRoom = (t) => {
       },
       setAuth: (next) => {
         auth = next;
-        if (next !== "SignedIn") caller = t;
+        caller =
+          next === "SignedIn" && subject !== null
+            ? t.withIdentity({ issuer, subject })
+            : t;
         within(() => {
           for (const listener of [...authListeners]) listener(next);
         });
@@ -703,6 +707,89 @@ test("tells the reader when a deletion ends unfinished after they left its threa
   client.setAuth("SignedOut");
   assert.equal(resume.attributes.hidden, "", "a later session is offered nothing");
   assert.equal(client.status(), "");
+});
+
+/** Give one comment more stored copies than a single deletion erases. */
+const addCopies = (t, sourceCommentId) =>
+  t.mutation(async (ctx) => {
+    const run = await ctx.db.query("agentRuns").first();
+    for (
+      let index = 0;
+      index <= safetyLimits.MAX_CONVERSATION_COPY_SCRUB_SCAN;
+      index += 1
+    ) {
+      await ctx.db.insert("agentRunConversationSources", {
+        runId: run._id,
+        sourceCommentId,
+        copyId: `copy:${index}`,
+        createdAt: index,
+      });
+    }
+  });
+
+test("offers an unfinished erasure again after a reload and after signing in", async () => {
+  const { t, ids, room } = await setup();
+  const mine = ids.comments[0];
+  await addCopies(t, mine);
+  const first = await room.open(reader, ids.editorial);
+  const offers = (client) =>
+    ["deletion-resume", "deletion-feed-resume"].map(
+      (role) => client.all(role)[0].attributes.hidden === undefined,
+    );
+  let offeredWhileDeleting;
+  first.respond = async (forward) => {
+    first.respond = async () => {
+      offeredWhileDeleting = offers(first)[0];
+      throw new Error("offline");
+    };
+    return forward();
+  };
+  first.click(first.byId(`delete-open-comment-${mine}`));
+  first.click(first.byId(`delete-confirm-comment-${mine}`));
+  await settle();
+  assert.equal(first.mutations.length, 2);
+  assert.equal(offeredWhileDeleting, false, "a running deletion is not offered");
+  assert.match(first.status(), /comment is no longer shown.*not finished/);
+  first.destroy();
+  assert.equal(first.live.size, 0);
+
+  // A new page knows nothing except what the server lists.
+  const other = await room.open(creator, ids.share);
+  assert.deepEqual(offers(other), [false, false]);
+  const client = await room.open(reader, ids.share);
+  assert.deepEqual(offers(client), [true, true]);
+  assert.match(client.status(), /deleted content is not finished/);
+  const [feedResume] = client.all("deletion-feed-resume");
+  const feedStatus = () => client.all("deletion-feed-status")[0].textContent;
+  assert.equal(feedResume.parent.attributes.hidden, "", "one offer at a time");
+
+  client.click(
+    findAll(client.thread(), (element) => element.textContent === "Back to feed")[0],
+  );
+  assert.equal(feedResume.parent.attributes.hidden, undefined);
+  assert.match(feedStatus(), /not finished/);
+
+  client.setAuth("SignedOut");
+  assert.deepEqual(offers(client), [false, false]);
+  assert.equal(feedStatus(), "");
+  client.setAuth("SignedIn");
+  await client.sync();
+  assert.deepEqual(offers(client), [true, true]);
+
+  client.click(feedResume);
+  await settle();
+  assert.deepEqual(client.mutations, [
+    { name: "moderationBrowser:deleteOwnComment", args: { commentId: mine } },
+  ]);
+  assert.equal(feedStatus(), "The remaining stored copies were erased.");
+  assert.deepEqual(offers(client), [false, false]);
+  assert.equal(client.focusedId(), "feed-heading");
+  assert.deepEqual(
+    await t.run((ctx) => ctx.db.query("unfinishedErasures").take(10)),
+    [],
+  );
+  client.destroy();
+  assert.equal(client.live.size, 0);
 });
 
 test("keeps the controls accessible and free of identity or styling bypasses", async () => {

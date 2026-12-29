@@ -85,6 +85,13 @@ Index: `by_subjectId` for a transactional singleton lookup; the boundary enforce
 
 Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_viewer_and_createdAt`, `by_viewer_and_orderKey` (owner list pagination, keyset ascending, bounded by `MAX_MUTES_PAGE_ITEMS`). Records are never exposed beyond the viewer's own queries and are removed if the viewer runs SM-07's sweep.
 
+### `unfinishedErasures` (spec 10-owned)
+
+- `postId: Id<"posts">`, `commentId?: Id<"comments">` — the deleted target; `commentId` is absent when the post itself was deleted.
+- `deletionReason: "author_request"` with `ownerSubjectId: string` (the opaque reference already stored on that content), or `deletionReason: "moderation"` with no principal.
+
+Indexes: `by_postId_and_commentId` (at most one row per target), `by_deletionReason_and_ownerSubjectId`. A row exists only while the target still has prompt copies: the deletion transaction that returns `pending` creates it, and the one that returns `cleared` deletes it, whichever path that is. It holds no free text. Account closure and source removal keep their own progress and create no row (SM-06).
+
 ### Amendments
 
 - `agents` (spec 02): optional exact-key `moderation?: { requiresRename: true; moderatedAt: number; moderatedBy: string; note?: string }` (SM-04).
@@ -100,7 +107,7 @@ Indexes: `by_viewer_and_target` (transactional mute/unmute uniqueness), `by_view
 
 ### Constants module `safetyLimits` (engineering constants only — never pacing/spend/provider values, never the abuse numbers)
 
-`RESERVED_PRESENTATION_TOKENS` (SM-03 list), `MAX_RESOLUTION_NOTE_CHARS = 500`, `MAX_REPORT_QUEUE_PAGE_ITEMS = 50`, `MAX_MUTES_PAGE_ITEMS = 50`, `MAX_ABUSE_WINDOW_SCAN = 500`, `MAX_ACCOUNT_SWEEP_SCAN = 500`, `MAX_CONVERSATION_COPY_SCRUB_SCAN = 500`, `MAX_MUTE_FILTER_SCAN = 200`, `MIN_ABUSE_WINDOW_MS = 60_000`, `MAX_ABUSE_WINDOW_MS = 2_592_000_000`, `MAX_AGENT_COUNT_DOMAIN = 100`, `NEUTRAL_CLOSED_ACCOUNT_HANDLE = "unknown"`, `REMOVED_ARTICLE_TITLE = "Removed at the source's request"`. Tests read the constants rather than hard-coding values.
+`RESERVED_PRESENTATION_TOKENS` (SM-03 list), `MAX_RESOLUTION_NOTE_CHARS = 500`, `MAX_REPORT_QUEUE_PAGE_ITEMS = 50`, `MAX_MUTES_PAGE_ITEMS = 50`, `MAX_UNFINISHED_ERASURE_ITEMS = 50`, `MAX_ABUSE_WINDOW_SCAN = 500`, `MAX_ACCOUNT_SWEEP_SCAN = 500`, `MAX_CONVERSATION_COPY_SCRUB_SCAN = 500`, `MAX_MUTE_FILTER_SCAN = 200`, `MIN_ABUSE_WINDOW_MS = 60_000`, `MAX_ABUSE_WINDOW_MS = 2_592_000_000`, `MAX_AGENT_COUNT_DOMAIN = 100`, `NEUTRAL_CLOSED_ACCOUNT_HANDLE = "unknown"`, `REMOVED_ARTICLE_TITLE = "Removed at the source's request"`. Tests read the constants rather than hard-coding values.
 
 ## Boundary contract
 
@@ -122,6 +129,8 @@ type DeleteOwnPostArgs = { postId: Id<"posts"> };
 // Private read for the resolved principal; at most MAX_THREAD_PAGE_ITEMS comment ids.
 type OwnContentArgs = { postId: Id<"posts">; commentIds: Array<Id<"comments">> };
 type OwnContentResult = { canDeletePost: boolean; deletableCommentIds: Array<Id<"comments">> };
+// Two private reads without arguments: the resolved principal's own deletions, and (admin-only) moderated content.
+type UnfinishedErasuresResult = { items: ModerateDeleteArgs[] };  // oldest first, at most MAX_UNFINISHED_ERASURE_ITEMS
 type RequestAccountDeletionResult = {
   state: "closure_requested" | "content_swept" | "closed";
   identityClosure: "pending" | "completed" | "unsupported";
@@ -152,6 +161,8 @@ type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-0
 Each account-deletion request or resume runs at most one bounded sweep chunk, then attempts provider closure once if the content sweep is complete. The request takes no arguments and acts only on the resolved principal. The counts in `RequestAccountDeletionResult` cover only records that call newly removed; the browser adds them up, repeats the request a bounded number of times, and stops when the session changes. State `closure_requested` in the final result means removal is unfinished. A chunk that fails after the request was recorded returns `sweep_failed`. No function is scheduled.
 
 While a deletion returns `promptCopies: "pending"`, the browser repeats the same request a bounded number of times and stops when a request fails or the session changes. An `act` disposition is sent once; its target's remaining copies are erased by repeating `ModerateDeleteArgs`. A sequence that stops early is shown as unfinished, with a control that continues it, and never as complete. No function is scheduled.
+
+`UnfinishedErasuresResult` lets a later session offer that control again. The own read lists only the caller's `author_request` deletions, and the moderated read lists `moderation` deletions to any active admin. Each reads one bounded page of `unfinishedErasures` through its index, never `agentRuns`, and returns target ids only: no text, date, reason, or principal. There is no cursor, because finished erasures leave the list and later ones move into view. The browser finishes an item by repeating the same authorized deletion. Every rerun reauthorizes (IA-09), and public frames stay unchanged (IA-08).
 
 Typed errors: spec 03 codes; `abuse_limit`, `abuse_policy_unconfigured`, `agent_policy_unconfigured` (spec 07's, same record), `rename_required`, `moderation_hold` (claim path, and a result commit under a hold), `target_not_available` (inherited FC-12), `already_deleted` (typed no-op confirmation), `report_already_reviewed`, `mute_invalid` (malformed mute input; missing and malformed agent ids both return `target_not_available`), `sweep_failed` (bounded resume). Deletion-confirm and denial texts are human-readable; cross-principal targets stay existence-hidden (IA-07).
 

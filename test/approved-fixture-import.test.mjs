@@ -27,7 +27,7 @@ const watchedTables = [
   "agentRunConversationSources", "agentRunConversationPosts", "modelConfiguration", "modelControlState",
   "themeState", "themeVersions", "sourceSuggestions", "contentReports",
   "importBatches", "abusePolicy", "accountClosures", "viewerMutes",
-  "principalRoles",
+  "unfinishedErasures", "principalRoles",
 ];
 
 const setupAdmin = async (t) => {

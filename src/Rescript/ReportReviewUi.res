@@ -160,6 +160,7 @@ let mountReportReview = (
     ~status=outcome,
     ~fallbackFocus=heading,
   )
+  let stopUnfinished = unfinished->ErasureResume.follow(source, Moderated)
   let error = makeChild("p", "Reports could not be loaded. Try again.")
   error->setAttribute("role", "alert")
   setHidden(error, true)
@@ -300,7 +301,12 @@ let mountReportReview = (
   }
   and decide = async (row: row, decision: ModerationSource.disposition, note: string) => {
     let started = generation.contents
+    let erasure = switch decision {
+    | DeleteTarget => ModerationSource.reportTarget(row.report)
+    | Dismiss | RequireRename => None
+    }
     row->setWorking(true)
+    erasure->Option.forEach(target => unfinished.hold(ErasureResume.targetKey(target)))
     outcome->setText("Saving the decision…")
     let result = await source.reviewReport(row.report, decision, note)
     if started == generation.contents {
@@ -312,11 +318,12 @@ let mountReportReview = (
       if isClosed {
         closed := Array.concat(closed.contents, [row.report.reportId])
       }
-      switch (result, ModerationSource.reportTarget(row.report)) {
+      switch (result, erasure) {
       | ({ok: true, value: {action: {promptCopies: "pending"}}}, Some(target)) =>
-        unfinished.add(row.report.reportId, () => source.moderateDelete(target))
+        unfinished.add(ErasureResume.targetKey(target), () => source.moderateDelete(target))
       | _ => ()
       }
+      erasure->Option.forEach(target => unfinished.release(ErasureResume.targetKey(target)))
       outcome->setText(
         if result.ok {
           closedMessage(row.report, decision, result.value)
@@ -509,6 +516,7 @@ let mountReportReview = (
     destroy: () => {
       stopAuth()
       stopQueue()
+      stopUnfinished()
       clearQueue()
     },
   }

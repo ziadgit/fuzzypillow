@@ -5,7 +5,9 @@ import {
   deleteOwnComment as deleteOwnCommentBoundary,
   deleteOwnPost as deleteOwnPostBoundary,
   moderateDelete as moderateDeleteBoundary,
+  readModeratedUnfinishedErasures,
   readOwnContent,
+  readOwnUnfinishedErasures,
   type ContentDeletionMutationCtx,
 } from "./contentDeletion";
 import {
@@ -22,6 +24,19 @@ const deletionFields = {
   promptCopies: v.union(v.literal("cleared"), v.literal("pending")),
 };
 const deletionReturns = v.object(deletionFields);
+
+const unfinishedErasuresReturns = v.object({
+  items: v.array(
+    v.union(
+      v.object({ targetType: v.literal("post"), postId: v.id("posts") }),
+      v.object({
+        targetType: v.literal("comment"),
+        postId: v.id("posts"),
+        commentId: v.id("comments"),
+      }),
+    ),
+  ),
+});
 
 const reportQueueReturns = v.object({
   items: v.array(
@@ -122,6 +137,32 @@ export const ownContent = queryGeneric({
         ctx as unknown as IdentityReadContext,
         workOsIdentityResolver,
         args,
+      ),
+    ),
+});
+
+/** The caller's own deletions whose stored copies are not all erased. */
+export const ownUnfinishedErasures = queryGeneric({
+  args: v.object({}),
+  returns: unfinishedErasuresReturns,
+  handler: async (ctx) =>
+    withTransportErrors(() =>
+      readOwnUnfinishedErasures(
+        ctx as unknown as IdentityReadContext,
+        workOsIdentityResolver,
+      ),
+    ),
+});
+
+/** Admin-only: moderated content whose stored copies are not all erased. */
+export const moderatedUnfinishedErasures = queryGeneric({
+  args: v.object({}),
+  returns: unfinishedErasuresReturns,
+  handler: async (ctx) =>
+    withTransportErrors(() =>
+      readModeratedUnfinishedErasures(
+        ctx as unknown as IdentityReadContext,
+        workOsIdentityResolver,
       ),
     ),
 });

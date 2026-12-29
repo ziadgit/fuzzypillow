@@ -119,6 +119,7 @@ const snapshot = async (t) => {
     "abusePolicy",
     "accountClosures",
     "viewerMutes",
+    "unfinishedErasures",
     "principalRoles",
   ];
   const result = {};

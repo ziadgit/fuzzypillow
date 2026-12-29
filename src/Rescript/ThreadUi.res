@@ -550,7 +550,7 @@ let mountThreadView = (
       | None => ()
       }
       pager := None
-      deletion.closeThread()
+      deletion.destroy()
       stopAuth()
     },
   }

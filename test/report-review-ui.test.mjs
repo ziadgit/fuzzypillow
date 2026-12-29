@@ -260,7 +260,7 @@ const addReport = (t, ids, createdAt) =>
 const readAll = (t, table) => t.run((ctx) => ctx.db.query(table).take(1_000));
 
 const settle = async () => {
-  for (let turn = 0; turn < 20; turn += 1) {
+  for (let turn = 0; turn < 40; turn += 1) {
     await new Promise((resolve) => setImmediate(resolve));
   }
 };
@@ -808,6 +808,83 @@ test("forgets an unfinished erasure when the admin signs out", async () => {
   client.setAuth("SignedOut");
   assert.equal(resume.isVisible, false);
   assert.equal(client.outcome(), "");
+});
+
+test("offers moderated content again to any admin after a reload", async () => {
+  const { t, ids, room } = await setup();
+  const [postReport] = ids.reports;
+  await t.mutation(async (ctx) => {
+    const run = await ctx.db.insert("agentRuns", {
+      orderKey: "",
+      agentId: ids.agentId,
+      ownerSubjectId: owner,
+      requestKey: "copying-run",
+      trigger: "scheduled",
+      wakeKind: "scheduled_mixed",
+      state: "passed",
+      candidateArticleIds: [],
+      modelCallCount: 1,
+      actionCount: 0,
+      claimPayload: {
+        promptVersion: "fixture-v1",
+        profile: {
+          findMe: "Find careful small-web writing.",
+          tasteControls: (await ctx.db.get("agents", ids.agentId)).tasteControls,
+        },
+      },
+      createdAt: 90,
+      updatedAt: 90,
+      finishedAt: 90,
+    });
+    for (
+      let index = 0;
+      index <= safetyLimits.MAX_CONVERSATION_COPY_SCRUB_SCAN;
+      index += 1
+    ) {
+      await ctx.db.insert("agentRunConversationPosts", {
+        runId: run,
+        postId: ids.sharePostId,
+        createdAt: index,
+      });
+    }
+  });
+  const first = await room.open(admin);
+  await first.sync();
+  first.respond = async (forward) => {
+    first.respond = async () => {
+      throw new Error("offline");
+    };
+    return forward();
+  };
+  first.review(postReport, "Remove it");
+  first.press(postReport, "report-delete");
+  first.press(postReport, "report-confirm");
+  await settle();
+  assert.match(first.outcome(), /not finished/);
+  first.destroy();
+
+  const author = await room.open(owner);
+  const client = await room.open(secondAdmin);
+  await room.syncAll();
+  const [resume] = client.all("report-resume");
+  assert.equal(resume.isVisible, true);
+  assert.match(client.outcome(), /not finished/);
+  for (const role of ["report-resume", "deletion-feed-resume"]) {
+    assert.equal(author.all(role)[0].isVisible, false, role);
+  }
+  assert.equal(client.all("deletion-feed-resume")[0].isVisible, false);
+
+  client.click(resume);
+  await settle();
+  assert.deepEqual(client.mutations, [
+    {
+      name: "moderationBrowser:moderateDelete",
+      args: { targetType: "post", postId: ids.sharePostId },
+    },
+  ]);
+  assert.equal(client.outcome(), "The remaining stored copies were erased.");
+  assert.equal(resume.isVisible, false);
+  assert.deepEqual(await readAll(t, "unfinishedErasures"), []);
 });
 
 test("clears the queue on sign-out and revocation, and ignores late results", async () => {
