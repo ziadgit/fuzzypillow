@@ -148,7 +148,7 @@ const isBoundedHandle = (value: unknown, subjectId: string): value is string =>
   !HANDLE_PRIVATE_KEY.test(value) &&
   !hasReservedToken(value);
 
-const hasClosure = async (
+export const hasClosure = async (
   ctx: IdentityReadContext,
   subjectId: string,
 ): Promise<boolean> => {

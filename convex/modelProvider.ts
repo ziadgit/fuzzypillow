@@ -49,7 +49,8 @@ const unknown = (stage: UnknownStage): ProviderOutcome => ({
 });
 
 // A closed shape keeps provider messages, and any secret in them, out of records.
-const evidenceClassPattern = /^[a-z_]{1,64}$/;
+export const isEvidenceClass = (value: string): boolean =>
+  /^[a-z_]{1,64}$/.test(value);
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -72,7 +73,7 @@ const classify = (termination: ProviderTermination): ProviderOutcome => {
         : unknown("adapter_error");
     }
     case "rejected_before_execution":
-      return evidenceClassPattern.test(termination.evidenceClass)
+      return isEvidenceClass(termination.evidenceClass)
         ? {
             kind: "definitive_failure",
             evidenceClass: termination.evidenceClass,
