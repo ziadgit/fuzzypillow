@@ -72,6 +72,7 @@ const insertAgent = async (
     runCount,
     moderation,
     scheduled,
+    lastScheduledRunAt,
   } = {},
 ) => {
   const id = await t.mutation(async (ctx) =>
@@ -89,6 +90,7 @@ const insertAgent = async (
       ...(runCount === undefined ? {} : { runCount }),
       ...(moderation === undefined ? {} : { moderation }),
       ...(scheduled === undefined ? {} : { scheduled }),
+      ...(lastScheduledRunAt === undefined ? {} : { lastScheduledRunAt }),
       status,
       createdAt,
       updatedAt,
@@ -186,6 +188,7 @@ test("materializes exact owner order and returns only AP-10 projections", async 
       note: "Choose another name.",
     },
     scheduled: { enabled: true, cooldownMs: 10_000 },
+    lastScheduledRunAt: 5,
   });
   const profile = await t.query(api.agentProfileQueries.profile, {
     agentId: detailedId,
@@ -228,6 +231,7 @@ test("materializes exact owner order and returns only AP-10 projections", async 
     "moderation",
     "requiresRename",
     "runCount",
+    "lastScheduledRunAt",
     "scheduled",
     "cooldownMs",
     "ownerSubjectId",

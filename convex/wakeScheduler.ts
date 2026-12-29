@@ -17,7 +17,7 @@ const agentId = v.id("agents");
 const runId = v.id("agentRuns");
 const postIds = v.array(v.id("posts"));
 
-/** The shared scheduler tick. Nothing starts it yet. */
+/** The shared scheduler tick. Only the cron in `crons.ts` starts it. */
 export const runTickInternal = internalActionGeneric({
   args: {},
   returns: v.object({

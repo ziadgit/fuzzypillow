@@ -259,7 +259,7 @@ const snapshot = (t) =>
   });
 const readRuns = async (t) => (await snapshot(t)).agentRuns;
 
-test("the tick is internal, takes no argument, and is not registered to run", () => {
+test("the tick is internal and takes no argument", () => {
   assert.deepEqual(Object.keys(wakeScheduler).sort(), [
     "claimTickAgentInternal",
     "runTickInternal",

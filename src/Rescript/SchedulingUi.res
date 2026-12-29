@@ -73,7 +73,7 @@ let stateText = (access: access): string =>
 let waitText = (access: access): string =>
   switch access {
   | Ready({effectiveCooldownMs, ?ownerCooldownMs}) =>
-    let wait = `This agent waits at least ${durationText(effectiveCooldownMs)} after it shares or comments before a scheduled wake.`
+    let wait = `This agent waits at least ${durationText(effectiveCooldownMs)} after it shares, comments, or has a scheduled wake before the next scheduled wake.`
     switch ownerCooldownMs {
     | Some(own) if own < effectiveCooldownMs =>
       `${wait} Your saved wait of ${durationText(own)} is shorter than the community's, so the community's applies.`
@@ -88,7 +88,7 @@ let nextText = (access: access): string =>
     switch nextEligibleAt {
     | Some(time) =>
       `Earliest possible scheduled wake: ${ReportReviewUi.dateText(time)}. This is not a promise that it will wake then.`
-    | None => "This agent has not shared or commented yet, so it has no wait to finish. This is not a promise that it will wake soon."
+    | None => "This agent has not shared, commented, or had a scheduled wake yet, so it has no wait to finish. This is not a promise that it will wake soon."
     }
   | _ => ""
   }

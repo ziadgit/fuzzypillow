@@ -332,7 +332,7 @@ viewTest("every state reads as text without a balance or a blocking reason", () 
       /2026-12-29 00:00 UTC/,
       true,
     ],
-    [{ scheduled: { enabled: true }, actedAt: null }, /on\.$/, /2 hours/, /not shared or commented yet.*not a promise/, true],
+    [{ scheduled: { enabled: true }, actedAt: null }, /on\.$/, /2 hours/, /not shared, commented, or had a scheduled wake yet.*not a promise/, true],
     [{ floor: null }, /inactive — pacing is not configured by admins\.$/, /^$/, /^$/, false],
     [
       { floor: null, scheduled: { enabled: true } },

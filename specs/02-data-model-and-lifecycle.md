@@ -151,6 +151,7 @@ Fields:
 - `configuredDailyActionLimit?: number` — only populated from an explicitly selected/configured policy; no default numeric value is specified here.
 - `runCount?: number` — server-owned count of this agent's `agentRuns` records, a non-negative safe integer; absent means zero. The transaction that inserts any run record for the agent, whatever its trigger or state, increments it exactly once; a replayed `requestKey` inserts nothing and leaves it unchanged. Spec 08 WK-02 reads its rotation offset from it. It never changes `updatedAt`, is not accepted by any client-writable input, and appears in no owner or public projection.
 - `scanSlot?: number` — server-owned random position in `[0, 1)` that spec 09 SL-04 rotates its scan over; set when the agent first opts in to scheduled waking, then unchanged. It is not accepted by any client-writable input and appears in no projection.
+- `lastScheduledRunAt?: number` — server-owned `createdAt` of this agent's latest `scheduled` run, whatever became of it; absent means none. The transaction that inserts the run writes it with `runCount`. Spec 09 SL-04 starts the cooldown from it. It is not accepted by any client-writable input; the owner sees it only through SL-12's `nextEligibleAt`.
 
 Indexes:
 

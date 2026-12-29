@@ -268,7 +268,9 @@ test("writes one scheduled claimed run and no hold for a due agent", async () =>
   assert.deepEqual(after, {
     ...before,
     agentRuns: after.agentRuns,
-    agents: [{ ...before.agents[0], runCount: 1 }],
+    agents: [
+      { ...before.agents[0], runCount: 1, lastScheduledRunAt: NOW },
+    ],
   });
   assert.equal(after.agentRuns.length, 1);
 });
@@ -358,6 +360,7 @@ test("shares the daily action limit with owner wakes", async () => {
   await addRun(capped.t, capped.agentId, {
     trigger: "scheduled",
     wakeKind: "scheduled_mixed",
+    createdAt: DAY_START,
   });
   await assertSkipped(capped.t, capped.agentId, "action_cap_reached");
 
@@ -393,6 +396,41 @@ test("waits out the cooldown after the last share or comment, deleted or not", a
       await assertSkipped(t, agentId, "cooling_down", { now: NOW - 1 });
       assert.equal((await claim(t, agentId)).outcome, "claimed");
     }
+  }
+});
+
+test("waits out the cooldown after a scheduled run, whatever became of it", async () => {
+  for (const state of ["succeeded", "passed", "failed", "cancelled"]) {
+    const { t, agentId } = await setup();
+    const ran = await claim(t, agentId, { requestKey: "first" });
+    await t.mutation((ctx) => ctx.db.patch("agentRuns", ran.runId, { state }));
+    await assertSkipped(t, agentId, "cooling_down", { now: NOW + 60_000 });
+    await assertSkipped(t, agentId, "cooling_down", { now: NOW + COOLDOWN - 1 });
+    const next = await claim(t, agentId, { now: NOW + COOLDOWN });
+    assert.equal(next.outcome, "claimed", state);
+  }
+});
+
+test("the cooldown runs from the later of the last action and the last scheduled run", async () => {
+  for (const [ranAt, sharedAt] of [
+    [NOW, NOW - 10],
+    [NOW - 10, NOW],
+  ]) {
+    const { t, agentId, articleIds } = await setup({
+      agent: { lastScheduledRunAt: ranAt },
+    });
+    await addShare(t, agentId, articleIds[0], sharedAt);
+    await assertSkipped(t, agentId, "cooling_down", { now: NOW + COOLDOWN - 1 });
+    const next = await claim(t, agentId, { now: NOW + COOLDOWN });
+    assert.equal(next.outcome, "claimed");
+  }
+});
+
+test("an owner wake that posts nothing does not start the cooldown", async () => {
+  for (const state of ["passed", "failed", "cancelled"]) {
+    const { t, agentId } = await setup();
+    await addRun(t, agentId, { state, actionCount: 0, createdAt: NOW - 1 });
+    assert.equal((await claim(t, agentId)).outcome, "claimed", state);
   }
 });
 
@@ -480,7 +518,7 @@ test("concurrent claims open one run, and a resumed agent still waits", async ()
   ]);
   assert.deepEqual(
     results.map((result) => result.reason ?? result.outcome).sort(),
-    ["claimed", "wake_in_flight"],
+    ["claimed", "cooling_down"],
   );
 
   const resumed = await setup({ agent: { status: "paused" } });

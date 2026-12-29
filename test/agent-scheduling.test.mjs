@@ -483,6 +483,16 @@ test("the next eligible time follows the last share or comment, deleted ones inc
 
   await save(caller, { agentId, enabled: true, cooldownMs: FLOOR * 3 });
   assert.equal(await nextEligibleAt(), 250 + FLOOR * 3);
+  // A later scheduled run restarts the wait; an earlier one changes nothing.
+  for (const [ranAt, start] of [
+    [240, 250],
+    [400, 400],
+  ]) {
+    await t.mutation((ctx) =>
+      ctx.db.patch("agents", agentId, { lastScheduledRunAt: ranAt }),
+    );
+    assert.equal(await nextEligibleAt(), start + FLOOR * 3);
+  }
   await savePacing(t, undefined);
   assert.equal(await nextEligibleAt(), undefined);
 });

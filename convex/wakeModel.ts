@@ -256,7 +256,12 @@ export const insertAgentRun = async (
   await ctx.db.patch("agentRuns", runId, {
     orderKey: makePublicOrderKey(run.createdAt, runId),
   });
-  await ctx.db.patch("agents", agent._id, { runCount });
+  await ctx.db.patch("agents", agent._id, {
+    runCount,
+    ...(run.trigger === "scheduled"
+      ? { lastScheduledRunAt: run.createdAt }
+      : {}),
+  });
   return runId;
 };
 

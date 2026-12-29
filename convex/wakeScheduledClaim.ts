@@ -1,5 +1,5 @@
 import { effectiveCooldownMs } from "../lib/es6/src/Rescript/Pacing.res.mjs";
-import { readLastActionAt } from "./agentScheduling";
+import { readCooldownStart } from "./agentScheduling";
 import { isAccountActive, type AccountStateReader } from "./identity";
 import type { PostId } from "./publicOrder";
 import { readModelConfiguration } from "./wakeBudget";
@@ -61,15 +61,15 @@ const skipped = (reason: ScheduledSkipReason): ScheduledWakeClaimResult => ({
   reason,
 });
 
-/** Whether the agent must still wait since its last share or comment. */
+/** Whether the agent must still wait since its cooldown began. */
 export const isCoolingDown = (
   agent: Pick<WakeDataModel["agents"]["document"], "scheduled">,
   pacing: PacingPolicy,
-  lastActionAt: number | undefined,
+  cooldownStart: number | undefined,
   now: number,
 ): boolean =>
-  lastActionAt !== undefined &&
-  now - lastActionAt <
+  cooldownStart !== undefined &&
+  now - cooldownStart <
     effectiveCooldownMs(pacing.cooldownFloorMs, agent.scheduled?.cooldownMs);
 
 const selectShelf = async (
@@ -127,8 +127,8 @@ export const claimScheduledWake = async (
   if (!agent.scheduled?.enabled) return skipped("not_participating");
   const pacing = (await readModelConfiguration(ctx))?.pacing;
   if (pacing === undefined) return skipped("pacing_unconfigured");
-  const lastActionAt = await readLastActionAt(ctx, agent._id);
-  if (isCoolingDown(agent, pacing, lastActionAt, now)) {
+  const cooldownStart = await readCooldownStart(ctx, agent);
+  if (isCoolingDown(agent, pacing, cooldownStart, now)) {
     return skipped("cooling_down");
   }
 

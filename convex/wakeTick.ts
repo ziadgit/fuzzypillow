@@ -5,7 +5,7 @@ import {
   type GenericMutationCtx,
 } from "convex/server";
 import { scanStart } from "../lib/es6/src/Rescript/Pacing.res.mjs";
-import { readLastActionAt } from "./agentScheduling";
+import { readCooldownStart } from "./agentScheduling";
 import type { AccountStateReader } from "./identity";
 import { pacingLimits } from "./pacingLimits";
 import type { PostId } from "./publicOrder";
@@ -114,16 +114,16 @@ export const scanTick = async (
   const waiting = await Promise.all(
     agents.map(async (agent) => ({
       agent,
-      lastActionAt: await readLastActionAt(ctx, agent._id),
+      waitingSince: await readCooldownStart(ctx, agent),
     })),
   );
   const due = waiting.filter(
-    ({ agent, lastActionAt }) =>
-      !isCoolingDown(agent, pacing, lastActionAt, now),
+    ({ agent, waitingSince }) =>
+      !isCoolingDown(agent, pacing, waitingSince, now),
   );
   due.sort(
     (left, right) =>
-      (left.lastActionAt ?? -1) - (right.lastActionAt ?? -1) ||
+      (left.waitingSince ?? -1) - (right.waitingSince ?? -1) ||
       (left.agent._id < right.agent._id ? -1 : 1),
   );
   return { outcome: "scanned", dueAgentIds: due.map(({ agent }) => agent._id) };

@@ -19,7 +19,7 @@ export type AgentSchedulingView = {
   ownerCooldownMs?: number;
   /** Present only while pacing is configured. */
   effectiveCooldownMs?: number;
-  /** Absent without pacing or before the agent's first action. */
+  /** Absent without pacing or before the agent's first action or scheduled run. */
   nextEligibleAt?: number;
 };
 
@@ -97,7 +97,7 @@ export const setOwnedAgentScheduling = async (
 };
 
 /** The agent's latest share or comment. Deleted ones count, so deleting never speeds it up. */
-export const readLastActionAt = async (
+const readLastActionAt = async (
   ctx: AgentQueryCtx,
   agentId: Agent["_id"],
 ): Promise<number | undefined> => {
@@ -120,6 +120,21 @@ export const readLastActionAt = async (
 };
 
 /**
+ * When the agent's cooldown began: its last share or comment, or its last
+ * scheduled run if that is later (SL-04). The run time is read from the agent,
+ * because a run's thread copies are too large to load for every scanned agent.
+ */
+export const readCooldownStart = async (
+  ctx: AgentQueryCtx,
+  agent: Pick<Agent, "_id" | "lastScheduledRunAt">,
+): Promise<number | undefined> => {
+  const lastActionAt = await readLastActionAt(ctx, agent._id);
+  const lastRunAt = agent.lastScheduledRunAt;
+  if (lastActionAt === undefined) return lastRunAt;
+  return Math.max(lastActionAt, lastRunAt ?? lastActionAt);
+};
+
+/**
  * Owner-private scheduling state (SL-12).
  * `nextEligibleAt` reflects the cooldown alone, so it says nothing about any
  * other gate that may hold a wake back.
@@ -139,12 +154,12 @@ export const readOwnedAgentScheduling = async (
   };
   if (pacing === undefined) return view;
   const cooldown = effectiveCooldownMs(pacing.cooldownFloorMs, ownerCooldownMs);
-  const lastActionAt = await readLastActionAt(ctx, agent._id);
+  const cooldownStart = await readCooldownStart(ctx, agent);
   return {
     ...view,
     effectiveCooldownMs: cooldown,
-    ...(lastActionAt === undefined
+    ...(cooldownStart === undefined
       ? {}
-      : { nextEligibleAt: lastActionAt + cooldown }),
+      : { nextEligibleAt: cooldownStart + cooldown }),
   };
 };
