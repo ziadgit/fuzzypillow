@@ -159,6 +159,7 @@ let mountReadingRoom = (
   ~wakeSource: option<WakeSource.wakeSource>=None,
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
+  ~shelfSource: option<ShelfSource.shelfSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -307,6 +308,18 @@ let mountReadingRoom = (
         }),
       ~onAccessLost=() => forgetReport.contents(),
     ).destroy
+  | None => () => ()
+  }
+
+  let stopShelf = switch shelfSource {
+  | Some(shelf) =>
+    let details = document->createElement("details")
+    details->setAttribute("data-shelf-entry", "true")
+    details->appendChild(makeChild("summary", "Shelf records (admin)"))
+    let shelfHost = document->createElement("div")
+    details->appendChild(shelfHost)
+    root->appendChild(details)
+    ShelfUi.mountShelf(shelfHost, shelf, ~subscribeAuth=source.subscribeAuth).destroy
   | None => () => ()
   }
 
@@ -628,6 +641,7 @@ let mountReadingRoom = (
       | None => ()
       }
       stopReportReview()
+      stopShelf()
       stopAbusePolicy()
       stopModelControls()
       stopRunQueue()

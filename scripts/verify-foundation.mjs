@@ -168,6 +168,13 @@ assert(
   "the shipped browser artifact must contain the real moderation transport and no private report field",
 );
 assert(
+  browserBundle.includes("shelfBrowser:shelfRecords") &&
+    browserBundle.includes("shelfBrowser:removeForSource") &&
+    !browserBundle.includes("withdrawalReason") &&
+    !browserBundle.includes("sourceRemoval"),
+  "the shipped browser artifact must contain the real shelf transport and no stored withdrawal field",
+);
+assert(
   browserBundle.includes("muteBrowser:myMutes") &&
     browserBundle.includes("muteBrowser:muteContentAuthor") &&
     !browserBundle.includes("viewerSubjectId"),
@@ -328,6 +335,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/themes.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/agentBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/moderationBrowser.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/shelfBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/muteBrowser.mjs")) &&
     convexArtifactFiles.some((file) =>
       file.endsWith("/accountClosureBrowser.mjs"),
@@ -336,7 +344,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuthConfig.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, abuse-policy-browser, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, mute-browser, account-closure-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, abuse-policy-browser, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, shelf-browser, mute-browser, account-closure-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
 );
 const abuseLimitDefault =
   /\b(?:maxAgentsPerOwner|max(?:Comments|Reports|Suggestions)PerWindow|(?:comment|report|suggestion)WindowMs)["']?\s*[:=]\s*[-+(]*\.?\d/;

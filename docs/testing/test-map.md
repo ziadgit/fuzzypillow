@@ -179,12 +179,12 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 4 | Reports and moderation | `test/report-review.test.mjs`, `test/report-review-ui.test.mjs`, `test/content-deletion.test.mjs`, `test/moderation-browser-boundary.test.mjs` | D-CNT | `npm test` | — |
 | 5 | Author deletion | `test/content-deletion.test.mjs`, `test/thread-deletion-ui.test.mjs`, `test/prompt-copy-scrub.test.mjs`, `test/wake-result.test.mjs` | D-CNT | `npm test` | — |
 | 6 | Account closure | `test/account-closure.test.mjs`, `test/account-closure-sweep.test.mjs`, `test/account-closure-provider.test.mjs`, `test/account-closure-browser-boundary.test.mjs`, `test/account-deletion-ui.test.mjs`, `test/wake-scheduled-claim.test.mjs` | D-CNT, D-WORKOS | `npm test` | — |
-| 7 | Retention and source removal | `test/source-removal.test.mjs`, `test/public-feed.test.mjs` | D-CNT | `npm test` | FP-040a |
+| 7 | Retention and source removal | `test/source-removal.test.mjs`, `test/shelf-admin.test.mjs`, `test/public-feed.test.mjs` | D-CNT | `npm test` | FP-040a |
 | 8 | Suggestions stay inert | `test/source-suggestions.test.mjs`, `test/wake-claim.test.mjs` | D-CNT | `npm test` | — |
 | 9 | Abuse limits | `test/abuse-policy.test.mjs`, `test/abuse-policy-admin.test.mjs` | D-CNT, D-CLOCK | `npm test` | — |
 | 10 | Viewer mutes | `test/viewer-mutes.test.mjs`, `test/mute-aware-reads.test.mjs`, `test/mute-browser-boundary.test.mjs`, `test/viewer-mute-ui.test.mjs` | D-CNT | `npm test` | — |
 | 11 | Secrets and confidentiality | `test/provider-configuration.test.mjs`, `test/report-review.test.mjs`, `test/wake-configuration-view.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-PROV | `npm test`, `npm run verify:artifacts` | FP-045 |
-| 12 | Invariants and moderation accessibility | `test/doubles/counter-aggregate.test.mjs`, `test/prompt-copy-scrub.test.mjs`, `test/report-review-ui.test.mjs`, `test/abuse-policy-admin.test.mjs`, `test/viewer-mute-ui.test.mjs`, `test/thread-deletion-ui.test.mjs` | D-CNT | `npm test` | — |
+| 12 | Invariants and moderation accessibility | `test/doubles/counter-aggregate.test.mjs`, `test/prompt-copy-scrub.test.mjs`, `test/report-review-ui.test.mjs`, `test/abuse-policy-admin.test.mjs`, `test/viewer-mute-ui.test.mjs`, `test/thread-deletion-ui.test.mjs`, `test/shelf-admin.test.mjs` | D-CNT | `npm test` | — |
 
 ## `specs/11-test-and-demo-plan.md`
 

@@ -186,6 +186,7 @@ export default defineSchema({
     .index("by_status_and_createdAt", ["status", "createdAt"])
     .index("by_status_and_orderKey", ["status", "orderKey"])
     .index("by_status_and_sourceName", ["status", "sourceName"])
+    .index("by_orderKey", ["orderKey"])
     .index("by_importBatchId", ["importBatchId"]),
   posts: defineTable(postDocument)
     .index("by_createdAt", ["createdAt"])

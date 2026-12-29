@@ -72,6 +72,7 @@ test("defines the core reading-room tables and canonical indexes", () => {
     "by_status_and_createdAt",
     "by_status_and_orderKey",
     "by_status_and_sourceName",
+    "by_orderKey",
     "by_importBatchId",
   ]);
   assert.deepEqual(indexNames("posts"), [

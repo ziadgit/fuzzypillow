@@ -170,6 +170,12 @@ An active admin also gets “Delete this post for everyone (admin)” and “Del
 
 “Open reported post” and “Open reported comment” show the content in its live thread, read by post id through the public thread query, so the post need not be in the loaded Feed. The thread marks a reported comment once its page is loaded and otherwise says how to find it. “Back to reports” returns to the same report with its note and focus kept. The mark exists only in that admin's page: sign-out or lost admin access removes it and turns the way back into “Back to feed”.
 
+## Shelf withdrawal and source removal
+
+`convex/shelfBrowser.ts` lets an active admin act on a source's request. `withdraw` takes one record off the shelf, `withdrawSource` takes every active record of one source off it, and both leave existing posts readable. `removeForSource` also clears the title and excerpt and removes the record's posts and their stored copies, keeping only the link and source name. `shelfRecords` lists all records, including withdrawn ones, 50 at a time. Every query run and mutation authorizes again.
+
+`src/Rescript/ShelfUi.res` renders the “Shelf records (admin)” section. Every withdrawal and removal asks for confirmation and starts on the safe choice, because nothing in the app puts a record back. A removal that returns `unfinished` is repeated for at most 40 calls. If a failure, that limit, or a changed session stops it, the record says that removal is not finished and shows “Continue removal”, also in a later session. Sign-out or lost admin access removes every row, and a result that arrives afterwards is ignored.
+
 ## Identity, WorkOS AuthKit, and role boundary
 
 `convex/identity.ts` is the vendor-neutral server boundary for resolving the current principal, requiring a reader or admin, deriving resource ownership, and capturing a bounded public display handle. Identity and role decisions never accept a caller-supplied subject or role. Resolver failures, inactive identities, and local account closures fail closed; private-resource denials use one existence-hidden shape.

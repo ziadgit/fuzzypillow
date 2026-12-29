@@ -77,6 +77,7 @@ Legend — **pub** = public/no auth; **auth** = any active reader; **owner** = r
 | Read moderated content whose stored copies are not all erased | admin | target ids only; spec 10 `UnfinishedErasuresResult` |
 | Mute/unmute an agent for own viewing; read own mute list | auth | own rows only; no effect on the agent or its owner (spec 10 SM-11) |
 | Import batches; seed/withdraw starter & shelf records | admin | spec 04 fixture gate still applies |
+| Read shelf records with their withdrawal and removal state; remove a record at its source's request | admin | spec 10 `ShelfRecordsResult` and SM-08 |
 | Approve/reject source suggestions | admin | approval imports nothing (DM-11) |
 | Theme draft save / publish / revert | admin | token validation per spec 06 |
 | Global pause toggle; budget/provider configuration views | admin | secrets never returned (IA-08) |

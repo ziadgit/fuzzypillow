@@ -98,7 +98,7 @@ test("verifies the foundation outside a git work tree", async () => {
   );
   await writeFile(path.join(workspace, "dist/index.html"), "<!doctype html><title>fuzzypillow</title>");
   const browserBundle =
-    'export const value = "publicFeed:publicFeed publicFeed:publicLibrary publicThread:publicThread workosAuth:createHumanComment agentBrowser:myAgents agentBrowser:createAgent moderationBrowser:reportQueue moderationBrowser:deleteOwnComment muteBrowser:myMutes muteBrowser:muteContentAuthor accountClosureBrowser:requestAccountDeletion wakeBrowser:wakeOnce wakeBrowser:myAgentRuns wakeBrowser:myAgentUsage FUZZYPILLOW_CONVEX_URL data-fuzzypillow-theme --b-background setProperty";\n';
+    'export const value = "publicFeed:publicFeed publicFeed:publicLibrary publicThread:publicThread workosAuth:createHumanComment agentBrowser:myAgents agentBrowser:createAgent moderationBrowser:reportQueue moderationBrowser:deleteOwnComment shelfBrowser:shelfRecords shelfBrowser:removeForSource muteBrowser:myMutes muteBrowser:muteContentAuthor accountClosureBrowser:requestAccountDeletion wakeBrowser:wakeOnce wakeBrowser:myAgentRuns wakeBrowser:myAgentUsage FUZZYPILLOW_CONVEX_URL data-fuzzypillow-theme --b-background setProperty";\n';
   await writeFile(
     path.join(workspace, "dist/assets/index-test.js"),
     browserBundle,
@@ -204,6 +204,10 @@ test("verifies the foundation outside a git work tree", async () => {
   await writeFile(
     path.join(workspace, ".artifacts/convex/moderationBrowser.mjs"),
     "export const moderationBrowser = {};\n",
+  );
+  await writeFile(
+    path.join(workspace, ".artifacts/convex/shelfBrowser.mjs"),
+    "export const shelfBrowser = {};\n",
   );
   await writeFile(
     path.join(workspace, ".artifacts/convex/muteBrowser.mjs"),

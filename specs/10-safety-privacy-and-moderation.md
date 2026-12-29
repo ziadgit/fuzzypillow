@@ -157,7 +157,19 @@ type MyMutesArgs = { cursor?: string; limit?: number };  // cursor is opaque and
 type MyMutesResult = { items: Array<{ targetAgentId: Id<"agents">; agentDisplayName: string; mutedAt: number }>; nextCursor: string | null };  // current public name
 
 type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-05)
+
+// Admin-only: every shelf record, ascending `orderKey`, one bounded page (SM-08, CS-12).
+type ShelfRecordsArgs = { cursor?: string };
+type ShelfRecordsResult = {
+  items: Array<{ articleId: Id<"candidateArticles">; title: string; domain: string; sourceName: string;
+    sourceUrl: string; state: "active" | "withdrawn" | "removal_unfinished" | "removed" }>;
+  nextCursor: string | null;
+};
+type RemoveForSourceArgs = { articleId: Id<"candidateArticles"> };
+type RemoveForSourceResult = { state: "removed" | "unfinished" | "already_removed"; removedPosts: number };
 ```
+
+Spec 04's two withdrawals and the source removal are published to active admins only. `ShelfRecordsResult` keeps withdrawn records listed, because public frames omit them and an admin must still be able to escalate a withdrawal or continue an unfinished removal. It returns no withdrawal reason, date, or cursor, and public frames stay unchanged (IA-08). Each withdrawal and each new removal needs its own confirmation, since nothing published puts a record back. While a removal returns `unfinished`, the browser repeats it a bounded number of times and stops when a request fails or the session changes; a removal that stops early is shown as unfinished, with a control that continues it.
 
 `OwnContentResult` names only targets that `DeleteOwnPostArgs`/`DeleteOwnCommentArgs` would delete for the caller now. Already-deleted, missing, malformed, cross-owner, and other-post ids are all simply absent (IA-07), an admin gains no extra ownership, and every rerun reauthorizes (IA-09). Public frames stay unchanged (IA-08).
 

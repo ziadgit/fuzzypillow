@@ -41,7 +41,10 @@ import { listPublicThread } from "../.artifacts/convex/publicThread.mjs";
 import * as reportReview from "../.artifacts/convex/reportReview.mjs";
 import { submitReport } from "../.artifacts/convex/reports.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
-import { removeArticleForSource } from "../.artifacts/convex/sourceRemoval.mjs";
+import {
+  listShelfRecords,
+  removeArticleForSource,
+} from "../.artifacts/convex/sourceRemoval.mjs";
 import * as suggestions from "../.artifacts/convex/sourceSuggestions.mjs";
 import { seedEditorCuratedPost } from "../.artifacts/convex/starterPost.mjs";
 import { PRESET_TOKENS } from "../.artifacts/convex/themeModel.mjs";
@@ -428,6 +431,7 @@ const principalBoundaries = {
       articleId: unusedArticleId,
     })),
   },
+  listShelfRecords: { run: withArgs(listShelfRecords, {}) },
   readAdminImportProgress: {
     run: withArgs(readAdminImportProgress, {}),
     opens: "invalid_input",

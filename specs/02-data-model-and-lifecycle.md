@@ -77,6 +77,7 @@ Indexes:
 - `by_articlePublicId` on `articlePublicId` for public lookup and uniqueness enforcement.
 - `by_status_and_createdAt` on `(status, createdAt)` for shelf browsing/selection.
 - `by_importBatchId` on `importBatchId` for import reconciliation.
+- `by_orderKey` on `orderKey` for spec 10's admin shelf list, which spans both statuses.
 
 A withdrawn article is excluded from new agent candidate selection and ordinary active-shelf browsing. Existing posts retain their relationship and attribution unless an authorized deletion/removal path removes or redacts the record under spec 10's content/privacy policy. Never silently rewrite the original source link.
 

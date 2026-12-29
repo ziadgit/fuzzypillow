@@ -1,3 +1,4 @@
+import type { GenericQueryCtx } from "convex/server";
 import { importLimits } from "./catalog";
 import { safetyLimits } from "./communityModel";
 import {
@@ -6,10 +7,28 @@ import {
   type ContentDeletionMutationCtx,
 } from "./contentDeletion";
 import { requireAdmin, type IdentityResolver } from "./identity";
+import { surfaceLimits } from "./publicFeed";
+import { makePublicOrderKey } from "./publicOrder";
 import { hasScrubHeadroom } from "./wakeModel";
 
 type CandidateArticle =
   ContentDeletionDataModel["candidateArticles"]["document"];
+
+export type ShelfRecordsQueryCtx = GenericQueryCtx<ContentDeletionDataModel>;
+
+export type ShelfRecord = {
+  articleId: CandidateArticle["_id"];
+  title: string;
+  domain: string;
+  sourceName: string;
+  sourceUrl: string;
+  state: "active" | "withdrawn" | "removal_unfinished" | "removed";
+};
+
+export type ShelfRecordsPage = {
+  items: ShelfRecord[];
+  nextCursor: string | null;
+};
 
 export type RemoveArticleForSourceArgs = { articleId: string };
 
@@ -25,6 +44,7 @@ export type SourceRemovalResult = {
 
 export type SourceRemovalErrorCode =
   | "denied"
+  | "cursor_invalid"
   | "removal_invalid"
   | "article_not_found";
 
@@ -149,5 +169,73 @@ export const removeArticleForSource = async (
     articlePublicId,
     state: finished ? "removed" : "unfinished",
     removedPosts,
+  };
+};
+
+const CURSOR_PREFIX = "shelf-v1:";
+
+/** The cursor holds only the date and id of a record already shown. */
+const decodeShelfCursor = (
+  ctx: ShelfRecordsQueryCtx,
+  cursor: unknown,
+): string => {
+  const match =
+    typeof cursor === "string" && cursor.length <= 256
+      ? /^shelf-v1:([0-9]{16}):([^:]+)$/.exec(cursor)
+      : null;
+  const createdAt = Number(match?.[1]);
+  const articleId =
+    match === null
+      ? null
+      : ctx.db.normalizeId("candidateArticles", match[2]!);
+  if (articleId === null || !Number.isSafeInteger(createdAt)) {
+    fail("cursor_invalid", "cursor is not a valid shelf cursor");
+  }
+  return makePublicOrderKey(createdAt, articleId);
+};
+
+const shelfRecordState = (article: CandidateArticle): ShelfRecord["state"] => {
+  if (article.status === "active") return "active";
+  if (article.sourceRemoval === undefined) return "withdrawn";
+  return article.sourceRemoval.state === "completed"
+    ? "removed"
+    : "removal_unfinished";
+};
+
+/**
+ * Admin-only shelf records, oldest first. Withdrawn records stay listed, so an
+ * admin can still escalate a withdrawal or continue an unfinished removal.
+ */
+export const listShelfRecords = async (
+  ctx: ShelfRecordsQueryCtx,
+  resolver: IdentityResolver,
+  args: { cursor?: unknown },
+): Promise<ShelfRecordsPage> => {
+  const decision = await requireAdmin(ctx, resolver);
+  if (!decision.allowed) {
+    fail("denied", "administrator authorization is required");
+  }
+  const after =
+    args.cursor === undefined ? "" : decodeShelfCursor(ctx, args.cursor);
+  const limit = surfaceLimits.MAX_LIBRARY_PAGE_ITEMS;
+  const articles = await ctx.db
+    .query("candidateArticles")
+    .withIndex("by_orderKey", (query) => query.gt("orderKey", after))
+    .take(limit + 1);
+  const page = articles.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: page.map((article) => ({
+      articleId: article._id,
+      title: article.title,
+      domain: article.domain,
+      sourceName: article.sourceName,
+      sourceUrl: article.sourceUrl,
+      state: shelfRecordState(article),
+    })),
+    nextCursor:
+      articles.length > limit && last !== undefined
+        ? `${CURSOR_PREFIX}${last.orderKey}`
+        : null,
   };
 };
