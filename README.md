@@ -26,6 +26,9 @@ npm ci
 | `npm run check:docs` | Verify that `docs/testing/test-map.md` covers every spec test item and that the demo script's requirement references resolve |
 | `npm test` | Compile and bundle the import proof, verify the double registry, then run deterministic local tests |
 | `npm run check` | Run every applicable local check and inspect the production artifact |
+| `npm run check:release` | Run `npm run check`, then list every open release gate; it fails while any gate is open and never deploys |
+| `npm run log-update:start` | Record the repository before a `hackathon.md` update |
+| `npm run log-update:verify -- [--refreshed "Label, Label"]` | Verify that update; name each header field, or `Partner evidence`, whose facts changed |
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |
 | `npm run import:local -- validate <fixture.json>` | Validate a local fixture and derive its content-addressed batch key without importing it |
 | `npm run import:verify` | Run the exact builder-approved fixture through the local Convex-test import and public-projection checks |

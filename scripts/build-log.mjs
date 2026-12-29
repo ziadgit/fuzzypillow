@@ -273,11 +273,23 @@ const parseEntries = (section, cutoff, report) => {
       } else if (date && date < cutoff) {
         report(line, "entry_heading", `is dated before ${cutoff}; group it under \`before Build Break\``);
       }
-      entries.push({ line, isValid, before: Boolean(before), date, workingTree: Boolean(workingTree), sha, body: [] });
+      entries.push({ line, isValid, before: Boolean(before), date, workingTree: Boolean(workingTree), sha, heading: text, body: [] });
     } else if (entries.length > 0) entries.at(-1).body.push({ line, text });
     else if (text.trim() !== "") report(line, "stray_text", "comes before the first entry");
   }
   return entries;
+};
+
+// The log's parts for comparison. It reports nothing; `lintBuildLog` does that.
+export const readLog = (text, { logFormat }) => {
+  const [header, ...sections] = parseSections(text);
+  const [evidence, log] = logFormat.sections.map((title) => sections.find((section) => section.title === title));
+  const ignore = () => {};
+  return {
+    fields: parseItems(header.lines, ignore),
+    evidence: parseItems(evidence?.lines ?? [], ignore),
+    entries: parseEntries(log ?? { lines: [] }, logFormat.cutoff, ignore),
+  };
 };
 
 const lintEntries = async (entries, { existsNow, readCommit, report }) => {
@@ -398,6 +410,11 @@ const createReadCommit = (root) => {
   };
 };
 
+export const productNames = ({ partners, logFormat }) => [
+  ...partners.map(({ name }) => name),
+  ...logFormat.fields.flatMap(({ values }) => values),
+];
+
 export const checkBuildLog = async (root) => {
   const { contract, problems } = await readBuildBreakContract(root);
   let text;
@@ -407,13 +424,7 @@ export const checkBuildLog = async (root) => {
     if (error.code !== "ENOENT") throw error;
     return [...problems, { code: "missing_log", path: logPath, line: 1, message: "does not exist" }];
   }
-  const knownNames = contract
-    ? [
-        ...contract.partners.map(({ name }) => name),
-        ...contract.logFormat.fields.flatMap(({ values }) => values),
-      ]
-    : [];
-  const found = scanPrivateData(text, knownNames);
+  const found = scanPrivateData(text, contract ? productNames(contract) : []);
   // A drifted reference blocks the lint, but never the scan.
   if (problems.length > 0) return [...problems, ...found];
   const linted = await lintBuildLog({
