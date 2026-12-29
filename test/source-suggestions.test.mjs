@@ -5,9 +5,11 @@ import { convexTest } from "convex-test";
 import schema from "../.artifacts/convex/schema.mjs";
 import { configureAbusePolicy } from "../.artifacts/convex/abusePolicy.mjs";
 import {
+  listMySourceSuggestions,
   reviewSourceSuggestion,
   sourceSuggestionLimits,
   submitSourceSuggestion,
+  withdrawSourceSuggestion,
 } from "../.artifacts/convex/sourceSuggestions.mjs";
 import { insertOrderedCandidateArticle } from "../.artifacts/convex/readingRoom.mjs";
 import { getCounters } from "./doubles/registry.mjs";
@@ -66,6 +68,11 @@ const submit = (t, resolver, args, timestamp = now) =>
   t.mutation((ctx) => submitSourceSuggestion(ctx, resolver, args, timestamp));
 const review = (t, resolver, args, timestamp = now) =>
   t.mutation((ctx) => reviewSourceSuggestion(ctx, resolver, args, timestamp));
+
+const list = (t, resolver, args) =>
+  t.query((ctx) => listMySourceSuggestions(ctx, resolver, args));
+const withdraw = (t, resolver, args) =>
+  t.mutation((ctx) => withdrawSourceSuggestion(ctx, resolver, args));
 
 const expectCode = async (operation, code) => {
   let error;
@@ -364,6 +371,213 @@ test("keeps terminal suggestions closed and creates an explicit new submission",
   assert.equal(replacement.status, "pending");
   assert.equal(replacement.reviewedAt, undefined);
   assert.deepEqual(oldRecord, terminal);
+});
+
+const source = (name) => `https://example.com/${name}`;
+const noCalls = { modelCalls: 0, sourceFetches: 0, meteredRequests: 0 };
+
+test("lists only the reader's own suggestions, newest first, without review details", async () => {
+  const t = makeTest();
+  await setup(t);
+  const articleId = await insertArticle(t);
+  assert.deepEqual(await list(t, reader), { items: [], nextCursor: null });
+
+  const first = await submit(t, reader, { submittedUrl: source("one"), note: "Mine." });
+  const foreign = await submit(t, otherReader, {
+    submittedUrl: source("theirs"),
+    note: "Private to the other reader.",
+  });
+  // The last two share a timestamp, so only the id breaks the tie.
+  const second = await submit(t, reader, { submittedUrl: source("two") }, now + 1);
+  const third = await submit(t, reader, { submittedUrl: source("three") }, now + 1);
+  await review(
+    t,
+    admin,
+    {
+      suggestionId: first.suggestionId,
+      decision: "approve",
+      reviewNote: "Admin-only note.",
+      approvedArticleId: articleId,
+    },
+    now + 2,
+  );
+  const before = await snapshot(t);
+
+  const { items, nextCursor } = await list(t, reader, {});
+  assert.equal(nextCursor, null);
+  assert.deepEqual(items.at(-1), {
+    suggestionId: first.suggestionId,
+    submittedUrl: source("one"),
+    note: "Mine.",
+    status: "approved",
+    submittedAt: now,
+    reviewedAt: now + 2,
+  });
+  assert.deepEqual(
+    new Set(items.slice(0, 2).map((item) => item.suggestionId)),
+    new Set([second.suggestionId, third.suggestionId]),
+  );
+  for (const item of items.slice(0, 2)) {
+    assert.deepEqual(Object.keys(item).sort(), [
+      "status",
+      "submittedAt",
+      "submittedUrl",
+      "suggestionId",
+    ]);
+  }
+
+  const paged = [];
+  let cursor;
+  do {
+    const page = await list(t, reader, {
+      limit: 1,
+      ...(cursor === undefined ? {} : { cursor }),
+    });
+    assert.equal(page.items.length, 1);
+    paged.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor !== undefined);
+  assert.deepEqual(paged, items);
+
+  const theirs = await list(t, otherReader, {});
+  assert.deepEqual(
+    theirs.items.map((item) => item.suggestionId),
+    [foreign.suggestionId],
+  );
+  assert.doesNotMatch(JSON.stringify(theirs), /Mine|example\.com\/(?:one|two|three)/);
+  // An admin's own history is not the review queue.
+  assert.deepEqual(await list(t, admin, {}), { items: [], nextCursor: null });
+
+  await expectCode(list(t, anonymous, { limit: 0 }), "unauthenticated");
+  await expectCode(list(t, inactive, {}), "account_inactive");
+  for (const limit of [0, -1, 1.5, "1", null, sourceSuggestionLimits.MAX_HISTORY_PAGE_ITEMS + 1]) {
+    await expectCode(list(t, reader, { limit }), "limit_invalid");
+  }
+  const foreignCursor = await expectCode(
+    list(t, reader, { cursor: foreign.suggestionId }),
+    "cursor_invalid",
+  );
+  for (const bad of ["", "nonsense", 7, null, articleId, "x".repeat(5_000)]) {
+    const error = await expectCode(list(t, reader, { cursor: bad }), "cursor_invalid");
+    assert.equal(error.message, foreignCursor.message);
+  }
+  for (const args of [null, [], { submittedBy: otherReaderSubjectId }]) {
+    await expectCode(list(t, reader, args), "invalid_input");
+  }
+  assert.deepEqual(await snapshot(t), before);
+  assert.deepEqual(getCounters(), noCalls);
+});
+
+test("withdraws one own pending suggestion and changes only its status", async () => {
+  const t = makeTest();
+  await setup(t);
+  const mine = await submit(t, reader, { submittedUrl: source("one"), note: "Mine." });
+  const kept = await submit(t, reader, { submittedUrl: source("two") });
+  await submit(t, otherReader, { submittedUrl: source("one") });
+  const before = await snapshot(t);
+
+  assert.deepEqual(await withdraw(t, reader, { suggestionId: mine.suggestionId }), {
+    state: "withdrawn",
+  });
+  const after = await snapshot(t);
+  assert.deepEqual(after, {
+    ...before,
+    sourceSuggestions: before.sourceSuggestions.map((row) =>
+      row._id === mine.suggestionId ? { ...row, status: "withdrawn" } : row,
+    ),
+  });
+
+  assert.deepEqual(await withdraw(t, reader, { suggestionId: mine.suggestionId }), {
+    state: "already_withdrawn",
+  });
+  await expectCode(
+    review(t, admin, { suggestionId: mine.suggestionId, decision: "approve" }),
+    "suggestion_already_reviewed",
+  );
+  assert.deepEqual(await snapshot(t), after);
+
+  const { items } = await list(t, reader, {});
+  assert.deepEqual(
+    Object.fromEntries(items.map((item) => [item.suggestionId, item.status])),
+    { [mine.suggestionId]: "withdrawn", [kept.suggestionId]: "pending" },
+  );
+
+  // A withdrawn suggestion stays closed; the same URL needs a new submission.
+  const again = await submit(t, reader, { submittedUrl: source("one") });
+  assert.equal(again.state, "created");
+  assert.notEqual(again.suggestionId, mine.suggestionId);
+  assert.deepEqual(getCounters(), noCalls);
+});
+
+test("refuses withdrawal of foreign, missing, reviewed, and invalid targets without a write", async () => {
+  const t = makeTest();
+  await setup(t);
+  const articleId = await insertArticle(t);
+  const foreign = await submit(t, otherReader, {
+    submittedUrl: source("theirs"),
+    note: "Private to the other reader.",
+  });
+  const reviewed = [];
+  for (const decision of ["approve", "reject"]) {
+    const { suggestionId } = await submit(t, reader, { submittedUrl: source(decision) });
+    await review(t, admin, { suggestionId, decision });
+    reviewed.push(suggestionId);
+  }
+  const missing = await t.run(async (ctx) => {
+    const row = await ctx.db.get("sourceSuggestions", foreign.suggestionId);
+    const { _id, _creationTime, ...document } = row;
+    const id = await ctx.db.insert("sourceSuggestions", document);
+    await ctx.db.delete("sourceSuggestions", id);
+    return id;
+  });
+  const before = await snapshot(t);
+  const target = { suggestionId: foreign.suggestionId };
+
+  await expectCode(withdraw(t, anonymous, target), "unauthenticated");
+  await expectCode(withdraw(t, inactive, target), "account_inactive");
+  const denial = await expectCode(withdraw(t, reader, target), "denied");
+  assert.doesNotMatch(denial.message, /theirs|Private|subject:/);
+  // Administrators review suggestions; they cannot withdraw a reader's.
+  await expectCode(withdraw(t, admin, target), "denied");
+  for (const suggestionId of [missing, articleId, "", "nonsense", 7, null, "x".repeat(5_000)]) {
+    const error = await expectCode(withdraw(t, reader, { suggestionId }), "denied");
+    assert.equal(error.message, denial.message);
+  }
+  await expectCode(withdraw(t, reader, {}), "denied");
+  for (const args of [
+    undefined,
+    null,
+    [],
+    { ...target, submittedBy: otherReaderSubjectId },
+    { ...target, status: "withdrawn" },
+  ]) {
+    await expectCode(withdraw(t, reader, args), "invalid_input");
+  }
+  for (const suggestionId of reviewed) {
+    await expectCode(withdraw(t, reader, { suggestionId }), "suggestion_already_reviewed");
+  }
+  assert.deepEqual(await snapshot(t), before);
+  assert.deepEqual(getCounters(), noCalls);
+});
+
+test("lets exactly one of a concurrent withdrawal and review win", async () => {
+  for (const withdrawFirst of [true, false]) {
+    const t = makeTest();
+    await setup(t);
+    const { suggestionId } = await submit(t, reader, { submittedUrl: source("race") });
+    const operations = [
+      () => withdraw(t, reader, { suggestionId }),
+      () => review(t, admin, { suggestionId, decision: "approve" }),
+    ];
+    if (!withdrawFirst) operations.reverse();
+    const results = await Promise.allSettled(operations.map((run) => run()));
+    const failures = results.filter((result) => result.status === "rejected");
+    assert.equal(failures.length, 1);
+    assert.equal(failures[0].reason.code, "suggestion_already_reviewed");
+    const row = await t.run((ctx) => ctx.db.get("sourceSuggestions", suggestionId));
+    assert.ok(row.status === "withdrawn" || row.status === "approved");
+    assert.equal("reviewedBy" in row, row.status === "approved");
+  }
 });
 
 test("keeps the source-suggestion boundary server-only and inert", async () => {

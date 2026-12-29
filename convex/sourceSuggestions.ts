@@ -1,6 +1,7 @@
 import type {
   DataModelFromSchemaDefinition,
   GenericMutationCtx,
+  GenericQueryCtx,
 } from "convex/server";
 import schema from "./schema";
 import { canonicalizeUrl, importLimits } from "./catalog";
@@ -16,6 +17,8 @@ export type SourceSuggestionDataModel =
   DataModelFromSchemaDefinition<typeof schema>;
 export type SourceSuggestionMutationCtx =
   GenericMutationCtx<SourceSuggestionDataModel>;
+export type SourceSuggestionQueryCtx =
+  GenericQueryCtx<SourceSuggestionDataModel>;
 export type SourceSuggestionId =
   SourceSuggestionDataModel["sourceSuggestions"]["document"]["_id"];
 export type SourceSuggestionArticleId =
@@ -25,6 +28,7 @@ export const sourceSuggestionLimits = Object.freeze({
   MAX_URL_CHARS: importLimits.MAX_URL_CHARS,
   MAX_NOTE_CHARS: importLimits.MAX_NOTE_CHARS,
   MAX_REVIEW_NOTE_CHARS: importLimits.MAX_NOTE_CHARS,
+  MAX_HISTORY_PAGE_ITEMS: 50,
 });
 
 export type SubmitSourceSuggestionArgs = {
@@ -51,6 +55,26 @@ export type ReviewSourceSuggestionResult = {
   approvedArticleId?: SourceSuggestionArticleId;
 };
 
+export type MySourceSuggestionsArgs = { cursor?: string; limit?: number };
+
+export type MySourceSuggestionsResult = {
+  items: Array<{
+    suggestionId: SourceSuggestionId;
+    submittedUrl: string;
+    note?: string;
+    status: "pending" | "approved" | "rejected" | "withdrawn";
+    submittedAt: number;
+    reviewedAt?: number;
+  }>;
+  nextCursor: string | null;
+};
+
+export type WithdrawSourceSuggestionArgs = { suggestionId: string };
+
+export type WithdrawSourceSuggestionResult = {
+  state: "withdrawn" | "already_withdrawn";
+};
+
 export type SourceSuggestionErrorCode =
   | "unauthenticated"
   | "denied"
@@ -59,7 +83,9 @@ export type SourceSuggestionErrorCode =
   | "url_invalid"
   | "note_invalid"
   | "suggestion_already_reviewed"
-  | "article_not_available";
+  | "article_not_available"
+  | "cursor_invalid"
+  | "limit_invalid";
 
 export class SourceSuggestionError extends Error {
   readonly code: SourceSuggestionErrorCode;
@@ -333,4 +359,123 @@ export const reviewSourceSuggestion = async (
     status,
     ...(approvedArticleId === undefined ? {} : { approvedArticleId }),
   };
+};
+
+const readOwnSuggestion = async (
+  ctx: SourceSuggestionQueryCtx,
+  subjectId: string,
+  value: unknown,
+) => {
+  const suggestionId =
+    typeof value === "string" && value.length <= 128
+      ? ctx.db.normalizeId("sourceSuggestions", value)
+      : null;
+  const suggestion =
+    suggestionId === null
+      ? null
+      : await ctx.db.get("sourceSuggestions", suggestionId);
+  return suggestion?.submittedBy === subjectId ? suggestion : null;
+};
+
+/**
+ * The resolved reader's own suggestions, newest first. The reviewer, review
+ * note, and linked article stay admin-confidential. The cursor is the last
+ * returned suggestion id, which only its submitter can use.
+ */
+export const listMySourceSuggestions = async (
+  ctx: SourceSuggestionQueryCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+): Promise<MySourceSuggestionsResult> => {
+  const reader = await requireReader(ctx, resolver);
+  if (!reader.allowed) {
+    fail(reader.code, "suggestion history is not authorized");
+  }
+  const args = rawArgs === undefined ? {} : rawArgs;
+  if (
+    !isRecord(args) ||
+    Object.keys(args).some((key) => key !== "cursor" && key !== "limit")
+  ) {
+    fail("invalid_input", "history input accepts only cursor and limit");
+  }
+  const limit =
+    args.limit === undefined
+      ? sourceSuggestionLimits.MAX_HISTORY_PAGE_ITEMS
+      : args.limit;
+  if (
+    typeof limit !== "number" ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > sourceSuggestionLimits.MAX_HISTORY_PAGE_ITEMS
+  ) {
+    fail("limit_invalid", "limit must be a positive bounded integer");
+  }
+  let before: string | null = null;
+  if (args.cursor !== undefined) {
+    const last = await readOwnSuggestion(ctx, reader.subjectId, args.cursor);
+    if (last === null) {
+      fail("cursor_invalid", "cursor is not a valid suggestion history cursor");
+    }
+    before = last.orderKey;
+  }
+  const suggestions = await ctx.db
+    .query("sourceSuggestions")
+    .withIndex("by_submittedBy_and_orderKey", (query) => {
+      const own = query.eq("submittedBy", reader.subjectId);
+      return before === null ? own : own.lt("orderKey", before);
+    })
+    .order("desc")
+    .take(limit + 1);
+  const page = suggestions.slice(0, limit);
+  return {
+    items: page.map((suggestion) => ({
+      suggestionId: suggestion._id,
+      submittedUrl: suggestion.submittedUrl,
+      ...(suggestion.note === undefined ? {} : { note: suggestion.note }),
+      status: suggestion.status,
+      submittedAt: suggestion.createdAt,
+      ...(suggestion.reviewedAt === undefined
+        ? {}
+        : { reviewedAt: suggestion.reviewedAt }),
+    })),
+    nextCursor: suggestions.length > limit ? page.at(-1)!._id : null,
+  };
+};
+
+/**
+ * Withdraw one of the resolved reader's own pending suggestions. A replay
+ * changes nothing, and a reviewed suggestion keeps its outcome. Missing and
+ * other readers' suggestions are denied identically.
+ */
+export const withdrawSourceSuggestion = async (
+  ctx: SourceSuggestionMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+): Promise<WithdrawSourceSuggestionResult> => {
+  const reader = await requireReader(ctx, resolver);
+  if (!reader.allowed) {
+    fail(reader.code, "suggestion withdrawal is not authorized");
+  }
+  if (
+    !isRecord(rawArgs) ||
+    Object.keys(rawArgs).some((key) => key !== "suggestionId")
+  ) {
+    fail("invalid_input", "withdrawal input accepts only suggestionId");
+  }
+  const suggestion = await readOwnSuggestion(
+    ctx,
+    reader.subjectId,
+    rawArgs.suggestionId,
+  );
+  if (suggestion === null) {
+    fail("denied", "suggestion is not available");
+  }
+  if (suggestion.status === "withdrawn") return { state: "already_withdrawn" };
+  if (suggestion.status !== "pending") {
+    fail("suggestion_already_reviewed", "suggestion has already been reviewed");
+  }
+  await ctx.db.patch("sourceSuggestions", suggestion._id, {
+    status: "withdrawn",
+  });
+  return { state: "withdrawn" };
 };

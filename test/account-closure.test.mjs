@@ -500,6 +500,14 @@ const principalBoundaries = {
       postId: shareId,
     })),
   },
+  listMySourceSuggestions: {
+    run: withArgs(suggestions.listMySourceSuggestions, {}),
+  },
+  withdrawSourceSuggestion: {
+    run: withArgs(suggestions.withdrawSourceSuggestion, ({ suggestionId }) => ({
+      suggestionId,
+    })),
+  },
   listMyMutes: { run: withArgs(mutes.listMyMutes, {}) },
 };
 
