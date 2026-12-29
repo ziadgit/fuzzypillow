@@ -168,15 +168,19 @@ let make = (
   }
 }
 
-/** Keep a control in step with the unfinished erasures the server lists. */
+/**
+ * Keep a control in step with the unfinished erasures the server lists.
+ * `onAccess` says whether the server currently answers this session at all.
+ */
 let follow = (
   unfinished: erasureResume,
   source: ModerationSource.moderationSource,
   scope: ModerationSource.erasureScope,
+  ~onAccess: bool => unit=_ => (),
 ): ReadingRoomDomain.unsubscribe =>
   source.subscribeUnfinishedErasures(
     scope,
-    targets =>
+    targets => {
       switch targets {
       | None => unfinished.clear()
       | Some(targets) =>
@@ -191,7 +195,9 @@ let follow = (
               },
           }),
         )
-      },
+      }
+      onAccess(targets != None)
+    },
     _ => (),
   )
 

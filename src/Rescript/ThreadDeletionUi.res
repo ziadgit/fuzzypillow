@@ -22,10 +22,11 @@ type target =
   | Comment(string)
 
 type threadDeletion = {
-  /** Persistent polite status; mount it once, outside any redrawn list. */
-  status: BrowserDom.element,
-  /** Continues unfinished erasure; mount it once, beside the status. */
-  resumeButton: BrowserDom.element,
+  /**
+   * Persistent polite statuses, each followed by the button that continues its
+   * unfinished erasure. Mount them once, in order, outside any redrawn list.
+   */
+  notices: array<BrowserDom.element>,
   openThread: string => unit,
   closeThread: unit => unit,
   /** Ask which of the loaded comments, and the post itself, are the reader's. */
@@ -42,8 +43,20 @@ type threadDeletion = {
 type watcher = {
   commentIds: array<string>,
   mutable content: ModerationSource.ownContent,
+  /** What `content` answers for; anything else may still be the reader's own. */
+  mutable answeredPost: bool,
+  mutable answeredIds: array<string>,
   mutable live: bool,
   mutable stop: ReadingRoomDomain.unsubscribe,
+}
+
+/** Everything one kind of deletion keeps apart from the other. */
+type lane = {
+  scope: ModerationSource.erasureScope,
+  status: BrowserDom.element,
+  unfinished: ErasureResume.erasureResume,
+  /** Moves on whenever the access behind this kind of deletion ends. */
+  mutable session: int,
 }
 
 let commentRowId = (commentId: string): string => `comment-${commentId}`
@@ -61,11 +74,17 @@ let targetNoun = (target: target): string =>
   | Comment(_) => "comment"
   }
 
-let deletedMessage = (target: target, ~finished: bool): string =>
-  switch (target, finished) {
-  | (Post, true) => "Post deleted."
-  | (Comment(_), true) => "Comment deleted."
-  | (_, false) =>
+let deletedMessage = (
+  target: target,
+  scope: ModerationSource.erasureScope,
+  ~finished: bool,
+): string =>
+  switch (target, scope, finished) {
+  | (Post, Own, true) => "Post deleted."
+  | (Comment(_), Own, true) => "Comment deleted."
+  | (Post, Moderated, true) => "Post deleted for everyone."
+  | (Comment(_), Moderated, true) => "Comment deleted for everyone."
+  | (_, _, false) =>
     `The ${targetNoun(
         target,
       )} is no longer shown, but erasing its stored copies is not finished. Choose “${ErasureResume.buttonLabel}” to continue.`
@@ -73,20 +92,53 @@ let deletedMessage = (target: target, ~finished: bool): string =>
 
 let failureMessage = (
   target: target,
+  scope: ModerationSource.erasureScope,
   failure: option<ModerationSource.moderationFailure>,
 ): string => {
   let noun = targetNoun(target)
-  switch failure {
-  | Some({kind: Unauthenticated}) => `Sign in again to delete this ${noun}.`
-  | Some({kind: Denied | AccountInactive}) => `You cannot delete this ${noun}.`
-  | Some({kind: NetworkError}) =>
+  switch (failure, scope) {
+  | (Some({kind: Unauthenticated}), _) => `Sign in again to delete this ${noun}.`
+  | (Some({kind: Denied | AccountInactive}), Own) => `You cannot delete this ${noun}.`
+  | (Some({kind: Denied | AccountInactive}), Moderated) =>
+    `Only administrators can delete this ${noun}.`
+  | (Some({kind: NetworkError}), _) =>
     `We could not confirm that the ${noun} was deleted. It is safe to try again.`
   | _ => `The ${noun} could not be deleted. Please try again.`
   }
 }
 
+type wording = {
+  openLabel: string,
+  question: string,
+  confirmLabel: string,
+  /** Keeps ids and roles of the two kinds of control apart. */
+  idPrefix: string,
+  rolePrefix: string,
+}
+
+let wordingFor = (target: target, scope: ModerationSource.erasureScope): wording => {
+  let noun = targetNoun(target)
+  switch scope {
+  | Own => {
+      openLabel: `Delete your ${noun}`,
+      question: `Delete your ${noun}? This cannot be undone.`,
+      confirmLabel: `Yes, delete ${noun}`,
+      idPrefix: "delete",
+      rolePrefix: "deletion",
+    }
+  | Moderated => {
+      openLabel: `Delete this ${noun} for everyone (admin)`,
+      question: `Delete this ${noun} for everyone, as an administrator? This cannot be undone.`,
+      confirmLabel: `Yes, delete ${noun} for everyone`,
+      idPrefix: "moderate",
+      rolePrefix: "deletion-admin",
+    }
+  }
+}
+
 /**
- * Deletion controls for the signed-in reader's own content in one open thread.
+ * Deletion controls for one open thread: the signed-in reader's own content,
+ * and everything else for an active admin. The server authorizes each request.
  * `onChange` must redraw every mounted control through `keepFocus`.
  */
 let makeThreadDeletion = (
@@ -94,22 +146,32 @@ let makeThreadDeletion = (
   ~fallbackFocus: BrowserDom.element,
   ~onChange: unit => unit,
 ): threadDeletion => {
-  let status = document->createElement("p")
-  status->setAttribute("class", "thread-deletion-status")
-  status->setAttribute("data-role", "deletion-status")
-  status->setAttribute("role", "status")
-  status->setAttribute("aria-live", "polite")
-  // Deleted content has no control of its own, so this outlives its thread.
-  let unfinished = ErasureResume.make(~role="deletion-resume", ~status, ~fallbackFocus)
-  let stopUnfinished = switch source {
-  | Some(source) => unfinished->ErasureResume.follow(source, Own)
-  | None => () => ()
+  let makeLane = (scope: ModerationSource.erasureScope, ~rolePrefix: string): lane => {
+    let status = document->createElement("p")
+    status->setAttribute("class", "thread-deletion-status")
+    status->setAttribute("data-role", `${rolePrefix}-status`)
+    status->setAttribute("role", "status")
+    status->setAttribute("aria-live", "polite")
+    // Deleted content has no control of its own, so this outlives its thread.
+    let unfinished = ErasureResume.make(~role=`${rolePrefix}-resume`, ~status, ~fallbackFocus)
+    {scope, status, unfinished, session: 0}
   }
+  let own = makeLane(Own, ~rolePrefix="deletion")
+  let moderated = makeLane(Moderated, ~rolePrefix="deletion-admin")
+  let lanes = [own, moderated]
+  let laneFor = (scope: ModerationSource.erasureScope): lane =>
+    switch scope {
+    | Own => own
+    | Moderated => moderated
+    }
+  let clearStatuses = () => lanes->Array.forEach(lane => lane.status->setText(""))
 
   let threadId: ref<option<string>> = ref(None)
   let watchers: ref<array<watcher>> = ref([])
-  let confirming: ref<option<target>> = ref(None)
-  let working = ref(false)
+  let confirming: ref<option<(target, ModerationSource.erasureScope)>> = ref(None)
+  let working: ref<option<ModerationSource.erasureScope>> = ref(None)
+  // The server answers the moderated list only for an active admin.
+  let isAdmin = ref(false)
   // Hides a deleted target's control until the ownership answer catches up.
   let deleted: ref<array<target>> = ref([])
   let nextFocus: ref<option<string>> = ref(None)
@@ -117,16 +179,34 @@ let makeThreadDeletion = (
   let controlRows: ref<dict<string>> = ref(Dict.make())
   // A result from before a sign-out or thread change belongs to nobody here.
   let generation = ref(0)
-  let session = ref(0)
 
-  let isDeletable = (target: target): bool =>
-    !(deleted.contents->Array.includes(target)) &&
+  let isOwn = (target: target): bool =>
     watchers.contents->Array.some(watcher =>
       switch target {
       | Post => watcher.content.canDeletePost
       | Comment(commentId) => watcher.content.deletableCommentIds->Array.includes(commentId)
       }
     )
+
+  let hasOwnershipAnswer = (target: target): bool =>
+    watchers.contents->Array.some(watcher =>
+      switch target {
+      | Post => watcher.answeredPost
+      | Comment(commentId) => watcher.answeredIds->Array.includes(commentId)
+      }
+    )
+
+  // An admin deletes their own content as its author, not as a moderator.
+  let scopeFor = (target: target): option<ModerationSource.erasureScope> =>
+    if deleted.contents->Array.includes(target) {
+      None
+    } else if isOwn(target) {
+      Some(Own)
+    } else if isAdmin.contents && hasOwnershipAnswer(target) {
+      Some(Moderated)
+    } else {
+      None
+    }
 
   let stopWatcher = (watcher: watcher) => {
     watcher.live = false
@@ -142,9 +222,34 @@ let makeThreadDeletion = (
   let reset = () => {
     generation := generation.contents + 1
     confirming := None
-    working := false
+    working := None
     nextFocus := None
-    status->setText("")
+    clearStatuses()
+  }
+
+  let setAdmin = (allowed: bool) =>
+    if isAdmin.contents != allowed {
+      isAdmin := allowed
+      if !allowed {
+        moderated.session = moderated.session + 1
+        if working.contents == Some(Moderated) {
+          generation := generation.contents + 1
+          working := None
+        }
+      }
+      onChange()
+    }
+
+  let stopUnfinished = switch source {
+  | Some(source) =>
+    let stopOwn = own.unfinished->ErasureResume.follow(source, Own)
+    let stopModerated =
+      moderated.unfinished->ErasureResume.follow(source, Moderated, ~onAccess=setAdmin)
+    () => {
+      stopOwn()
+      stopModerated()
+    }
+  | None => () => ()
   }
 
   let closeThread = () => {
@@ -176,6 +281,8 @@ let makeThreadDeletion = (
               | Some({content}) => content
               | None => {canDeletePost: false, deletableCommentIds: []}
               },
+              answeredPost: current->Option.mapOr(false, ({answeredPost}) => answeredPost),
+              answeredIds: current->Option.mapOr([], ({answeredIds}) => answeredIds),
               live: false,
               stop: () => (),
             }
@@ -191,9 +298,17 @@ let makeThreadDeletion = (
             content =>
               if watcher.live {
                 watcher.content = content
+                watcher.answeredPost = true
+                watcher.answeredIds = watcher.commentIds
                 onChange()
               },
-            _ => (),
+            _ =>
+              // Lost access also sends an empty frame, which answers nothing.
+              if watcher.live {
+                watcher.answeredPost = false
+                watcher.answeredIds = []
+                onChange()
+              },
           )
         }
       )
@@ -205,42 +320,49 @@ let makeThreadDeletion = (
     | _ => ()
     }
 
-  let deleteTarget = async (target: target) =>
+  let deleteTarget = async (target: target, scope: ModerationSource.erasureScope) =>
     switch (source, threadId.contents) {
-    | (Some(source), Some(postId)) if !working.contents =>
+    | (Some(source), Some(postId)) if working.contents == None =>
+      let lane = laneFor(scope)
+      let {status, unfinished} = lane
       let started = generation.contents
-      let startedSession = session.contents
-      let erasureKey = ErasureResume.targetKey(
-        switch target {
-        | Post => ModerationSource.Post(postId)
-        | Comment(commentId) => ModerationSource.Comment({postId, commentId})
-        },
-      )
-      working := true
+      let startedSession = lane.session
+      let moderationTarget = switch target {
+      | Post => ModerationSource.Post(postId)
+      | Comment(commentId) => ModerationSource.Comment({postId, commentId})
+      }
+      let erasureKey = ErasureResume.targetKey(moderationTarget)
+      working := Some(scope)
       unfinished.hold(erasureKey)
       status->setText(`Deleting the ${targetNoun(target)}…`)
       onChange()
       let erase = () =>
-        switch target {
-        | Post => source.deleteOwnPost(postId)
-        | Comment(commentId) => source.deleteOwnComment(commentId)
+        switch (scope, target) {
+        | (Moderated, _) => source.moderateDelete(moderationTarget)
+        | (Own, Post) => source.deleteOwnPost(postId)
+        | (Own, Comment(commentId)) => source.deleteOwnComment(commentId)
         }
       let result = await erase()
       let finished = ErasureResume.isCleared(result)
-      if result.ok && !finished && startedSession == session.contents {
+      if result.ok && !finished && startedSession == lane.session {
         unfinished.add(erasureKey, erase)
       }
       unfinished.release(erasureKey)
       if started == generation.contents {
-        working := false
+        working := None
         if result.ok {
           deleted := Array.concat(deleted.contents, [target])
-          status->setText(deletedMessage(target, ~finished))
+          status->setText(deletedMessage(target, scope, ~finished))
         } else {
-          status->setText(failureMessage(target, result.failure))
+          status->setText(failureMessage(target, scope, result.failure))
         }
         onChange()
-      } else if result.ok && !finished && startedSession == session.contents && !working.contents {
+      } else if (
+        result.ok &&
+        !finished &&
+        startedSession == lane.session &&
+        working.contents != Some(scope)
+      ) {
         status->setText(ErasureResume.unfinishedMessage)
       }
     | _ => ()
@@ -253,11 +375,11 @@ let makeThreadDeletion = (
     button->setAttribute("id", id)
     button->setAttribute("data-role", role)
     // `disabled` would drop keyboard focus while a request is running.
-    if working.contents {
+    if working.contents != None {
       button->setAttribute("aria-disabled", "true")
     }
     button->addEventListener("click", _ =>
-      if !working.contents {
+      if working.contents == None {
         onClick()
       }
     )
@@ -265,12 +387,15 @@ let makeThreadDeletion = (
   }
 
   let mountControls = (host: BrowserDom.element, target: target) =>
-    if isDeletable(target) {
+    switch scopeFor(target) {
+    | None => ()
+    | Some(scope) =>
+      let {openLabel, question: questionText, confirmLabel, idPrefix, rolePrefix} =
+        wordingFor(target, scope)
       let key = targetKey(target)
-      let noun = targetNoun(target)
-      let openId = `delete-open-${key}`
-      let confirmId = `delete-confirm-${key}`
-      let cancelId = `delete-cancel-${key}`
+      let openId = `${idPrefix}-open-${key}`
+      let confirmId = `${idPrefix}-confirm-${key}`
+      let cancelId = `${idPrefix}-cancel-${key}`
       let mountButton = (parent, button, id) => {
         switch target {
         | Comment(commentId) =>
@@ -280,39 +405,44 @@ let makeThreadDeletion = (
         }
         parent->appendChild(button)
       }
-      if confirming.contents == Some(target) {
-        let questionId = `delete-question-${key}`
+      if confirming.contents == Some((target, scope)) {
+        let questionId = `${idPrefix}-question-${key}`
         let group = document->createElement("div")
         group->setAttribute("class", "thread-deletion-confirm")
         group->setAttribute("role", "group")
         group->setAttribute("aria-labelledby", questionId)
         let question = document->createElement("p")
         question->setAttribute("id", questionId)
-        question->setText(`Delete your ${noun}? This cannot be undone.`)
+        question->setText(questionText)
         group->appendChild(question)
         group->mountButton(
-          makeButton(`Yes, delete ${noun}`, ~id=confirmId, ~role="deletion-confirm", () => {
-            let _ = deleteTarget(target)
+          makeButton(confirmLabel, ~id=confirmId, ~role=`${rolePrefix}-confirm`, () => {
+            let _ = deleteTarget(target, scope)
           }),
           confirmId,
         )
         group->mountButton(
-          makeButton(`Keep ${noun}`, ~id=cancelId, ~role="deletion-cancel", () => {
-            confirming := None
-            nextFocus := Some(openId)
-            status->setText("")
-            onChange()
-          }),
+          makeButton(
+            `Keep ${targetNoun(target)}`,
+            ~id=cancelId,
+            ~role=`${rolePrefix}-cancel`,
+            () => {
+              confirming := None
+              nextFocus := Some(openId)
+              clearStatuses()
+              onChange()
+            },
+          ),
           cancelId,
         )
         host->appendChild(group)
       } else {
         host->mountButton(
-          makeButton(`Delete your ${noun}`, ~id=openId, ~role="deletion-open", () => {
-            confirming := Some(target)
+          makeButton(openLabel, ~id=openId, ~role=`${rolePrefix}-open`, () => {
+            confirming := Some((target, scope))
             // Start on the safe choice so a repeated key press deletes nothing.
             nextFocus := Some(cancelId)
-            status->setText("")
+            clearStatuses()
             onChange()
           }),
           openId,
@@ -325,7 +455,7 @@ let makeThreadDeletion = (
 
   let keepFocus = (draw: unit => unit) => {
     switch confirming.contents {
-    | Some(target) if !isDeletable(target) => confirming := None
+    | Some((target, scope)) if scopeFor(target) != Some(scope) => confirming := None
     | _ => ()
     }
     let before = document->activeElement->Nullable.toOption
@@ -354,13 +484,14 @@ let makeThreadDeletion = (
   }
 
   {
-    status,
-    resumeButton: unfinished.button,
+    notices: lanes->Array.flatMap(lane => [lane.status, lane.unfinished.button]),
     openThread: postId => {
       closeThread()
-      if unfinished.hasUnfinished() {
-        status->setText(ErasureResume.unfinishedMessage)
-      }
+      lanes->Array.forEach(lane =>
+        if lane.unfinished.hasUnfinished() {
+          lane.status->setText(ErasureResume.unfinishedMessage)
+        }
+      )
       threadId := Some(postId)
     },
     closeThread,
@@ -369,9 +500,11 @@ let makeThreadDeletion = (
     mountControls,
     keepFocus,
     signedOut: () => {
-      session := session.contents + 1
       reset()
-      unfinished.clear()
+      lanes->Array.forEach(lane => {
+        lane.session = lane.session + 1
+        lane.unfinished.clear()
+      })
     },
     destroy: () => {
       closeThread()

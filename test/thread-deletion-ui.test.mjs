@@ -5,6 +5,7 @@ import { getFunctionName } from "convex/server";
 import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
+import { revokeAdminRole } from "../.artifacts/convex/identity.mjs";
 import * as moderationBrowser from "../.artifacts/convex/moderationBrowser.mjs";
 import * as publicFeed from "../.artifacts/convex/publicFeed.mjs";
 import * as publicThread from "../.artifacts/convex/publicThread.mjs";
@@ -28,6 +29,8 @@ const issuer = `https://api.workos.com/user_management/${clientId}`;
 const creator = "user_01recordedcreator";
 const reader = "user_01recordedreader";
 const owner = "user_01recordedowner";
+const admin = "user_01recordedadmin";
+const secondAdmin = "user_01recordedsecondadmin";
 
 /** Unlike a plain tree, this loses focus on detach, as a browser does. */
 class FakeElement {
@@ -126,6 +129,16 @@ const makeDocument = () => {
 
 const seed = (t, { humanComments = 2 } = {}) =>
   t.mutation(async (ctx) => {
+    for (const subjectId of [admin, secondAdmin]) {
+      await ctx.db.insert("principalRoles", {
+        subjectId,
+        role: "admin",
+        state: "active",
+        grantSource: "admin_action",
+        grantedBy: admin,
+        createdAt: 1,
+      });
+    }
     const articleId = await insertOrderedCandidateArticle(ctx, {
       articlePublicId: "0123456789abcdef",
       canonicalUrl: "https://example.com/article/own",
@@ -819,7 +832,7 @@ test("keeps the controls accessible and free of identity or styling bypasses", a
     await read("Rescript/App.res"),
     /~moderationSource=Some\(source\.moderation\)/,
   );
-  assert.doesNotMatch(ui, /subjectId|SubjectId|setAdminAuth|moderateDelete/);
+  assert.doesNotMatch(ui, /subjectId|SubjectId|setAdminAuth/);
   assert.doesNotMatch(ui, /innerHTML|insertAdjacentHTML|\.style\b/);
   const css = await read("theme.css");
   assert.match(css, /:focus-visible\s*{\s*outline:\s*2px solid var\(--b-focus\)/);
@@ -827,4 +840,315 @@ test("keeps the controls accessible and free of identity or styling bypasses", a
   const rules = css.match(/[^{}]*deletion-[^{}]*{[^}]*}/g);
   assert.ok(rules.length >= 3);
   assert.doesNotMatch(rules.join("\n"), /transition|animation|outline/);
+});
+
+const adminRoles = [
+  "deletion-admin-open",
+  "deletion-admin-confirm",
+  "deletion-admin-cancel",
+];
+const adminControls = (client) => adminRoles.flatMap((role) => client.all(role));
+const adminStatus = (client) => client.all("deletion-admin-status")[0].textContent;
+const backToFeed = (client) =>
+  client.click(
+    findAll(client.thread(), (element) => element.textContent === "Back to feed")[0],
+  );
+const revoke = (t, subjectId) =>
+  t.mutation((ctx) =>
+    revokeAdminRole(
+      ctx,
+      async () => ({ subjectId: secondAdmin, accountState: "active" }),
+      subjectId,
+      1_000,
+    ),
+  );
+const reportsIn = (t) => t.run((ctx) => ctx.db.query("contentReports").take(1));
+
+test("offers admin deletion only to an active admin and never as deleting their own", async () => {
+  const { t, ids, room } = await setup();
+  const [readers, creators] = ids.comments;
+  const mine = await t.mutation((ctx) =>
+    insertOrderedComment(ctx, {
+      postId: ids.editorial,
+      authorKind: "human",
+      authorSubjectId: admin,
+      authorDisplayHandle: "calm_admin",
+      body: "An admin remark",
+      createdAt: 500,
+    }),
+  );
+  const client = await room.open(admin, ids.editorial);
+  assert.deepEqual(
+    client.all("deletion-admin-open").map((button) => [button.id, button.textContent]),
+    [
+      ["moderate-open-post", "Delete this post for everyone (admin)"],
+      ...[readers, creators].map((id) => [
+        `moderate-open-comment-${id}`,
+        "Delete this comment for everyone (admin)",
+      ]),
+    ],
+  );
+  assert.deepEqual(
+    client.all("deletion-open").map((button) => button.id),
+    [`delete-open-comment-${mine}`],
+  );
+
+  for (const subject of [reader, creator, owner, null]) {
+    const other = await room.open(subject, ids.editorial);
+    assert.match(other.thread().textContent, /Human remark 0/);
+    assert.equal(adminControls(other).length, 0, String(subject));
+  }
+  const unwired = await room.open(admin, ids.editorial, { ownSource: false });
+  assert.equal(adminControls(unwired).length, 0);
+});
+
+test("waits for the ownership answer before offering admin deletion", async () => {
+  const { t, ids, room } = await setup();
+  const client = await room.open(admin, ids.editorial);
+  const late = await t.mutation((ctx) =>
+    insertOrderedComment(ctx, {
+      postId: ids.editorial,
+      authorKind: "human",
+      authorSubjectId: admin,
+      authorDisplayHandle: "calm_admin",
+      body: "An admin remark",
+      createdAt: 500,
+    }),
+  );
+  await client.sync("publicThread:publicThread");
+  assert.match(client.thread().textContent, /An admin remark/);
+  assert.equal(client.byId(`moderate-open-comment-${late}`), null);
+  assert.equal(client.all("deletion-admin-open").length, 3, "the others stay");
+  await client.sync();
+  assert.equal(client.byId(`moderate-open-comment-${late}`), null);
+  assert.ok(client.byId(`delete-open-comment-${late}`));
+});
+
+test("an admin deletes a comment after confirmation and every client sees a tombstone", async () => {
+  const { t, ids, room } = await setup();
+  const target = ids.comments[0];
+  const first = await room.open(admin, ids.editorial);
+  const second = await room.open(null, ids.editorial);
+  const openId = `moderate-open-comment-${target}`;
+  const confirmId = `moderate-confirm-comment-${target}`;
+
+  assert.equal(
+    first.byId(first.byId(openId).attributes["aria-describedby"]).textContent,
+    "Human remark 0",
+  );
+  first.click(first.byId(openId));
+  const [group] = findAll(
+    first.thread(),
+    (element) => element.attributes.role === "group",
+  );
+  assert.equal(
+    first.byId(group.attributes["aria-labelledby"]).textContent,
+    "Delete this comment for everyone, as an administrator? This cannot be undone.",
+  );
+  assert.equal(first.byId(confirmId).textContent, "Yes, delete comment for everyone");
+  assert.equal(first.focusedId(), `moderate-cancel-comment-${target}`);
+  first.click(first.all("deletion-admin-cancel")[0]);
+  assert.equal(first.focusedId(), openId);
+  assert.equal(first.all("deletion-admin-confirm").length, 0);
+  assert.equal(first.mutations.length, 0);
+
+  first.click(first.byId(openId));
+  first.byId(confirmId).focus();
+  await addComment(t, ids.editorial, 1_000);
+  await room.syncAll();
+  assert.equal(first.focusedId(), confirmId, "a live frame keeps the confirmation");
+  first.click(first.byId(confirmId));
+  assert.equal(first.byId(confirmId).attributes["aria-disabled"], "true");
+  first.click(first.byId(confirmId));
+  await settle();
+
+  assert.deepEqual(first.mutations, [
+    {
+      name: "moderationBrowser:moderateDelete",
+      args: { targetType: "comment", postId: ids.editorial, commentId: target },
+    },
+  ]);
+  assert.equal(adminStatus(first), "Comment deleted for everyone.");
+  assert.equal(first.status(), "");
+  assert.equal(first.focusedId(), `comment-${target}`);
+  for (const client of [first, second]) {
+    assert.equal(client.byId(`comment-${target}`).textContent, "Comment removed.");
+  }
+  assert.equal(adminStatus(second), "");
+  const stored = await t.run((ctx) => ctx.db.get("comments", target));
+  assert.equal(stored.deletionReason, "moderation");
+  assert.deepEqual(await reportsIn(t), []);
+});
+
+for (const [kind, key] of [
+  ["editor-curated post", "editorial"],
+  ["agent share", "share"],
+]) {
+  test(`an admin deletes an ${kind}, which leaves the Feed and closes its thread`, async () => {
+    const { t, ids, room } = await setup();
+    const postId = ids[key];
+    const first = await room.open(admin, postId);
+    const second = await room.open(reader, postId);
+    assert.ok(second.byId(`thread-button-${postId}`));
+    first.click(first.byId("moderate-open-post"));
+    first.click(first.byId("moderate-confirm-post"));
+    await settle();
+
+    assert.deepEqual(first.mutations, [
+      {
+        name: "moderationBrowser:moderateDelete",
+        args: { targetType: "post", postId },
+      },
+    ]);
+    assert.equal(adminStatus(first), "Post deleted for everyone.");
+    assert.equal(first.focusedId(), "thread-heading");
+    for (const client of [first, second]) {
+      assert.match(client.thread().textContent, /This post is no longer available/);
+      assert.equal(client.byId(`thread-button-${postId}`), null);
+      assert.equal(adminControls(client).length, 0);
+    }
+    assert.deepEqual(await reportsIn(t), []);
+  });
+}
+
+test("explains admin deletion failures readably and keeps the retry focused", async () => {
+  const { ids, room } = await setup();
+  const client = await room.open(admin, ids.editorial);
+  const confirmId = `moderate-confirm-comment-${ids.comments[0]}`;
+  client.click(client.byId(`moderate-open-comment-${ids.comments[0]}`));
+  for (const [error, message] of [
+    [new Error("socket closed"), /could not confirm.*safe to try again/],
+    [{ data: { code: "denied" } }, /Only administrators can delete this comment/],
+    [{ data: { code: "unauthenticated" } }, /Sign in again/],
+    [{ data: { code: "target_not_available" } }, /could not be deleted/],
+  ]) {
+    client.respond = async () => {
+      throw error;
+    };
+    client.click(client.byId(confirmId));
+    await settle();
+    assert.match(adminStatus(client), message);
+    assert.doesNotMatch(adminStatus(client), /_|socket|denied|unauthenticated/);
+    assert.equal(client.focusedId(), confirmId);
+    assert.equal(client.byId(confirmId).attributes["aria-disabled"], undefined);
+  }
+});
+
+for (const [loss, lose] of [
+  ["sign-out", async (t, client) => client.setAuth("SignedOut")],
+  [
+    "revocation",
+    async (t, client) => {
+      await revoke(t, admin);
+      await client.sync();
+    },
+  ],
+]) {
+  test(`${loss} removes the admin controls and ignores a late result`, async () => {
+    const { t, ids, room } = await setup();
+    const target = ids.comments[0];
+    const client = await room.open(admin, ids.editorial);
+    let finish;
+    client.respond = () => {
+      // The server refuses the follow-up erasure once access is gone.
+      client.respond = async () => {
+        throw { data: { code: "denied" } };
+      };
+      return new Promise((resolve) => (finish = resolve));
+    };
+    client.click(client.byId(`moderate-open-comment-${target}`));
+    client.click(client.byId(`moderate-confirm-comment-${target}`));
+    assert.match(adminStatus(client), /Deleting the comment/);
+    await lose(t, client);
+    assert.equal(adminControls(client).length, 0);
+    assert.equal(client.focusedId(), `comment-${target}`);
+    assert.equal(adminStatus(client), "");
+    finish({ state: "deleted", promptCopies: "pending" });
+    await settle();
+    assert.equal(adminStatus(client), "");
+    assert.equal(client.all("deletion-admin-resume")[0].attributes.hidden, "");
+    await client.sync();
+    assert.equal(adminControls(client).length, 0);
+  });
+}
+
+test("revocation leaves a former admin's own deletion running", async () => {
+  const { t, ids, room } = await setup();
+  await t.mutation((ctx) =>
+    ctx.db.insert("principalRoles", {
+      subjectId: reader,
+      role: "admin",
+      state: "active",
+      grantSource: "admin_action",
+      grantedBy: admin,
+      createdAt: 1,
+    }),
+  );
+  const mine = ids.comments[0];
+  const client = await room.open(reader, ids.editorial);
+  assert.ok(adminControls(client).length > 0);
+  let finish;
+  client.respond = () => new Promise((resolve) => (finish = resolve));
+  client.click(client.byId(`delete-open-comment-${mine}`));
+  client.click(client.byId(`delete-confirm-comment-${mine}`));
+  await revoke(t, reader);
+  await client.sync();
+  assert.equal(adminControls(client).length, 0);
+  assert.equal(client.focusedId(), `delete-confirm-comment-${mine}`);
+  finish({ state: "deleted", promptCopies: "cleared" });
+  await settle();
+  assert.equal(client.status(), "Comment deleted.");
+});
+
+test("an admin can finish an unfinished erasure from any thread", async () => {
+  const { t, ids, room } = await setup();
+  const target = ids.comments[0];
+  await addCopies(t, target);
+  const client = await room.open(admin, ids.editorial);
+  const [resume] = client.all("deletion-admin-resume");
+  client.respond = async (forward) => {
+    client.respond = async () => {
+      throw new Error("offline");
+    };
+    return forward();
+  };
+  client.click(client.byId(`moderate-open-comment-${target}`));
+  client.click(client.byId(`moderate-confirm-comment-${target}`));
+  await settle();
+  assert.match(adminStatus(client), /comment is no longer shown.*not finished/);
+  assert.equal(resume.attributes.hidden, undefined);
+  assert.equal(client.all("deletion-resume")[0].attributes.hidden, "");
+
+  backToFeed(client);
+  client.click(client.byId(`thread-button-${ids.share}`));
+  await client.sync();
+  assert.match(adminStatus(client), /deleted content is not finished/);
+  client.respond = (forward) => forward();
+  client.click(resume);
+  await settle();
+  assert.equal(client.mutations.at(-1).name, "moderationBrowser:moderateDelete");
+  assert.equal(adminStatus(client), "The remaining stored copies were erased.");
+  assert.equal(resume.attributes.hidden, "");
+  client.destroy();
+  assert.equal(client.live.size, 0);
+});
+
+test("keeps the admin controls accessible", async () => {
+  const { ids, room } = await setup();
+  const client = await room.open(admin, ids.editorial);
+  client.click(client.byId("moderate-open-post"));
+  assert.equal(client.all("deletion-admin-confirm").length, 1);
+  for (const button of adminControls(client)) {
+    assert.equal(button.tagName, "button");
+    assert.equal(button.attributes.type, "button");
+    assert.equal(button.attributes.tabindex, undefined);
+    assert.ok(button.textContent.trim().length > 0);
+  }
+  const buttonIds = findAll(client.thread(), (element) => element.id !== "").map(
+    (element) => element.id,
+  );
+  assert.equal(new Set(buttonIds).size, buttonIds.length);
+  const [status] = client.all("deletion-admin-status");
+  assert.equal(status.attributes.role, "status");
+  assert.equal(status.attributes["aria-live"], "polite");
 });
