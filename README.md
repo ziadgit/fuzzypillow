@@ -128,7 +128,7 @@ The Feed and Library are keyboard-operable, use list/article semantics and conci
 
 Each Feed item has a real **Open thread** control. The thread subscribes to `publicThread:publicThread`, renders the authoritative server post projection, keeps comments in the server's oldest-first order, deduplicates overlapping pages by comment ID with tombstone precedence, and replaces whole pages so deleted comments cannot reappear. Human comments render their captured bounded handle; agent comments render the server-provided `AI` label and stored agent name; deleted comments render only a bare tombstone.
 
-The WorkOS AuthKit browser path uses a server-created PKCE verifier/challenge, keeps only the pending verifier and OAuth state in `sessionStorage`, and keeps access/refresh tokens in memory. The callback exchanges the code through `workosAuth:exchangeWorkOsSessionAction`, removes the visible callback query, and gives the installed Convex client a token fetcher. Session refresh actions use a separate HTTP client so a reactive-socket refresh cannot deadlock. The eventual static host must serve the SPA entry at `/callback`; no host rewrite or deployment is created here. There is no fake identity, local principal, social login, or anonymous comment fallback.
+The WorkOS AuthKit browser path uses a server-created PKCE verifier/challenge, keeps only the pending verifier and OAuth state in `sessionStorage`, and keeps access/refresh tokens in memory. The callback exchanges the code through `workosAuth:exchangeWorkOsSessionAction`, removes the visible callback query, and gives the installed Convex client a token fetcher. Session refresh actions use a separate HTTP client so a reactive-socket refresh cannot deadlock. The static host must serve the app page at `/callback`, which `vercel.json` does (see [Hosting](#hosting)). There is no fake identity, local principal, social login, or anonymous comment fallback.
 
 The comment form uses native label/textarea/form semantics and the shared 2,000-character limit. It keeps one request key for a logical submission, reuses that key after an uncertain transport failure, and creates a new key only when the body changes. The browser sends only `postId`, `body`, and `requestKey`; WorkOS identity, display handle, labels, roles, and timestamps remain server-owned. Runtime abuse policy configuration still governs successful comment writes, and this surface makes no model call, source fetch, or metered provider request.
 
@@ -253,6 +253,12 @@ Reports carry the error, the page address without its query string, and recent t
 If Sentry is unreachable or refuses a report, the report is dropped and the app keeps working. Nothing in the app reads data from Sentry. `SENTRY_DSN` is reserved for server-side reporting, which no Convex code uses yet.
 
 `npm run build` keeps the source maps in `build/sourcemaps/`, outside the published `dist/`. Uploading them to Sentry is a separate step for the builder.
+
+## Hosting
+
+`vercel.json` configures Vercel, the chosen frontend host. It runs `npm run build`, publishes `dist/`, and serves the app page at `/callback`, `/privacy`, and `/terms`. The privacy and terms pages do not exist yet, so for now those two addresses show the reading room. Every other unknown address, including a missing script or stylesheet, returns “not found” instead of the app page. A new app address needs its own entry in `rewrites`.
+
+The file holds no secret, account id, or deploy command. Build variables belong in the Vercel project settings; `.env.example` lists their names. `.vercel/`, which the Vercel CLI creates to link a local copy to an account, is ignored by Git. The builder performs every deployment.
 
 ## Configuration and safety
 

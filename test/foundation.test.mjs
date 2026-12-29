@@ -279,11 +279,13 @@ test("verifies the foundation outside a git work tree", async () => {
       env: { ...process.env, GIT_CEILING_DIRECTORIES: workspace },
     });
   const sentrySource = await read("src/sentry.js");
-  const sentryFixtures = [
+  const hostConfig = await read("vercel.json");
+  const secretFixtures = [
+    ["vercel.json", hostConfig.replace("{", `{ "env": { "KEY": "${"sk_" + "live_fixture0000"}" },`), hostConfig, /forbidden credential marker in vercel\.json/],
     ["src/sentry.js", sentrySource.replace("userInfo: false", "userInfo: true"), sentrySource, /must turn off userInfo/],
     ["notes.md", `https://${"0a".repeat(16)}@o1.ingest.us.sentry.io/42\n`, "", /DSN must come from the environment, not notes\.md/],
   ];
-  for (const [file, bad, good, expected] of sentryFixtures) {
+  for (const [file, bad, good, expected] of secretFixtures) {
     await writeFile(path.join(workspace, file), bad);
     const rejected = verify();
     assert.notEqual(rejected.status, 0, file);

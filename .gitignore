@@ -15,6 +15,9 @@ convex/_generated/
 # Local Convex state
 .convex/
 
+# Local Vercel project link (account and project ids)
+.vercel/
+
 # Secrets and local environment (never commit)
 .env
 .env.*

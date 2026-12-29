@@ -210,7 +210,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 6 | Public redaction | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
 | 7 | Repository and secret checks | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
 | 8 | Privacy and terms | — | — | — | FP-045 |
-| 9 | Production check composition | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
+| 9 | Production check composition | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `test/host-configuration.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
 | 10 | Failure and rollback | `test/wake-result.test.mjs`, `test/sentry-wiring.test.mjs` | D-CNT | `npm test` | FP-046 |
 | 11 | Build Break handoff | — | — | — | FP-046 |
 | 12 | Public smoke rehearsal | — | — | — | FP-046 |
