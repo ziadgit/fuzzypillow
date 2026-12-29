@@ -14,6 +14,7 @@ import {
 import {
   deriveWorkOsPublicHandle,
   createWorkOsIdentityResolver,
+  workOsAccountStateReader,
 } from "../.artifacts/convex/workosIdentity.mjs";
 import {
   createWorkOsGateway,
@@ -285,6 +286,13 @@ test("matches recorded WorkOS SDK request vectors without network access", async
     requests[2].url,
     `https://api.workos.com/user_management/users/${subjectId}`,
   );
+});
+
+test("reads another principal's account state without a session or a request", async () => {
+  assert.equal(await workOsAccountStateReader({}, subjectId), "active");
+  for (const invalid of ["", "subject:owner", `${subjectId} `]) {
+    assert.equal(await workOsAccountStateReader({}, invalid), "inactive");
+  }
 });
 
 test("derives stable bounded handles only from accepted WorkOS identities", async () => {

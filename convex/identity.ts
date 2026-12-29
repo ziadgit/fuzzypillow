@@ -159,6 +159,28 @@ export const hasClosure = async (
   return closure !== null;
 };
 
+/** Reads another principal's account state on the server, without a session. */
+export type AccountStateReader = (
+  ctx: IdentityReadContext,
+  subjectId: string,
+) => Promise<ProviderIdentity["accountState"]>;
+
+/** Whether work may run for a principal who is not the caller. Fails closed. */
+export const isAccountActive = async (
+  ctx: IdentityReadContext,
+  readAccountState: AccountStateReader,
+  subjectId: string,
+): Promise<boolean> => {
+  if (!isBoundedSubject(subjectId) || (await hasClosure(ctx, subjectId))) {
+    return false;
+  }
+  try {
+    return (await readAccountState(ctx, subjectId)) === "active";
+  } catch {
+    return false;
+  }
+};
+
 export const resolveIdentity = async (
   ctx: IdentityReadContext,
   resolver: IdentityResolver,

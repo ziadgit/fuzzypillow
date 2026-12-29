@@ -126,6 +126,19 @@ type DeniedReason =
   | "wake_in_flight"
   | "no_eligible_candidates";
 
+/** Gates 2 to 6 without the moderation hold, which each trigger handles itself. */
+export type StandingWakeGates =
+  | {
+      outcome: "blocked";
+      reason:
+        | "agent_not_active"
+        | "wake_paused"
+        | "configuration_missing"
+        | "wake_in_flight"
+        | "action_cap_reached";
+    }
+  | { outcome: "open"; hasBudget: boolean };
+
 export type OwnerWakeClaimResult =
   | { outcome: "claimed"; runId: AgentRunId }
   | { outcome: "existing"; runId: AgentRunId }
@@ -202,6 +215,57 @@ const hasReachedDailyLimit = async (
   return actions.length === limit;
 };
 
+/** The run this agent already has under a request key, or null. */
+export const findRunByRequestKey = (
+  ctx: WakeQueryCtx,
+  agentId: AgentDocument["_id"],
+  requestKey: string,
+) =>
+  ctx.db
+    .query("agentRuns")
+    .withIndex("by_agentId_and_requestKey", (query) =>
+      query.eq("agentId", agentId).eq("requestKey", requestKey),
+    )
+    .unique();
+
+/**
+ * The gates owner and scheduled wakes share, in WK-01's order. Writes nothing.
+ * Budget capacity is read here but reported apart, because it blocks last.
+ */
+export const checkStandingWakeGates = async (
+  ctx: WakeQueryCtx,
+  agent: AgentDocument,
+  now: number,
+  providerReady: boolean,
+): Promise<StandingWakeGates> => {
+  if (agent.status !== "active") {
+    return { outcome: "blocked", reason: "agent_not_active" };
+  }
+  if ((await readModelControlState(ctx))?.globalPaused) {
+    return { outcome: "blocked", reason: "wake_paused" };
+  }
+
+  const budget = await checkWakeBudget(ctx, agent._id, now);
+  const dailyLimit = await readDailyActionLimit(ctx, agent);
+  const dayKey = periodKey("utc_day", now);
+  if (
+    !providerReady ||
+    (budget.outcome === "blocked" &&
+      budget.reason === "configuration_missing") ||
+    dailyLimit === undefined ||
+    dayKey === undefined
+  ) {
+    return { outcome: "blocked", reason: "configuration_missing" };
+  }
+  if (await hasUnfinishedRun(ctx, agent._id)) {
+    return { outcome: "blocked", reason: "wake_in_flight" };
+  }
+  if (await hasReachedDailyLimit(ctx, agent._id, dailyLimit, dayKey)) {
+    return { outcome: "blocked", reason: "action_cap_reached" };
+  }
+  return { outcome: "open", hasBudget: budget.outcome === "available" };
+};
+
 /**
  * Claim one owner wake (WK-01): run gates 1 to 8 in order, then write one
  * `claimed` run. It reserves nothing and builds no prompt. An over-bound shelf
@@ -230,12 +294,7 @@ export const claimOwnerWake = async (
     wakeLimits.MAX_REQUEST_KEY_CHARS,
   );
 
-  const existing = await ctx.db
-    .query("agentRuns")
-    .withIndex("by_agentId_and_requestKey", (query) =>
-      query.eq("agentId", agent._id).eq("requestKey", requestKey),
-    )
-    .unique();
+  const existing = await findRunByRequestKey(ctx, agent._id, requestKey);
   if (existing !== null) return { outcome: "existing", runId: existing._id };
 
   const runFields = {
@@ -273,34 +332,19 @@ export const claimOwnerWake = async (
       buildOwnerClaimPayload({ ...agent, displayName: "Held agent" }),
     );
   }
-  if (agent.status !== "active") return denied("agent_not_active");
-  if ((await readModelControlState(ctx))?.globalPaused) {
-    return denied("wake_paused");
-  }
 
-  // Read once: missing configuration blocks here, missing capacity blocks last.
-  const budget = await checkWakeBudget(ctx, agent._id, now);
-  const dailyLimit = await readDailyActionLimit(ctx, agent);
-  const dayKey = periodKey("utc_day", now);
-  if (
-    !providerReady ||
-    (budget.outcome === "blocked" &&
-      budget.reason === "configuration_missing") ||
-    dailyLimit === undefined ||
-    dayKey === undefined
-  ) {
-    return denied("configuration_missing");
+  const gates = await checkStandingWakeGates(ctx, agent, now, providerReady);
+  if (gates.outcome === "blocked" && gates.reason !== "action_cap_reached") {
+    return denied(gates.reason);
   }
-  if (await hasUnfinishedRun(ctx, agent._id)) return denied("wake_in_flight");
-
   const claimPayload = buildOwnerClaimPayload(agent);
-  if (await hasReachedDailyLimit(ctx, agent._id, dailyLimit, dayKey)) {
+  if (gates.outcome === "blocked") {
     return recordFailure("action_cap_reached", claimPayload);
   }
   const selection = await selectWakeCandidates(ctx, agent);
   if (selection.outcome === "blocked") return denied(selection.reason);
   const { candidateArticleIds } = selection;
-  if (budget.outcome === "blocked") {
+  if (!gates.hasBudget) {
     return recordFailure(
       "budget_unavailable",
       claimPayload,

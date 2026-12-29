@@ -1,4 +1,4 @@
-import type { IdentityResolver } from "./identity";
+import type { AccountStateReader, IdentityResolver } from "./identity";
 import { isWorkOsIssuer, isWorkOsUserId } from "./workosProtocol";
 import { readRuntimeWorkOsClientId } from "./workosRuntime";
 
@@ -53,3 +53,13 @@ export const createWorkOsIdentityResolver = (
 
 export const workOsIdentityResolver: IdentityResolver = (ctx) =>
   resolveWorkOsIdentity(ctx, readRuntimeWorkOsClientId());
+
+/**
+ * WorkOS keeps no inactive state that fuzzypillow stores, so a valid user id is
+ * active, as it is for a signed-in caller. Closure is checked separately. An
+ * account deleted only inside WorkOS is not seen here (SL-04).
+ */
+export const workOsAccountStateReader: AccountStateReader = async (
+  _ctx,
+  subjectId,
+) => (isWorkOsUserId(subjectId) ? "active" : "inactive");

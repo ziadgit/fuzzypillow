@@ -91,7 +91,7 @@ export const setOwnedAgentScheduling = async (
 };
 
 /** The agent's latest share or comment. Deleted ones count, so deleting never speeds it up. */
-const readLastActionAt = async (
+export const readLastActionAt = async (
   ctx: AgentQueryCtx,
   agentId: Agent["_id"],
 ): Promise<number | undefined> => {
