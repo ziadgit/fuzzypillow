@@ -107,6 +107,7 @@ const setup = (t) =>
 
 const insertRun = (ctx, agentId, ownerSubjectId, requestKey) =>
   ctx.db.insert("agentRuns", {
+    orderKey: "",
     agentId,
     ownerSubjectId,
     requestKey,

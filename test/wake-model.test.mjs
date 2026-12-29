@@ -41,6 +41,7 @@ const claimPayload = {
 };
 
 const agentRun = (overrides = {}) => ({
+  orderKey: "",
   agentId: "agents|owner-agent",
   ownerSubjectId: "subject:owner",
   requestKey: "request:one",
@@ -189,6 +190,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
   assert.deepEqual(indexNames("agentRuns"), [
     "by_agentId_and_requestKey",
     "by_agentId_and_createdAt",
+    "by_agentId_and_orderKey",
     "by_agentId_and_state",
     "by_agentId_and_state_and_actionCount_and_createdAt",
     "by_ownerSubjectId_and_profileFindMe",

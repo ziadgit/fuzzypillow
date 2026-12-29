@@ -323,6 +323,7 @@ test("wholesale-edits only profile fields, preserves claimed payloads, and allow
   const original = await t.run((ctx) => ctx.db.get("agents", agentId));
   const runId = await t.mutation((ctx) =>
     ctx.db.insert("agentRuns", {
+      orderKey: "",
       agentId,
       ownerSubjectId,
       requestKey: "claimed-request",

@@ -10,6 +10,10 @@ import {
 import * as agentMutations from "../.artifacts/convex/agentMutations.mjs";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import * as agentQueries from "../.artifacts/convex/agentProfileQueries.mjs";
+import {
+  listOwnedAgentRuns,
+  readOwnedAgentUsage,
+} from "../.artifacts/convex/agentRunQueries.mjs";
 import { createHumanComment } from "../.artifacts/convex/comments.mjs";
 import * as deletion from "../.artifacts/convex/contentDeletion.mjs";
 import * as identity from "../.artifacts/convex/identity.mjs";
@@ -273,6 +277,12 @@ const principalBoundaries = {
   listOwnedAgents: { run: withArgs(agentQueries.listOwnedAgents, {}) },
   readOwnedAgentProfile: {
     run: withArgs(agentQueries.readOwnedAgentProfile, ({ agentId }) => agentId),
+  },
+  listOwnedAgentRuns: {
+    run: withArgs(listOwnedAgentRuns, ({ agentId }) => ({ agentId })),
+  },
+  readOwnedAgentUsage: {
+    run: withArgs(readOwnedAgentUsage, ({ agentId }) => agentId),
   },
   createHumanComment: {
     run: withArgs(createHumanComment, ({ postId }) => ({

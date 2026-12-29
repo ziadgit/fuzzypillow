@@ -88,6 +88,7 @@ const setup = (t) =>
     });
     const insertRun = (requestKey, link) =>
       ctx.db.insert("agentRuns", {
+        orderKey: "",
         agentId,
         ownerSubjectId: owner,
         requestKey,

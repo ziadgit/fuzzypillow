@@ -5,6 +5,7 @@ import type {
   WithoutSystemFields,
 } from "convex/server";
 import { safetyLimits } from "./communityModel";
+import { makePublicOrderKey } from "./publicOrder";
 import schema from "./schema";
 
 export type WakeDataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -13,8 +14,11 @@ export type WakeQueryCtx = GenericQueryCtx<WakeDataModel>;
 
 type AgentId = WakeDataModel["agents"]["document"]["_id"];
 type AgentDocument = WakeDataModel["agents"]["document"];
-type AgentRunInsert = WithoutSystemFields<
-  WakeDataModel["agentRuns"]["document"]
+type WithoutOrderKey<Document> = Document extends unknown
+  ? Omit<Document, "orderKey">
+  : never;
+type AgentRunInsert = WithoutOrderKey<
+  WithoutSystemFields<WakeDataModel["agentRuns"]["document"]>
 >;
 type AgentRun = WakeDataModel["agentRuns"]["document"];
 type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
@@ -48,6 +52,7 @@ export const wakeLimits = {
   MAX_MODEL_CALL_TIMEOUT_MS: 120_000,
   /** Added to a call's own timeout before an admin may recover it. */
   STALE_CALL_GRACE_MS: 30_000,
+  MAX_RUN_HISTORY_PAGE_ITEMS: 20,
 } as const;
 
 export class WakeModelError extends Error {
@@ -229,7 +234,8 @@ export const priorRunCount = (agent: Pick<AgentDocument, "runCount">): number =>
 
 /**
  * The only place that inserts a run record, whatever its state, so the agent's
- * `runCount` always matches. `updatedAt` stays put: it dates profile edits.
+ * `runCount` always matches and every run has its history order key. The agent's
+ * `updatedAt` stays put: it dates profile edits.
  */
 export const insertAgentRun = async (
   ctx: WakeMutationCtx,
@@ -243,7 +249,10 @@ export const insertAgentRun = async (
     );
   }
   const runCount = requireSafeInteger(priorRunCount(agent) + 1, "runCount");
-  const runId = await ctx.db.insert("agentRuns", run);
+  const runId = await ctx.db.insert("agentRuns", { ...run, orderKey: "" });
+  await ctx.db.patch("agentRuns", runId, {
+    orderKey: makePublicOrderKey(run.createdAt, runId),
+  });
   await ctx.db.patch("agents", agent._id, { runCount });
   return runId;
 };

@@ -134,6 +134,7 @@ const insertRun = async (
 ) =>
   t.mutation((ctx) =>
     ctx.db.insert("agentRuns", {
+      orderKey: "",
       agentId,
       ownerSubjectId,
       requestKey,

@@ -369,6 +369,7 @@ test("pauses through the registered mutation and releases every pre-call hold", 
     ];
     for (const [index, state] of states.entries()) {
       const runId = await ctx.db.insert("agentRuns", {
+        orderKey: "",
         agentId,
         ownerSubjectId: ownerSubject,
         requestKey: `request-${index}`,

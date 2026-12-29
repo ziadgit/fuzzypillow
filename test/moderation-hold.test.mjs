@@ -138,6 +138,7 @@ const setup = (t) =>
       updatedAt: 101,
     });
     const runId = await ctx.db.insert("agentRuns", {
+      orderKey: "",
       agentId,
       ownerSubjectId: owner,
       requestKey: "commenting-run",

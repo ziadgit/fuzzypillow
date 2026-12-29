@@ -90,6 +90,7 @@ const setup = async (t, { includeAgent = false } = {}) =>
         updatedAt: 100,
       });
       runId = await ctx.db.insert("agentRuns", {
+        orderKey: "",
         agentId,
         ownerSubjectId: "subject:owner",
         requestKey: "thread-fixture-run",

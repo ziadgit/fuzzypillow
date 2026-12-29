@@ -116,6 +116,7 @@ export const claimPayloadDocument = v.object({
 });
 
 const agentRunFields = {
+  orderKey: v.string(),
   agentId: v.id("agents"),
   ownerSubjectId: v.string(),
   requestKey: v.string(),

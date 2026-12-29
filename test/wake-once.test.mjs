@@ -234,7 +234,7 @@ const assertCalls = async (t, expected) => {
   });
 };
 
-test("only wakeOnce is public, and it accepts no owner or capability field", () => {
+test("wakeOnce is the only public write, and it accepts no owner or capability field", () => {
   assert.equal(wakeBrowser.wakeOnce.isPublic, true);
   assert.equal(wakeBrowser.wakeOnce.isMutation, true);
   assert.deepEqual(

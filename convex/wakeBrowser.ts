@@ -2,8 +2,16 @@ import {
   internalActionGeneric,
   internalMutationGeneric,
   mutationGeneric,
+  queryGeneric,
 } from "convex/server";
 import { v } from "convex/values";
+import type { AgentQueryCtx } from "./agentProfileQueries";
+import {
+  listOwnedAgentRuns,
+  ownedAgentRunsReturnsValidator,
+  ownedAgentUsageReturnsValidator,
+  readOwnedAgentUsage,
+} from "./agentRunQueries";
 import { readLiveModelProvider } from "./modelProvider";
 import type { WakeMutationCtx } from "./wakeModel";
 import {
@@ -73,6 +81,36 @@ export const wakeOnce = mutationGeneric({
     }),
   ),
   handler: createWakeOnceHandler(workOsIdentityResolver, readLiveModelProvider),
+});
+
+/** Owner-private run history, newest first. */
+export const myAgentRuns = queryGeneric({
+  // The boundary returns the typed error for a malformed cursor or limit.
+  args: {
+    agentId: v.string(),
+    cursor: v.optional(v.any()),
+    limit: v.optional(v.any()),
+  },
+  returns: ownedAgentRunsReturnsValidator,
+  handler: async (ctx, args) =>
+    listOwnedAgentRuns(
+      ctx as unknown as AgentQueryCtx,
+      workOsIdentityResolver,
+      args,
+    ),
+});
+
+/** Owner-private usage of one agent's current-period account. */
+export const myAgentUsage = queryGeneric({
+  args: { agentId: v.string() },
+  returns: ownedAgentUsageReturnsValidator,
+  handler: async (ctx, args) =>
+    readOwnedAgentUsage(
+      ctx as unknown as AgentQueryCtx,
+      workOsIdentityResolver,
+      args.agentId,
+      Date.now(),
+    ),
 });
 
 export const driveWakeInternal = internalActionGeneric({

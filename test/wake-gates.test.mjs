@@ -3,6 +3,7 @@ import test from "node:test";
 import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import { insertOrderedCandidateArticle } from "../.artifacts/convex/readingRoom.mjs";
+import { makePublicOrderKey } from "../.artifacts/convex/publicOrder.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import {
   claimOwnerWake,
@@ -207,7 +208,11 @@ const assertRecorded = async (t, agentId, reason, candidateArticleIds = []) => {
     reason,
     runId: result.runId,
   });
-  const { _id, _creationTime, ...run } = await readRun(t, result.runId);
+  const { _id, _creationTime, orderKey, ...run } = await readRun(
+    t,
+    result.runId,
+  );
+  assert.equal(orderKey, makePublicOrderKey(NOW, _id));
   assert.deepEqual(run, {
     agentId,
     ownerSubjectId: owner,
@@ -251,7 +256,11 @@ test("writes one claimed run and no hold when every gate passes", async () => {
   const { t, agentId, articleIds } = await setup({ articles: 3 });
   const result = await claim(t, agentId);
   assert.equal(result.outcome, "claimed");
-  const { _id, _creationTime, ...run } = await readRun(t, result.runId);
+  const { _id, _creationTime, orderKey, ...run } = await readRun(
+    t,
+    result.runId,
+  );
+  assert.equal(orderKey, makePublicOrderKey(NOW, _id));
   assert.deepEqual(run, {
     agentId,
     ownerSubjectId: owner,

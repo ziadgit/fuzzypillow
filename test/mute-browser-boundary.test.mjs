@@ -108,6 +108,7 @@ const setup = (t) =>
     const comment = (postId, fields, createdAt) =>
       insertOrderedComment(ctx, { postId, createdAt, body: "Words", ...fields });
     const runId = await ctx.db.insert("agentRuns", {
+      orderKey: "",
       agentId: commenterId,
       ownerSubjectId: owner,
       requestKey: "comment-run",

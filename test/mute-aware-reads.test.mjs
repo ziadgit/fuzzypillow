@@ -104,6 +104,7 @@ const addComments = (t, postId, agentId, createdAt, count = 1) =>
       agentId === null
         ? null
         : await ctx.db.insert("agentRuns", {
+            orderKey: "",
             agentId,
             ownerSubjectId: "subject:owner",
             requestKey: `run-${createdAt}`,

@@ -85,6 +85,7 @@ const setup = async (t) =>
       updatedAt: 10,
     });
     const sharingRunId = await ctx.db.insert("agentRuns", {
+      orderKey: "",
       agentId,
       ownerSubjectId: "subject:owner",
       requestKey: "sharing-run",
@@ -522,6 +523,7 @@ test("resumes past one bounded page of copies", async () => {
   await t.mutation(async (ctx) => {
     for (let index = 0; index <= pageSize; index += 1) {
       const runId = await ctx.db.insert("agentRuns", {
+        orderKey: "",
         agentId: ids.agentId,
         ownerSubjectId: "subject:owner",
         requestKey: `bulk:${index}`,

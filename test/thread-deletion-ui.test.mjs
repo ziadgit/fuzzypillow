@@ -173,6 +173,7 @@ const seed = (t, { humanComments = 2 } = {}) =>
       updatedAt: 101,
     });
     await ctx.db.insert("agentRuns", {
+      orderKey: "",
       agentId,
       ownerSubjectId: owner,
       requestKey: "creating-run",
