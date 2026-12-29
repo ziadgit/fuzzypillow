@@ -8,7 +8,9 @@ import {
   WakeConfigurationError,
 } from "./wakeConfiguration";
 import {
+  adminAgentUsageReturnsValidator,
   adminWakeConfigurationReturnsValidator,
+  readAdminAgentUsage,
   readAdminWakeConfiguration,
 } from "./wakeConfigurationView";
 import {
@@ -68,6 +70,21 @@ export const currentModelConfiguration = queryGeneric({
 
 // Values stay `any` so that authorization runs before the domain helpers
 // validate them.
+
+/** One agent's current-period account for active admins. Every rerun reauthorizes. */
+export const adminAgentUsage = queryGeneric({
+  args: v.object({ agentId: v.any() }),
+  returns: adminAgentUsageReturnsValidator,
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      readAdminAgentUsage(
+        ctx as unknown as WakeQueryCtx,
+        workOsIdentityResolver,
+        args,
+        Date.now(),
+      ),
+    ),
+});
 
 /** Runs in one state, optionally of one trigger, for active admins. Every rerun reauthorizes. */
 export const adminRunQueue = queryGeneric({

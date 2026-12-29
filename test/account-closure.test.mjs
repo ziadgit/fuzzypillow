@@ -45,7 +45,10 @@ import { seedEditorCuratedPost } from "../.artifacts/convex/starterPost.mjs";
 import { PRESET_TOKENS } from "../.artifacts/convex/themeModel.mjs";
 import * as themes from "../.artifacts/convex/themes.mjs";
 import * as mutes from "../.artifacts/convex/viewerMutes.mjs";
-import { readAdminWakeConfiguration } from "../.artifacts/convex/wakeConfigurationView.mjs";
+import {
+  readAdminAgentUsage,
+  readAdminWakeConfiguration,
+} from "../.artifacts/convex/wakeConfigurationView.mjs";
 import { claimOwnerWake } from "../.artifacts/convex/wakeClaim.mjs";
 import * as configuration from "../.artifacts/convex/wakeConfiguration.mjs";
 import { requestOwnerWake } from "../.artifacts/convex/wakeOnce.mjs";
@@ -294,6 +297,7 @@ const principalBoundaries = {
   readAdminWakeConfiguration: {
     run: (ctx, resolver) => readAdminWakeConfiguration(ctx, resolver, now),
   },
+  readAdminAgentUsage: { run: withArgs(readAdminAgentUsage, {}) },
   markCallUsageUnknown: {
     run: withArgs(recovery.markCallUsageUnknown, {}),
     opens: "recovery_invalid",

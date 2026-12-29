@@ -279,7 +279,10 @@ export const setAdminModelPause = async (
   return { globalPaused: paused };
 };
 
-const readUndeletedAgent = async (ctx: WakeMutationCtx, rawAgentId: unknown) => {
+export const readUndeletedAgent = async (
+  ctx: WakeQueryCtx,
+  rawAgentId: unknown,
+) => {
   const agentId =
     typeof rawAgentId === "string"
       ? ctx.db.normalizeId("agents", rawAgentId)

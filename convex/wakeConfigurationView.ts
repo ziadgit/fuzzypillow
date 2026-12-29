@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { IdentityResolver } from "./identity";
 import { readModelConfiguration, readWakeBudget } from "./wakeBudget";
-import { requireOperator } from "./wakeConfiguration";
+import { readUndeletedAgent, requireOperator } from "./wakeConfiguration";
 import {
   assertLedgerUnits,
   readModelControlState,
@@ -48,6 +48,11 @@ export type AdminWakeConfiguration = {
   hasMoreBreachedAccounts: boolean;
 };
 
+export type AdminAgentUsage =
+  | { state: "agent_missing" }
+  | { state: "configuration_missing" }
+  | { state: "available"; agentId: Agent["_id"]; usage: AccountUsage };
+
 const accountUsage = {
   periodKey: v.string(),
   currency: v.string(),
@@ -81,6 +86,16 @@ export const adminWakeConfigurationReturnsValidator = v.object({
   hasMoreBreachedAccounts: v.boolean(),
 });
 
+export const adminAgentUsageReturnsValidator = v.union(
+  v.object({ state: v.literal("agent_missing") }),
+  v.object({ state: v.literal("configuration_missing") }),
+  v.object({
+    state: v.literal("available"),
+    agentId: v.id("agents"),
+    usage: v.object(accountUsage),
+  }),
+);
+
 const projectConfiguration = ({
   _id,
   _creationTime,
@@ -108,26 +123,37 @@ const projectAccount = (account: UsageAccount): AccountUsage => {
   };
 };
 
-/** Before the period's first account exists, this shows the one it would create. */
-const readGlobalUsage = async (
+/**
+ * One account in the current period, global when no agent is named. Before the
+ * account exists, this shows the one it would create.
+ */
+const readCurrentUsage = async (
   ctx: WakeQueryCtx,
   now: number,
+  agentId?: Agent["_id"],
 ): Promise<AccountUsage | null> => {
   const budget = await readWakeBudget(ctx, now);
   if (budget === undefined) return null;
   const { configuration, periodKey } = budget;
-  const account = await ctx.db
-    .query("usageAccounts")
-    .withIndex("by_scope_and_periodKey", (query) =>
-      query.eq("scope", "global").eq("periodKey", periodKey),
-    )
-    .unique();
+  const accounts = ctx.db.query("usageAccounts");
+  const account = await (
+    agentId === undefined
+      ? accounts.withIndex("by_scope_and_periodKey", (query) =>
+          query.eq("scope", "global").eq("periodKey", periodKey),
+        )
+      : accounts.withIndex("by_agentId_and_periodKey", (query) =>
+          query.eq("agentId", agentId).eq("periodKey", periodKey),
+        )
+  ).unique();
   if (account !== null) return projectAccount(account);
   return {
     periodKey,
     currency: configuration.currency,
     minorUnitScale: configuration.minorUnitScale,
-    hardLimitUnits: configuration.globalHardLimitUnitsPerPeriod,
+    hardLimitUnits:
+      agentId === undefined
+        ? configuration.globalHardLimitUnitsPerPeriod
+        : configuration.perAgentHardLimitUnitsPerPeriod,
     reservedUnits: 0,
     settledUnits: 0,
     committedUnits: 0,
@@ -172,7 +198,7 @@ export const readAdminWakeConfiguration = async (
     globalPaused: control?.globalPaused ?? false,
     configuration:
       configuration === null ? null : projectConfiguration(configuration),
-    globalUsage: await readGlobalUsage(ctx, now),
+    globalUsage: await readCurrentUsage(ctx, now),
     breachedAccounts: await Promise.all(
       breached
         .slice(0, wakeLimits.MAX_BREACHED_ACCOUNTS)
@@ -180,4 +206,20 @@ export const readAdminWakeConfiguration = async (
     ),
     hasMoreBreachedAccounts: breached.length > wakeLimits.MAX_BREACHED_ACCOUNTS,
   };
+};
+
+/** One agent's current-period account (WK-17), breached or not. */
+export const readAdminAgentUsage = async (
+  ctx: WakeQueryCtx,
+  resolver: IdentityResolver,
+  args: { agentId?: unknown },
+  now: number,
+): Promise<AdminAgentUsage> => {
+  await requireOperator(ctx, resolver);
+  const agent = await readUndeletedAgent(ctx, args.agentId);
+  if (agent === null) return { state: "agent_missing" };
+  const usage = await readCurrentUsage(ctx, now, agent._id);
+  return usage === null
+    ? { state: "configuration_missing" }
+    : { state: "available", agentId: agent._id, usage };
 };

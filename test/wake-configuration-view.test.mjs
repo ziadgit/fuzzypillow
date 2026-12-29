@@ -7,7 +7,10 @@ import schema from "../.artifacts/convex/schema.mjs";
 import * as wakeAdminBrowser from "../.artifacts/convex/wakeAdminBrowser.mjs";
 import { pacingLimits } from "../.artifacts/convex/pacingLimits.mjs";
 import { reserveWakeBudget } from "../.artifacts/convex/wakeBudget.mjs";
-import { readAdminWakeConfiguration } from "../.artifacts/convex/wakeConfigurationView.mjs";
+import {
+  readAdminAgentUsage,
+  readAdminWakeConfiguration,
+} from "../.artifacts/convex/wakeConfigurationView.mjs";
 import {
   insertClaimedAgentRun,
   wakeLimits,
@@ -78,9 +81,13 @@ const usage = (overrides = {}) => ({
 const viewReference = makeFunctionReference(
   "wakeAdminBrowser:currentModelConfiguration",
 );
+const agentReference = makeFunctionReference(
+  "wakeAdminBrowser:adminAgentUsage",
+);
 const as = (t, subject, tokenIssuer = issuer) =>
   t.withIdentity({ issuer: tokenIssuer, subject });
 const read = (caller) => caller.query(viewReference, {});
+const readAgent = (caller, agentId) => caller.query(agentReference, { agentId });
 const mutate = (t, name, args) =>
   as(t, adminId).mutation(
     makeFunctionReference(`wakeAdminBrowser:${name}`),
@@ -91,6 +98,15 @@ const readAt = (t, now = NOW) =>
     readAdminWakeConfiguration(
       ctx,
       async () => ({ subjectId: adminId, accountState: "active" }),
+      now,
+    ),
+  );
+const readAgentAt = (t, agentId, now = NOW) =>
+  t.run((ctx) =>
+    readAdminAgentUsage(
+      ctx,
+      async () => ({ subjectId: adminId, accountState: "active" }),
+      { agentId },
       now,
     ),
   );
@@ -419,4 +435,142 @@ test("two admins see the same changes until one is revoked", async () => {
   });
   assert.deepEqual(await failure(read(as(t, secondAdminId))), DENIED);
   assert.equal((await read(as(t, adminId))).globalPaused, true);
+});
+
+test("shows one agent's account before and after it exists", async () => {
+  const { t, agentId } = await setup({});
+  const otherId = await addAgent(t, "Other Reader");
+  const available = (id, overrides) => ({
+    state: "available",
+    agentId: id,
+    usage: usage({ hardLimitUnits: 1500, ...overrides }),
+  });
+  assert.deepEqual(await readAgentAt(t, agentId), available(agentId));
+
+  const first = await reserve(t, agentId);
+  await reserve(t, agentId);
+  await settle(t, first, { inputTokens: 1_000, outputTokens: 500 });
+  const spent = {
+    reservedUnits: WORST,
+    settledUnits: 2,
+    committedUnits: WORST + 2,
+  };
+  assert.deepEqual(await readAgentAt(t, agentId), available(agentId, spent));
+  assert.deepEqual(await readAgentAt(t, otherId), available(otherId));
+  assert.deepEqual(
+    await readAgentAt(t, agentId, NOW + DAY),
+    available(agentId, { periodKey: "2026-12-29" }),
+  );
+
+  // An existing account keeps its own limit when the configured one changes.
+  await mutate(t, "configureModel", {
+    ...settings,
+    perAgentHardLimitUnitsPerPeriod: 2000,
+  });
+  assert.deepEqual(await readAgentAt(t, agentId), available(agentId, spent));
+  assert.deepEqual(
+    await readAgentAt(t, otherId),
+    available(otherId, { hardLimitUnits: 2000 }),
+  );
+});
+
+test("shows a breached agent account with its overspend", async () => {
+  const { t, agentId } = await setup({
+    perAgentHardLimitUnitsPerPeriod: OVER_UNITS - 1,
+  });
+  await settle(t, await reserve(t, agentId));
+  assert.deepEqual((await readAgentAt(t, agentId)).usage, {
+    ...usage({
+      hardLimitUnits: OVER_UNITS - 1,
+      settledUnits: OVER_UNITS,
+      committedUnits: OVER_UNITS,
+      breached: true,
+    }),
+    overspendUnits: OVER_UNITS - WORST,
+  });
+});
+
+test("names a missing agent and a missing configuration", async () => {
+  for (const overrides of [undefined, {}]) {
+    const { t, agentId } = await setup(overrides);
+    const admin = as(t, adminId);
+    assert.equal(
+      (await readAgent(admin, agentId)).state,
+      overrides === undefined ? "configuration_missing" : "available",
+    );
+    const removedId = await addAgent(t, "Removed Reader");
+    await t.mutation((ctx) => ctx.db.delete("agents", removedId));
+    await t.mutation((ctx) =>
+      ctx.db.patch("agents", agentId, { status: "deleted" }),
+    );
+    for (const missing of [agentId, removedId, "not-an-id", "", 7, null]) {
+      assert.deepEqual(await readAgent(admin, missing), {
+        state: "agent_missing",
+      });
+    }
+  }
+
+  const { t, agentId } = await setup({});
+  await t.mutation(async (ctx) => {
+    const stored = await ctx.db.query("modelConfiguration").unique();
+    await ctx.db.patch("modelConfiguration", stored._id, {
+      maxInputTokensPerCall: 0,
+    });
+  });
+  assert.deepEqual(await readAgentAt(t, agentId), {
+    state: "configuration_missing",
+  });
+});
+
+test("an agent's account carries no profile text, principal, or secret", async () => {
+  const { t, agentId } = await setup({});
+  const secret = "sk-" + "or-fixture-000";
+  const original = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = secret;
+  try {
+    await reserve(t, agentId, Date.now());
+    const view = await readAgent(as(t, adminId), agentId);
+    assert.deepEqual(Object.keys(view).sort(), ["agentId", "state", "usage"]);
+    assert.deepEqual(Object.keys(view.usage).sort(), Object.keys(usage()).sort());
+    const frame = JSON.stringify(view);
+    for (const hidden of [secret, PRIVATE, owner, adminId, clientId]) {
+      assert.equal(frame.includes(hidden), false, hidden);
+    }
+  } finally {
+    if (original === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = original;
+  }
+});
+
+test("denies an agent's account to every non-admin alike", async () => {
+  for (const overrides of [undefined, {}]) {
+    const { t, agentId } = await setup(overrides);
+    for (const caller of [
+      t,
+      as(t, owner),
+      as(t, revokedId),
+      as(t, adminId, "https://example.com/other-issuer"),
+    ]) {
+      for (const target of [agentId, "not-an-id"]) {
+        assert.deepEqual(await failure(readAgent(caller, target)), DENIED);
+      }
+    }
+  }
+});
+
+test("a revoked admin stops receiving an agent's account", async () => {
+  const { t, agentId } = await setup({});
+  const second = as(t, secondAdminId);
+  assert.equal((await readAgent(second, agentId)).state, "available");
+  await t.mutation(async (ctx) => {
+    const grants = await ctx.db.query("principalRoles").take(10);
+    const grant = grants.find(({ subjectId }) => subjectId === secondAdminId);
+    await ctx.db.patch("principalRoles", grant._id, {
+      state: "revoked",
+      revokedAt: 3,
+      revokedBy: adminId,
+    });
+  });
+  assert.deepEqual(await failure(readAgent(second, agentId)), DENIED);
+  assert.equal((await readAgent(as(t, adminId), agentId)).state, "available");
 });
