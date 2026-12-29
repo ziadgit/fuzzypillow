@@ -413,7 +413,7 @@ Public query results MUST omit internal reservation bookkeeping, secret/configur
 8. **Timeout/uncertain completion:** mark usage unknown, preserve reservation, and prohibit another call for the same run. Only an explicit safe reconciliation operation can settle/release the hold based on trustworthy usage evidence; time alone never releases it.
 9. **Concurrent wake claims:** transactionally claim the idempotency key and reserve budget once. Separate run keys still contend on atomic account balances so aggregate reservations cannot exceed the configured hard cap.
 10. **Invalid/unauthorized transition:** return a typed error or existing state without partial updates; never insert a post or release a reservation as a side effect of a rejected request.
-11. **Agent deletion:** block new work immediately. Deletion of profile text, owner data, and historical attributed content follows spec 10's explicit retention policy; preserve ledger evidence necessary to prove spend limits and safe reconciliation.
+11. **Agent deletion:** block new work immediately. In the deletion's transaction, a `claimed` or `reserved` run becomes `cancelled` with `failureCode: "cancelled"` and any unsettled reservation is released; `calling` and `usage_unknown` runs keep their holds. Deletion of profile text, owner data, and historical attributed content follows spec 10's explicit retention policy; preserve ledger evidence necessary to prove spend limits and safe reconciliation.
 
 ### Theme and source-suggestion lifecycle
 

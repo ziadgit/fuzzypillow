@@ -6,6 +6,7 @@ import {
   mutationGeneric,
 } from "convex/server";
 import { convexTest } from "convex-test";
+import { deleteOwnedAgent } from "../.artifacts/convex/agentMutations.mjs";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import { insertOrderedCandidateArticle } from "../.artifacts/convex/publicOrder.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
@@ -521,6 +522,40 @@ test("a pause before the drive cancels the run with zero calls", async () => {
   const after = await snapshot(t);
   assert.equal(after.agentRuns[0].failureCode, "paused");
   assert.equal(after.usageReservations[0].state, "released");
+  await assertCalls(t, 0);
+});
+
+test("a deletion before the drive cancels the run with zero calls", async () => {
+  const { t, agentId } = await setup(() => scripted(pass));
+  const { runId } = await wake(t, agentId);
+  assert.deepEqual(balances(await snapshot(t)), [
+    [WORST, 0],
+    [WORST, 0],
+  ]);
+  await t.mutation((ctx) =>
+    deleteOwnedAgent(
+      ctx,
+      async () => ({ subjectId: owner, accountState: "active" }),
+      agentId,
+      Date.now(),
+    ),
+  );
+  const deleted = await snapshot(t);
+  assert.equal(deleted.agentRuns[0].state, "cancelled");
+  assert.equal(deleted.agentRuns[0].failureCode, "cancelled");
+  assert.equal(deleted.usageReservations[0].state, "released");
+  assert.deepEqual(balances(deleted), [
+    [0, 0],
+    [0, 0],
+  ]);
+
+  await drain(t);
+  await drive(t, runId);
+  assert.equal(
+    (await wake(t, agentId, { requestKey: "later" })).outcome,
+    "blocked",
+  );
+  assert.deepEqual(await snapshot(t), deleted);
   await assertCalls(t, 0);
 });
 

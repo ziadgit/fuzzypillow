@@ -612,6 +612,102 @@ test("deletes terminally without cascading and retains historical attribution", 
   assert.ok(reservationId);
 });
 
+test("deletion cancels pre-call runs and keeps every hold that reached a call", async () => {
+  for (const status of ["active", "paused"]) {
+    const t = makeTest();
+    const agentId = await insertAgent(t, { status });
+    const otherAgentId = await insertAgent(t);
+    const reservedUnits = 4 + 6 + 7 + 8;
+    const accountIds = [
+      await insertAccount(t, { scope: "global", reservedUnits }),
+      await insertAccount(t, { scope: "agent", agentId, reservedUnits }),
+    ];
+    const addRun = async (state, units, id = agentId) => {
+      const runId = await insertRun(t, id, {
+        state,
+        requestKey: `${state}-${id}`,
+        modelCallCount: state === "calling" || state === "usage_unknown" ? 1 : 0,
+      });
+      const reservationId =
+        units === undefined
+          ? undefined
+          : await attachReservation(t, runId, accountIds, units);
+      return { runId, reservationId };
+    };
+    const claimed = await addRun("claimed");
+    const reserved = await addRun("reserved", 4);
+    const calling = await addRun("calling", 6);
+    const unknown = await addRun("usage_unknown", 7);
+    await t.mutation((ctx) =>
+      ctx.db.patch("usageReservations", unknown.reservationId, {
+        state: "unknown",
+      }),
+    );
+    const passed = await addRun("passed");
+    const otherReserved = await addRun("reserved", 8, otherAgentId);
+    const read = ({ runId, reservationId }) =>
+      t.run(async (ctx) => ({
+        run: await ctx.db.get("agentRuns", runId),
+        reservation:
+          reservationId === undefined
+            ? null
+            : await ctx.db.get("usageReservations", reservationId),
+      }));
+    const kept = [calling, unknown, passed, otherReserved];
+    const keptBefore = await Promise.all(kept.map(read));
+
+    assert.deepEqual(await removeAgent(t, agentId), { status: "deleted" });
+
+    for (const entry of [claimed, reserved]) {
+      const { run } = await read(entry);
+      assert.equal(run.state, "cancelled");
+      assert.equal(run.failureCode, "cancelled");
+      assert.equal(run.finishedAt, now);
+      assert.equal(run.modelCallCount, 0);
+      assert.equal(run.actionCount, 0);
+    }
+    const { reservation } = await read(reserved);
+    assert.equal(reservation.state, "released");
+    assert.equal(reservation.reservedUnits, 4);
+    assert.deepEqual(await Promise.all(kept.map(read)), keptBefore);
+    for (const accountId of accountIds) {
+      const account = await t.run((ctx) =>
+        ctx.db.get("usageAccounts", accountId),
+      );
+      assert.equal(account.reservedUnits, reservedUnits - 4);
+      assert.equal(account.settledUnits, 0);
+    }
+  }
+  assert.deepEqual(getCounters(), {
+    modelCalls: 0,
+    sourceFetches: 0,
+    meteredRequests: 0,
+  });
+});
+
+test("rolls back a deletion when a held reservation cannot be released", async () => {
+  const t = makeTest();
+  const agentId = await insertAgent(t);
+  const accountIds = [
+    await insertAccount(t, { scope: "global", reservedUnits: 1 }),
+    await insertAccount(t, { scope: "agent", agentId, reservedUnits: 1 }),
+  ];
+  await insertRun(t, agentId, { requestKey: "claimed" });
+  const runId = await insertRun(t, agentId, { state: "reserved" });
+  await attachReservation(t, runId, accountIds, 4);
+  const read = () =>
+    t.run(async (ctx) => ({
+      agents: await ctx.db.query("agents").take(10),
+      runs: await ctx.db.query("agentRuns").take(10),
+      reservations: await ctx.db.query("usageReservations").take(10),
+      accounts: await ctx.db.query("usageAccounts").take(10),
+    }));
+  const before = await read();
+
+  await expectCode(removeAgent(t, agentId), "reservation_account_underflow");
+  assert.deepEqual(await read(), before);
+});
+
 test("keeps the lifecycle boundary local, indexed, and call-free", async () => {
   const agentSource = await readFile(
     new URL("../convex/agentMutations.ts", import.meta.url),

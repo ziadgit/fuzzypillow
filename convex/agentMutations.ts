@@ -224,6 +224,7 @@ const cancelOwnedPreCallRun = async (
 const cancelPreCallRuns = async (
   ctx: AgentMutationCtx,
   agent: AgentDocument,
+  failureCode: "paused" | "cancelled",
   now: number,
 ): Promise<void> => {
   for (const state of ["claimed", "reserved"] as const) {
@@ -233,7 +234,7 @@ const cancelPreCallRuns = async (
         query.eq("agentId", agent._id).eq("state", state),
       );
     for await (const run of runs) {
-      await cancelOwnedPreCallRun(ctx, agent, run, "paused", now);
+      await cancelOwnedPreCallRun(ctx, agent, run, failureCode, now);
     }
   }
 };
@@ -314,11 +315,14 @@ export const setOwnedAgentActive = async (
     status: "paused",
     updatedAt: now,
   });
-  await cancelPreCallRuns(ctx, agent, now);
+  await cancelPreCallRuns(ctx, agent, "paused", now);
   return { status: "paused" };
 };
 
-/** Delete an owned agent without cascading to attributed content or audit evidence. */
+/**
+ * Delete an owned agent and cancel its pre-call runs, releasing their holds.
+ * Attributed content, ledger rows, and runs that reached a call are kept.
+ */
 export const deleteOwnedAgent = async (
   ctx: AgentMutationCtx,
   resolver: IdentityResolver,
@@ -333,5 +337,6 @@ export const deleteOwnedAgent = async (
     updatedAt: now,
     deletedAt: now,
   });
+  await cancelPreCallRuns(ctx, agent, "cancelled", now);
   return { status: "deleted" };
 };
