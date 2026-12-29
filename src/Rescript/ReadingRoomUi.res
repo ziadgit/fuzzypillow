@@ -155,6 +155,7 @@ let mountReadingRoom = (
   ~accountDeletionSource: option<AccountDeletionSource.accountDeletionSource>=None,
   ~abusePolicySource: option<AbusePolicySource.abusePolicySource>=None,
   ~wakeSource: option<WakeSource.wakeSource>=None,
+  ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -220,6 +221,7 @@ let mountReadingRoom = (
   let retry = makeChild("button", "Retry loading")
   retry->setAttribute("type", "button")
   setHidden(retry, true)
+  let openThread: ref<(string, option<ReadingRoomDomain.feedItem>) => unit> = ref((_, _) => ())
   let agentManagementHandle: ref<option<AgentManagementUi.agentManagementHandle>> = ref(None)
   let mutes =
     muteSource->Option.map(muteBoundary =>
@@ -239,9 +241,17 @@ let mountReadingRoom = (
   switch agentSource {
   | Some(agentBoundary) =>
     let agentHost = document->createElement("div")
+    let onOpenPost = postId => openThread.contents(postId, None)
     root->appendChild(agentHost)
     agentManagementHandle := Some(
-      AgentManagementUi.mountAgentManagement(agentHost, agentBoundary, source, ~wakeSource),
+      AgentManagementUi.mountAgentManagement(
+        agentHost,
+        agentBoundary,
+        source,
+        ~wakeHistorySource,
+        ~onOpenPost,
+        ~wakeSource,
+      ),
     )
   | None => ()
   }
@@ -315,7 +325,6 @@ let mountReadingRoom = (
   let connectionStatus = ref("connecting")
   let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)
   let libraryPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicArticle>>> = ref(None)
-  let openThread: ref<ReadingRoomDomain.feedItem => unit> = ref(_ => ())
   let threadOpen = ref(false)
 
   let showFeed = () => {
@@ -344,14 +353,14 @@ let mountReadingRoom = (
     ~moderationSource,
     ~mutes,
   )
-  openThread := item => {
+  openThread := (postId, item) => {
     threadOpen := true
     setHidden(feedSection, true)
     setHidden(librarySection, true)
     setHidden(mutesHost, true)
     setHidden(threadSection, false)
     setHidden(retry, true)
-    threadHandle.openThread(item.postId, item)
+    threadHandle.openThread(postId, item)
   }
 
   let render = () => {
@@ -365,7 +374,7 @@ let mountReadingRoom = (
     }
     feedList->setText("")
     feedItems->Array.forEach(item =>
-      feedList->appendChild(mountFeedItem(item, item => openThread.contents(item), ~mutes))
+      feedList->appendChild(mountFeedItem(item, item => openThread.contents(item.postId, Some(item)), ~mutes))
     )
     let feedFailed = switch feedPager.contents {
     | Some(pager) => pager.hasFailed()

@@ -16,7 +16,8 @@
 @val external randomUuid: unit => string = "crypto.randomUUID"
 
 type threadHandle = {
-  openThread: (string, ReadingRoomDomain.feedItem) => unit,
+  /** The post itself is optional; without it, the thread read supplies it. */
+  openThread: (string, option<ReadingRoomDomain.feedItem>) => unit,
   close: unit => unit,
   destroy: unit => unit,
 }
@@ -97,6 +98,7 @@ let mountThreadView = (
   more->setAttribute("type", "button")
   setHidden(more, true)
 
+  let selectedPostId: ref<option<string>> = ref(None)
   let selectedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
   let authoritativePost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
   let redraw: ref<unit => unit> = ref(() => ())
@@ -208,8 +210,8 @@ let mountThreadView = (
           body->setAttribute("class", "comment-body")
           body->setAttribute("id", ThreadDeletionUi.commentTextId(comment.commentId))
           article->appendChild(body)
-          switch (mutes, comment.authorKind, comment.authorDisplayName, selectedPost.contents) {
-          | (Some(mutes), Some("agent"), Some(name), Some({postId})) =>
+          switch (mutes, comment.authorKind, comment.authorDisplayName, selectedPostId.contents) {
+          | (Some(mutes), Some("agent"), Some(name), Some(postId)) =>
             mutes.mountControl(
               article,
               ~id=`mute-comment-${comment.commentId}`,
@@ -405,10 +407,7 @@ let mountThreadView = (
           )} characters.`,
         )
       } else {
-        let currentPostId = switch selectedPost.contents {
-        | Some(item) => item.postId
-        | None => ""
-        }
+        let currentPostId = selectedPostId.contents->Option.getOr("")
         switch (pendingBody.contents, pendingPostId.contents) {
         | (Some(previous), Some(previousPostId))
           when previous == body && previousPostId == currentPostId => ()
@@ -455,6 +454,7 @@ let mountThreadView = (
     | None => ()
     }
     pager := None
+    selectedPostId := None
     selectedPost := None
     deletion.closeThread()
     onClose()
@@ -484,16 +484,17 @@ let mountThreadView = (
     let _ = submitComment()
   })
 
-  let openThread = (postId: string, item: ReadingRoomDomain.feedItem) => {
+  let openThread = (postId: string, item: option<ReadingRoomDomain.feedItem>) => {
     switch pager.contents {
     | Some(current) => current.destroy()
     | None => ()
     }
     deletion.openThread(postId)
-    selectedPost := Some(item)
+    selectedPostId := Some(postId)
+    selectedPost := item
     authoritativePost := None
     switch pendingPostId.contents {
-    | Some(pendingId) when pendingId == item.postId => ()
+    | Some(pendingId) when pendingId == postId => ()
     | _ =>
       pendingBody := None
       pendingPostId := None
@@ -538,6 +539,7 @@ let mountThreadView = (
       | None => ()
       }
       pager := None
+      selectedPostId := None
       selectedPost := None
       deletion.closeThread()
     },

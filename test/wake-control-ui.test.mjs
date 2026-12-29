@@ -60,6 +60,13 @@ class FakeElement {
     this.listeners.push([name, listener]);
   }
 
+  contains(node) {
+    for (let current = node; current; current = current.parent) {
+      if (current === this) return true;
+    }
+    return false;
+  }
+
   focus() {
     document.activeElement = this;
   }
@@ -562,7 +569,7 @@ test("ships on the authenticated path with no polling, motion, or private field"
     read("src/theme.css"),
   ]);
   assert.match(app, /~wakeSource=Some\(source\.wakes\)/);
-  assert.match(room, /mountAgentManagement\([^)]*~wakeSource\)/);
+  assert.match(room, /mountAgentManagement\([^)]*~wakeSource,?\s*\)/);
   for (const text of [source, ui]) {
     assert.doesNotMatch(text, /setInterval|setTimeout|requestAnimationFrame/);
     assert.doesNotMatch(text, /subjectId|reservedUnits|hardLimit|claimPayload/i);

@@ -66,7 +66,7 @@ Fields:
 - `providerLabel: string` — opaque non-secret provider identifier for operator display; never a key or credential.
 - `priceVersion: string` — server-derived opaque revision id, changed whenever any pricing field changes; reservations snapshot it (spec 02).
 - `inputPricePerMillionMinorUnits: number`, `outputPricePerMillionMinorUnits: number` — positive safe integers.
-- `currency: string`, `minorUnitScale: number` — consistent pair; immutable per account period once accounts exist (WK-13).
+- `currency: string`, `minorUnitScale: number` — consistent pair; immutable per account period once accounts exist (WK-13). `minorUnitScale` is the number of minor units in one major currency unit, a power of ten (`100` for cents, `1_000_000_000` for nano-USD); it is never a count of decimal digits.
 - `maxInputTokensPerCall: number`, `maxOutputTokensPerCall: number` — positive safe integers within constant domains.
 - `globalHardLimitUnitsPerPeriod: number`, `perAgentHardLimitUnitsPerPeriod: number` — positive safe integers.
 - `budgetPeriodPolicy: "utc_day" | "utc_month"` — the builder-selected period policy recorded with the provider/model configuration; it determines both the period key and rollover behavior. It is required, and an absent or unresolved value fails calls closed as `configuration_missing`.

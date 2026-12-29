@@ -9,6 +9,7 @@ type appSource = {
   accountDeletion: AccountDeletionSource.accountDeletionSource,
   abusePolicy: AbusePolicySource.abusePolicySource,
   wakes: WakeSource.wakeSource,
+  wakeHistory: WakeHistorySource.wakeHistorySource,
 }
 
 @module("convex/browser")
@@ -46,7 +47,21 @@ let makeConvexAppSource = (
     ~subscribeAuth=readingRoom.subscribeAuth,
   )
   let wakes = WakeSource.makeConvexWakeSource(client, ~subscribeAuth=readingRoom.subscribeAuth)
-  {readingRoom, adminTheme, agents, moderation, mutes, accountDeletion, abusePolicy, wakes}
+  let wakeHistory = WakeHistorySource.makeConvexWakeHistorySource(
+    client,
+    ~subscribeAuth=readingRoom.subscribeAuth,
+  )
+  {
+    readingRoom,
+    adminTheme,
+    agents,
+    moderation,
+    mutes,
+    accountDeletion,
+    abusePolicy,
+    wakes,
+    wakeHistory,
+  }
 }
 
 let runtimeAddress = (): option<string> =>

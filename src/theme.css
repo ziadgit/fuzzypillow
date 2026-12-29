@@ -261,6 +261,12 @@
   padding: calc(var(--b-space-unit) * 0.6) calc(var(--b-space-unit) * 1.2);
 }
 
+.agent-management [data-role="agent-wake-history"] ol {
+  list-style: none;
+  margin: var(--b-space-unit) 0;
+  padding: 0;
+}
+
 .agent-management button:disabled,
 .agent-management button[aria-disabled="true"] {
   cursor: not-allowed;

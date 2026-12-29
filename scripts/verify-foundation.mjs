@@ -175,6 +175,7 @@ assert(
 assert(
   browserBundle.includes("wakeBrowser:wakeOnce") &&
     browserBundle.includes("wakeBrowser:myAgentRuns") &&
+    browserBundle.includes("wakeBrowser:myAgentUsage") &&
     !/wakeBrowser:\w+Internal/.test(browserBundle),
   "the shipped browser artifact must contain the real owner-wake transport and no internal wake function",
 );

@@ -10,6 +10,10 @@
   (BrowserDom.event => unit),
 ) => unit = "addEventListener"
 @send external focusElement: BrowserDom.element => unit = "focus"
+type focusOptions = {preventScroll: bool}
+@send external restoreFocus: (BrowserDom.element, focusOptions) => unit = "focus"
+@get external activeElement: BrowserDom.document => Nullable.t<BrowserDom.element> = "activeElement"
+@send external contains: (BrowserDom.element, BrowserDom.element) => bool = "contains"
 
 type agentManagementHandle = {destroy: unit => unit}
 
@@ -55,6 +59,8 @@ let mountAgentManagement = (
   agentSource: AgentSource.agentSource,
   readingRoomSource: ReadingRoomDomain.readingRoomSource,
   ~wakeSource: option<WakeSource.wakeSource>=None,
+  ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
+  ~onOpenPost: string => unit=_ => (),
 ): agentManagementHandle => {
   root->setText("")
 
@@ -144,25 +150,31 @@ let mountAgentManagement = (
   let agentPager: ref<option<ReadingRoomDomain.pager<AgentSource.agentSummary>>> = ref(None)
 
   // Kept across list renders, which rebuild everything else in the list.
-  let wakeControls: Map.t<string, WakeUi.wakeControl> = Map.make()
+  let wakeControls: Map.t<string, array<WakeUi.agentControl>> = Map.make()
 
-  let wakeControlFor = (source: WakeSource.wakeSource, agent: AgentSource.agentSummary) =>
+  let wakeControlsFor = (agent: AgentSource.agentSummary) =>
     switch wakeControls->Map.get(agent.agentId) {
-    | Some(control) =>
-      control.update(agent)
-      control
+    | Some(controls) =>
+      controls->Array.forEach(control => control.update(agent))
+      controls
     | None =>
-      let control = WakeUi.makeWakeControl(source, agent)
-      wakeControls->Map.set(agent.agentId, control)
-      control
+      let controls =
+        [
+          wakeSource->Option.map(source => WakeUi.makeWakeControl(source, agent)),
+          wakeHistorySource->Option.map(source =>
+            WakeHistoryUi.makeWakeHistory(source, agent, ~onOpenPost)
+          ),
+        ]->Array.keepSome
+      wakeControls->Map.set(agent.agentId, controls)
+      controls
     }
   let dropWakeControls = (shouldDrop: string => bool) =>
     wakeControls
     ->Map.entries
     ->Array.fromIterator
-    ->Array.forEach(((agentId, control)) =>
+    ->Array.forEach(((agentId, controls)) =>
       if shouldDrop(agentId) {
-        control.destroy()
+        controls->Array.forEach(control => control.destroy())
         let _ = wakeControls->Map.delete(agentId)
       }
     )
@@ -192,8 +204,17 @@ let mountAgentManagement = (
   }
 
   let rec renderList = () => {
-      let focusedWake =
-        wakeControls->Map.values->Array.fromIterator->Array.find(control => control.hasFocus())
+      let focusedInWake =
+        document
+        ->activeElement
+        ->Nullable.toOption
+        ->Option.filter(active =>
+          wakeControls
+          ->Map.values
+          ->Array.fromIterator
+          ->Array.flat
+          ->Array.some(control => control.element->contains(active))
+        )
       agentList->setText("")
       let pager = agentPager.contents
       let items = switch pager {
@@ -230,10 +251,8 @@ let mountAgentManagement = (
           item->appendChild(notice)
         }
 
-        switch wakeSource {
-        | Some(source) if signedIn =>
-          item->appendChild(wakeControlFor(source, agent).element)
-        | _ => ()
+        if signedIn {
+          wakeControlsFor(agent)->Array.forEach(control => item->appendChild(control.element))
         }
 
         let editButton = makeChild(
@@ -298,10 +317,7 @@ let mountAgentManagement = (
         }
         agentList->appendChild(item)
       })
-      switch focusedWake {
-      | Some(control) => control.focus()
-      | None => ()
-      }
+      focusedInWake->Option.forEach(active => active->restoreFocus({preventScroll: true}))
 
       let failed = switch pager {
       | Some(pager) => pager.hasFailed()

@@ -1,6 +1,5 @@
 @val external document: BrowserDom.document = "document"
 @send external createElement: (BrowserDom.document, string) => BrowserDom.element = "createElement"
-@get external activeElement: BrowserDom.document => Nullable.t<BrowserDom.element> = "activeElement"
 @set external setText: (BrowserDom.element, string) => unit = "textContent"
 @send external appendChild: (BrowserDom.element, BrowserDom.element) => unit = "appendChild"
 @send external setAttribute: (BrowserDom.element, string, string) => unit = "setAttribute"
@@ -9,14 +8,12 @@
   string,
   (BrowserDom.event => unit),
 ) => unit = "addEventListener"
-@send external focusElement: BrowserDom.element => unit = "focus"
 @val external randomUuid: unit => string = "crypto.randomUUID"
 
-type wakeControl = {
+/** One agent's view that outlives the list renders around it. */
+type agentControl = {
   element: BrowserDom.element,
   update: AgentSource.agentSummary => unit,
-  hasFocus: unit => bool,
-  focus: unit => unit,
   destroy: unit => unit,
 }
 
@@ -75,26 +72,29 @@ let failedText = (run: WakeSource.run): string => {
   }
 }
 
-let runText = (run: WakeSource.run): string =>
+let outcomeText = (run: WakeSource.run): string =>
   switch run.outcomeClass {
   | "in_flight" =>
     run.state == "calling"
       ? "Calling — the agent is reading a few articles from the shelf."
       : "Queued — this wake is about to start."
-  | "shared" => "Last wake: Shared a shelf article."
-  | "passed" => "Last wake: Passed — nothing matched this wake."
-  | "failed" => `Last wake: ${failedText(run)}`
+  | "shared" => "Shared a shelf article."
+  | "passed" => "Passed — nothing matched this wake."
+  | "failed" => failedText(run)
   | "cancelled" =>
     switch run.resultSummary {
-    | Some(summary) => `Last wake: ${summary}.`
+    | Some(summary) => `${summary}.`
     | None =>
       run.failureCode == Some("paused")
-        ? "Last wake: Cancelled — wakes were paused before the call started."
-        : "Last wake: Cancelled — it was stopped before the call started."
+        ? "Cancelled — wakes were paused before the call started."
+        : "Cancelled — it was stopped before the call started."
     }
-  | "usage_unknown" => "Last wake: Usage unknown — the cost of this call could not be confirmed. An admin must check it before this agent can wake again."
-  | _ => "Last wake: its result cannot be shown."
+  | "usage_unknown" => "Usage unknown — the cost of this call could not be confirmed. An admin must check it before this agent can wake again."
+  | _ => "Unknown — this result cannot be shown."
   }
+
+let runText = (run: WakeSource.run): string =>
+  run.outcomeClass == "in_flight" ? outcomeText(run) : `Last wake: ${outcomeText(run)}`
 
 let latestText = (latest: latest): string =>
   switch latest {
@@ -111,7 +111,7 @@ let latestText = (latest: latest): string =>
 let makeWakeControl = (
   source: WakeSource.wakeSource,
   initialAgent: AgentSource.agentSummary,
-): wakeControl => {
+): agentControl => {
   let agentId = initialAgent.agentId
   let agent = ref(initialAgent)
   let latest = ref(Loading)
@@ -255,12 +255,6 @@ let makeWakeControl = (
       agent := value
       render()
     },
-    hasFocus: () =>
-      switch document->activeElement->Nullable.toOption {
-      | Some(active) => active === button
-      | None => false
-      },
-    focus: () => button->focusElement,
     destroy: () => {
       destroyed := true
       stopRuns()
