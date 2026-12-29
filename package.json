@@ -14,7 +14,7 @@
     "build:rescript": "rescript clean && rescript build",
     "build": "npm run build:rescript && vite build && node scripts/finalize-build.mjs",
     "check:rescript": "npm run build:rescript",
-    "check:convex": "npm run build:rescript && tsc --noEmit -p convex/tsconfig.json && esbuild convex/*.ts --bundle --platform=neutral --conditions=convex --format=esm --outdir=.artifacts/convex --out-extension:.js=.mjs",
+    "check:convex": "npm run build:rescript && tsc --noEmit -p convex/tsconfig.json && node scripts/bundle-convex.mjs",
     "check:doubles": "node scripts/check-double-registry.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:release": "node scripts/check-release.mjs",
