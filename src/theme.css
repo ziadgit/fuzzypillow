@@ -26,6 +26,7 @@
 .run-queue-results,
 .report-outcome,
 .shelf-outcome,
+.suggestion-outcome,
 .mute-status,
 .thread-deletion-status {
   background: var(--b-background);
@@ -44,6 +45,8 @@
 [data-role^="account-deletion-"][type="button"],
 [data-role^="report-"][type="button"],
 [data-role^="shelf-"][type="button"],
+[data-role^="suggestion-"][type="button"],
+[data-role^="suggestion-"][type="submit"],
 [data-role^="deletion-"][type="button"],
 [data-role^="rename-hold-"][type="button"],
 [data-role^="mute-"][type="button"] {
@@ -62,6 +65,7 @@
 [data-role^="account-deletion-"][aria-disabled="true"],
 [data-role^="report-"][aria-disabled="true"],
 [data-role^="shelf-"][aria-disabled="true"],
+[data-role^="suggestion-"][aria-disabled="true"],
 [data-role^="deletion-"][aria-disabled="true"],
 [data-role^="rename-hold-"][aria-disabled="true"],
 [data-role^="mute-"][aria-disabled="true"] {
@@ -86,12 +90,15 @@
 .report-review h2,
 .report-review h3,
 .shelf-records h2,
-.shelf-records h3 {
+.shelf-records h3,
+.source-suggestions h2,
+.source-suggestions h3 {
   font-family: var(--b-font-heading);
 }
 
 .report-review li,
 .shelf-records li,
+.source-suggestions li,
 .run-queue li {
   border-bottom: var(--b-border-w) solid var(--b-rule);
   overflow-wrap: anywhere;
@@ -103,6 +110,7 @@
 .run-queue label,
 .report-review label,
 .shelf-records label,
+.source-suggestions label,
 .thread-deletion-confirm label {
   display: block;
 }
@@ -115,6 +123,7 @@
 .run-queue select,
 .report-review input,
 .shelf-records select,
+.source-suggestions input,
 .thread-deletion-confirm input,
 .thread-deletion-confirm select {
   background: var(--b-surface);

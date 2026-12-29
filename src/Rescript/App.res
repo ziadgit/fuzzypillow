@@ -27,6 +27,7 @@ let mount = () => {
         ~wakeHistorySource=Some(source.wakeHistory),
         ~schedulingSource=Some(source.scheduling),
         ~shelfSource=Some(source.shelf),
+        ~suggestionSource=Some(source.suggestions),
         ~reportSource=Some(source.reports),
       )
       let _ = source.readingRoom.initializeAuth()

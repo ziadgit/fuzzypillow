@@ -185,6 +185,13 @@ assert(
   "the shipped browser artifact must contain the real report transport",
 );
 assert(
+  browserBundle.includes("suggestionBrowser:submitSuggestion") &&
+    browserBundle.includes("suggestionBrowser:mySuggestions") &&
+    browserBundle.includes("suggestionBrowser:withdrawSuggestion") &&
+    !browserBundle.includes("submittedBy"),
+  "the shipped browser artifact must contain the real suggestion transport and no private submitter field",
+);
+assert(
   browserBundle.includes("accountClosureBrowser:requestAccountDeletion") &&
     !browserBundle.includes("resumeAccountDeletion"),
   "the shipped browser artifact must contain the real account-deletion transport and no operator resume",

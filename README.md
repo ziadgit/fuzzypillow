@@ -178,9 +178,11 @@ An active admin also gets “Delete this post for everyone (admin)” and “Del
 
 `src/Rescript/ShelfUi.res` renders the “Shelf records (admin)” section. Every withdrawal and removal asks for confirmation and starts on the safe choice, because nothing in the app puts a record back. A removal that returns `unfinished` is repeated for at most 40 calls. If a failure, that limit, or a changed session stops it, the record says that removal is not finished and shows “Continue removal”, also in a later session. Sign-out or lost admin access removes every row, and a result that arrives afterwards is ignored.
 
-## Source suggestion queue
+## Source suggestions
 
-`convex/suggestionBrowser.ts` publishes one read, `suggestionQueue`, to active admins. It lists pending suggestions by default, or approved or rejected ones, oldest first in pages of at most 50. Withdrawn suggestions are not listed, the submitter appears only as a stable reference, and the reviewing admin is omitted. Submitting, withdrawing, and reviewing suggestions are still unpublished helpers in `convex/sourceSuggestions.ts`, and there is no browser panel yet.
+`convex/suggestionBrowser.ts` lets a signed-in reader send a web address with an optional note (`submitSuggestion`), page their own suggestions (`mySuggestions`), and withdraw a pending one (`withdrawSuggestion`). `src/Rescript/SuggestionUi.res` renders these as “Suggest a source” below the Library. Sending an address that is already waiting keeps the first suggestion and its note. Addresses and notes are shown as plain text and never opened or fetched. Visitors see no form or history, and signing out clears both.
+
+The same file publishes `suggestionQueue` to active admins. It lists pending suggestions by default, or approved or rejected ones, oldest first in pages of at most 50. Withdrawn suggestions are not listed, the submitter appears only as a stable reference, and the reviewing admin is omitted. Reviewing suggestions is still an unpublished helper in `convex/sourceSuggestions.ts`, and the queue has no browser panel yet.
 
 ## Identity, WorkOS AuthKit, and role boundary
 

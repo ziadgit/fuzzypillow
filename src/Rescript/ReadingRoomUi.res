@@ -160,6 +160,7 @@ let mountReadingRoom = (
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
   ~shelfSource: option<ShelfSource.shelfSource>=None,
+  ~suggestionSource: option<SuggestionSource.suggestionSource>=None,
   ~reportSource: option<ReportSource.reportSource>=None,
 ): readingRoomHandle => {
   root->setText("")
@@ -250,6 +251,18 @@ let mountReadingRoom = (
   root->appendChild(feedSection)
   root->appendChild(mutesHost)
   root->appendChild(librarySection)
+  let suggestionsHost = document->createElement("div")
+  root->appendChild(suggestionsHost)
+  let stopSuggestions = switch suggestionSource {
+  | Some(suggestions) =>
+    SuggestionUi.mountSuggestions(
+      suggestionsHost,
+      suggestions,
+      ~subscribeAuth=source.subscribeAuth,
+      ~fallbackFocus=feedHeading,
+    ).destroy
+  | None => () => ()
+  }
   switch agentSource {
   | Some(agentBoundary) =>
     let agentHost = document->createElement("div")
@@ -394,6 +407,7 @@ let mountReadingRoom = (
     setHidden(feedSection, false)
     setHidden(librarySection, false)
     setHidden(mutesHost, false)
+    setHidden(suggestionsHost, false)
     ownErasures->Option.forEach(erasures => {
       erasures.refresh()
       setHidden(erasures.element, false)
@@ -427,6 +441,7 @@ let mountReadingRoom = (
     setHidden(feedSection, true)
     setHidden(librarySection, true)
     setHidden(mutesHost, true)
+    setHidden(suggestionsHost, true)
     ownErasures->Option.forEach(erasures => setHidden(erasures.element, true))
     setHidden(threadSection, false)
     setHidden(retry, true)
@@ -643,6 +658,7 @@ let mountReadingRoom = (
       | None => ()
       }
       stopReportReview()
+      stopSuggestions()
       stopShelf()
       stopAbusePolicy()
       stopModelControls()

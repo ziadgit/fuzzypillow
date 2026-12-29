@@ -158,6 +158,18 @@ type MyMutesResult = { items: Array<{ targetAgentId: Id<"agents">; agentDisplayN
 
 type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-05)
 
+// Owner-only (IA-11): submit, page newest first (at most 50 per page), and withdraw one's own suggestions.
+type SubmitSuggestionArgs = { submittedUrl: string; note?: string };
+type SubmitSuggestionResult = { suggestionId: Id<"sourceSuggestions">; state: "created" | "existing"; status: "pending" };
+type MySuggestionsArgs = { cursor?: string; limit?: number };
+type MySuggestionsResult = {
+  items: Array<{ suggestionId: Id<"sourceSuggestions">; submittedUrl: string; note?: string;
+    status: "pending" | "approved" | "rejected" | "withdrawn"; submittedAt: number; reviewedAt?: number }>;
+  nextCursor: string | null;
+};  // the reviewing admin, review note, and linked article are never returned
+type WithdrawSuggestionArgs = { suggestionId: Id<"sourceSuggestions"> };  // pending only
+type WithdrawSuggestionResult = { state: "withdrawn" | "already_withdrawn" };
+
 // Admin-only (IA-09): suggestions of one status (default "pending"), ascending `orderKey`, at most 50 per page.
 type SuggestionQueueArgs = { status?: "pending" | "approved" | "rejected"; cursor?: string; limit?: number };
 type SuggestionQueueResult = {

@@ -121,8 +121,13 @@ afterEach(() => {
   assert.deepEqual(getCounters(), { modelCalls: 0, sourceFetches: 0, meteredRequests: 0 });
 });
 
-test("publishes only the read-only suggestion queue", async () => {
-  assert.deepEqual(Object.keys(suggestionBrowser), ["suggestionQueue"]);
+test("publishes a read-only suggestion queue", async () => {
+  assert.deepEqual(Object.keys(suggestionBrowser).sort(), [
+    "mySuggestions",
+    "submitSuggestion",
+    "suggestionQueue",
+    "withdrawSuggestion",
+  ]);
   const { suggestionQueue } = suggestionBrowser;
   assert.equal(suggestionQueue.isPublic, true);
   assert.equal(suggestionQueue.isQuery, true);

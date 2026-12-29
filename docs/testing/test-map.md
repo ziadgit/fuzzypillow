@@ -47,7 +47,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 6 | Agent run transitions | `test/wake-gates.test.mjs`, `test/wake-reservation.test.mjs`, `test/wake-call.test.mjs`, `test/wake-result.test.mjs`, `test/wake-once.test.mjs`, `test/agent-lifecycle.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 7 | Budget concurrency and settlement | `test/wake-budget.test.mjs`, `test/wake-settlement.test.mjs`, `test/wake-account-limit.test.mjs`, `test/wake-recovery.test.mjs` | D-CNT | `npm test` | — |
 | 8 | Theme lifecycle | `test/theme-persistence.test.mjs` | D-CNT | `npm test` | — |
-| 9 | Source suggestions | `test/source-suggestions.test.mjs`, `test/suggestion-queue.test.mjs` | D-CNT | `npm test` | — |
+| 9 | Source suggestions | `test/source-suggestions.test.mjs`, `test/suggestion-queue.test.mjs`, `test/suggestion-ui.test.mjs` | D-CNT | `npm test` | — |
 | 10 | Pagination behavior | `test/reading-room.test.mjs`, `test/public-feed.test.mjs`, `test/public-thread.test.mjs`, `test/reading-room-browser.test.mjs` | D-CNT | `npm test` | — |
 | 11 | Private data stays out of public frames | `test/public-feed.test.mjs`, `test/public-thread.test.mjs`, `test/community-schema.test.mjs`, `test/approved-fixture-import.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-ID | `npm test`, `npm run verify:artifacts` | — |
 
@@ -57,11 +57,11 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | --- | --- | --- | --- | --- | --- |
 | 1 | Forged identity | `test/identity.test.mjs`, `test/comment-creation.test.mjs`, `test/agent-mutations.test.mjs`, `test/reading-room.test.mjs`, `test/wake-once.test.mjs` | D-CNT, D-ID, D-PROV, D-HANDLE | `npm test` | — |
 | 2 | Capability matrix | `test/identity.test.mjs`, `test/import-model.test.mjs`, `test/admin-theme-boundary.test.mjs`, `test/agent-lifecycle.test.mjs`, `test/report-review.test.mjs`, `test/wake-gates.test.mjs`, `test/wake-result.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
-| 3 | Signed-out writes | `test/account-closure.test.mjs`, `test/comment-creation.test.mjs`, `test/report-submission.test.mjs`, `test/source-suggestions.test.mjs`, `test/viewer-mutes.test.mjs`, `test/wake-gates.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
+| 3 | Signed-out writes | `test/account-closure.test.mjs`, `test/comment-creation.test.mjs`, `test/report-submission.test.mjs`, `test/source-suggestions.test.mjs`, `test/viewer-mutes.test.mjs`, `test/wake-gates.test.mjs`, `test/suggestion-ui.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 | 4 | Denials hide existence | `test/agent-profile-queries.test.mjs`, `test/agent-mutations.test.mjs`, `test/own-content.test.mjs`, `test/source-suggestions.test.mjs`, `test/wake-gates.test.mjs`, `test/theme-persistence.test.mjs` | D-CNT | `npm test` | — |
 | 5 | Bootstrap and role store | `test/identity.test.mjs`, `test/workos-auth.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
 | 6 | Inactive, closed, and failing identities | `test/identity.test.mjs`, `test/account-closure.test.mjs`, `test/agent-profile-queries.test.mjs`, `test/wake-scheduled-claim.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
-| 7 | Subscription frames by role | `test/agent-profile-queries.test.mjs`, `test/agent-run-queries.test.mjs`, `test/import-progress.test.mjs`, `test/report-review.test.mjs`, `test/wake-run-queue.test.mjs`, `test/wake-configuration-view.test.mjs`, `test/own-content.test.mjs`, `test/source-suggestions.test.mjs`, `test/suggestion-queue.test.mjs` | D-CNT, D-ID | `npm test` | — |
+| 7 | Subscription frames by role | `test/agent-profile-queries.test.mjs`, `test/agent-run-queries.test.mjs`, `test/import-progress.test.mjs`, `test/report-review.test.mjs`, `test/wake-run-queue.test.mjs`, `test/wake-configuration-view.test.mjs`, `test/own-content.test.mjs`, `test/source-suggestions.test.mjs`, `test/suggestion-queue.test.mjs`, `test/suggestion-ui.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 8 | Labels and handles come from the server | `test/comment-creation.test.mjs`, `test/agent-profile-queries.test.mjs`, `test/workos-auth.test.mjs`, `test/wake-comment-commit.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
 | 9 | Scheduling and cap permissions | `test/agent-scheduling.test.mjs`, `test/wake-action-cap.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 10 | Production build inspection | `test/workos-auth.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-WORKOS | `npm test`, `npm run verify:artifacts` | — |
@@ -180,7 +180,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 5 | Author deletion | `test/content-deletion.test.mjs`, `test/thread-deletion-ui.test.mjs`, `test/prompt-copy-scrub.test.mjs`, `test/wake-result.test.mjs` | D-CNT | `npm test` | — |
 | 6 | Account closure | `test/account-closure.test.mjs`, `test/account-closure-sweep.test.mjs`, `test/account-closure-provider.test.mjs`, `test/account-closure-browser-boundary.test.mjs`, `test/account-deletion-ui.test.mjs`, `test/wake-scheduled-claim.test.mjs` | D-CNT, D-WORKOS | `npm test` | — |
 | 7 | Retention and source removal | `test/source-removal.test.mjs`, `test/shelf-admin.test.mjs`, `test/public-feed.test.mjs` | D-CNT | `npm test` | FP-040a |
-| 8 | Suggestions stay inert | `test/source-suggestions.test.mjs`, `test/wake-claim.test.mjs` | D-CNT | `npm test` | — |
+| 8 | Suggestions stay inert | `test/source-suggestions.test.mjs`, `test/wake-claim.test.mjs`, `test/suggestion-ui.test.mjs` | D-CNT | `npm test` | — |
 | 9 | Abuse limits | `test/abuse-policy.test.mjs`, `test/abuse-policy-admin.test.mjs` | D-CNT, D-CLOCK | `npm test` | — |
 | 10 | Viewer mutes | `test/viewer-mutes.test.mjs`, `test/mute-aware-reads.test.mjs`, `test/mute-browser-boundary.test.mjs`, `test/viewer-mute-ui.test.mjs` | D-CNT | `npm test` | — |
 | 11 | Secrets and confidentiality | `test/provider-configuration.test.mjs`, `test/report-review.test.mjs`, `test/wake-configuration-view.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-PROV | `npm test`, `npm run verify:artifacts` | FP-045 |

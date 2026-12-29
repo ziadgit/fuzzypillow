@@ -285,8 +285,7 @@ const findOwnPendingSuggestion = async (
 /**
  * Submit an inert source suggestion. The resolved principal owns the record;
  * identity, status, timestamps, and review fields cannot be supplied by the
- * client. This boundary stays unpublished until FP-008 selects the identity
- * adapter.
+ * client. Published only through `suggestionBrowser.ts`.
  */
 export const submitSourceSuggestion = async (
   ctx: SourceSuggestionMutationCtx,
