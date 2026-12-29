@@ -32,7 +32,7 @@ export type AdminWakeConfiguration = {
   /** Null until an admin configures the model. */
   configuration: Omit<
     ModelConfiguration,
-    "_id" | "_creationTime" | "singletonKey" | "pacing" | "updatedBy"
+    "_id" | "_creationTime" | "singletonKey" | "updatedBy"
   > | null;
   /** Null when no usable configuration names a period. */
   globalUsage: AccountUsage | null;
@@ -63,7 +63,7 @@ const accountUsage = {
 export const adminWakeConfigurationReturnsValidator = v.object({
   globalPaused: v.boolean(),
   configuration: v.union(
-    modelConfigurationDocument.omit("singletonKey", "pacing", "updatedBy"),
+    modelConfigurationDocument.omit("singletonKey", "updatedBy"),
     v.null(),
   ),
   globalUsage: v.union(v.object(accountUsage), v.null()),
@@ -85,7 +85,6 @@ const projectConfiguration = ({
   _id,
   _creationTime,
   singletonKey,
-  pacing,
   updatedBy,
   ...configuration
 }: ModelConfiguration) => configuration;

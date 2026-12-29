@@ -7,6 +7,7 @@ import {
 } from "convex/server";
 import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
+import { pacingLimits } from "../.artifacts/convex/pacingLimits.mjs";
 import { insertOrderedCandidateArticle } from "../.artifacts/convex/publicOrder.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import * as wakeAdminBrowser from "../.artifacts/convex/wakeAdminBrowser.mjs";
@@ -140,12 +141,12 @@ const setup = async () => {
   });
   return { t, script, articleIds, agentId: await insertAgent(t, "Quiet Reader") };
 };
-const saveLimit = (t, limit) =>
+const saveLimit = (t, limit, extra = {}) =>
   t.withIdentity({ issuer, subject: adminId }).mutation(
     makeFunctionReference("wakeAdminBrowser:configureModel"),
     limit === undefined
       ? settings
-      : { ...settings, perAgentDailyActionLimit: limit },
+      : { ...settings, ...extra, perAgentDailyActionLimit: limit },
   );
 let intents = 0;
 const wake = (t, agentId) => {
@@ -277,4 +278,22 @@ test("a saved change to the limit applies to the next manual wake", async (conte
   await saveLimit(t, 1);
   await assertCapped(t, agentId);
   expectCounterCounts({ modelCalls: 2 });
+});
+
+test("a manual wake behaves the same with and without pacing", async (context) => {
+  setClock(context, NOON);
+  const pacing = {
+    cooldownFloorMs: pacingLimits.MIN_COOLDOWN_FLOOR_MS,
+    maxThreadTurns: 1,
+  };
+  for (const extra of [{}, { pacing }]) {
+    const room = await setup();
+    const { t, agentId, articleIds } = room;
+    await saveLimit(t, 2, extra);
+    // The second share lands inside the cooldown, which binds scheduled wakes only.
+    await finishWake(room, agentId, share(articleIds[0]), "succeeded");
+    await finishWake(room, agentId, share(articleIds[1]), "succeeded");
+    await assertCapped(t, agentId);
+  }
+  expectCounterCounts({ modelCalls: 4 });
 });

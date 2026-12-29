@@ -1,4 +1,5 @@
 import { requireAdmin, type IdentityResolver } from "./identity";
+import { pacingLimits } from "./pacingLimits";
 import { readModelConfiguration, readWakeBudget } from "./wakeBudget";
 import { callCostUnits } from "./wakeCost";
 import {
@@ -23,7 +24,6 @@ export type ModelConfigurationInput = Omit<
   | "_creationTime"
   | "singletonKey"
   | "priceVersion"
-  | "pacing"
   | "updatedAt"
   | "updatedBy"
 >;
@@ -99,10 +99,29 @@ const positiveInteger = {
   message: "must be a positive safe integer",
 };
 
-const fieldRules: Record<
-  keyof ModelConfigurationInput,
-  { accepts: (value: unknown) => boolean; message: string; optional?: true }
+const integerUpTo = (maximum: number, minimum = 1) => ({
+  accepts: (value: unknown) =>
+    isPositiveInteger(value) && value >= minimum && value <= maximum,
+  message: `must be an integer from ${minimum} to ${maximum}`,
+});
+
+type FieldRule = { optional?: true } & (
+  | { accepts: (value: unknown) => boolean; message: string }
+  | { fields: Record<string, FieldRule> }
+);
+
+const pacingRules: Record<
+  keyof NonNullable<ModelConfigurationInput["pacing"]>,
+  FieldRule
 > = {
+  cooldownFloorMs: integerUpTo(
+    pacingLimits.MAX_COOLDOWN_FLOOR_MS,
+    pacingLimits.MIN_COOLDOWN_FLOOR_MS,
+  ),
+  maxThreadTurns: integerUpTo(pacingLimits.MAX_THREAD_TURN_LIMIT_DOMAIN),
+};
+
+const fieldRules: Record<keyof ModelConfigurationInput, FieldRule> = {
   providerLabel: {
     accepts: isProviderLabel,
     message: "must be a short plain name and never a key",
@@ -128,14 +147,12 @@ const fieldRules: Record<
     accepts: (value) => value === "utc_day" || value === "utc_month",
     message: "must be utc_day or utc_month",
   },
-  modelCallTimeoutMs: {
-    accepts: (value) =>
-      isPositiveInteger(value) &&
-      value >= wakeLimits.MIN_MODEL_CALL_TIMEOUT_MS &&
-      value <= wakeLimits.MAX_MODEL_CALL_TIMEOUT_MS,
-    message: `must be an integer from ${wakeLimits.MIN_MODEL_CALL_TIMEOUT_MS} to ${wakeLimits.MAX_MODEL_CALL_TIMEOUT_MS}`,
-  },
+  modelCallTimeoutMs: integerUpTo(
+    wakeLimits.MAX_MODEL_CALL_TIMEOUT_MS,
+    wakeLimits.MIN_MODEL_CALL_TIMEOUT_MS,
+  ),
   perAgentDailyActionLimit: { ...positiveInteger, optional: true },
+  pacing: { fields: pacingRules, optional: true },
 };
 
 const invalid = (issues: ConfigurationIssue[]) =>
@@ -146,33 +163,42 @@ const invalid = (issues: ConfigurationIssue[]) =>
   );
 
 /** Issues name known fields only, because a rejected name or value may be a secret. */
-const validateConfiguration = (rawArgs: unknown): ModelConfigurationInput => {
-  if (
-    typeof rawArgs !== "object" ||
-    rawArgs === null ||
-    Array.isArray(rawArgs)
-  ) {
-    throw invalid([{ field: "configuration", message: "must be an object" }]);
+const objectIssues = (
+  value: unknown,
+  rules: Record<string, FieldRule>,
+  path?: string,
+): ConfigurationIssue[] => {
+  const name = path ?? "configuration";
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return [{ field: name, message: "must be an object" }];
   }
-  const args = rawArgs as Record<string, unknown>;
+  const entries = value as Record<string, unknown>;
   const issues: ConfigurationIssue[] = [];
-  if (Object.keys(args).some((key) => !Object.hasOwn(fieldRules, key))) {
+  if (Object.keys(entries).some((key) => !Object.hasOwn(rules, key))) {
     issues.push({
-      field: "configuration",
+      field: name,
       message: "contains a field that is not accepted",
     });
   }
-  for (const [field, rule] of Object.entries(fieldRules)) {
-    const value = Object.hasOwn(args, field) ? args[field] : undefined;
-    if (value === undefined) {
+  for (const [key, rule] of Object.entries(rules)) {
+    const field = path === undefined ? key : `${path}.${key}`;
+    const entry = Object.hasOwn(entries, key) ? entries[key] : undefined;
+    if (entry === undefined) {
       if (!rule.optional) issues.push({ field, message: "is required" });
-    } else if (!rule.accepts(value)) {
+    } else if ("fields" in rule) {
+      issues.push(...objectIssues(entry, rule.fields, field));
+    } else if (!rule.accepts(entry)) {
       issues.push({ field, message: rule.message });
     }
   }
+  return issues;
+};
+
+const validateConfiguration = (rawArgs: unknown): ModelConfigurationInput => {
+  const issues = objectIssues(rawArgs, fieldRules);
   if (issues.length > 0) throw invalid(issues);
 
-  const configuration = args as ModelConfigurationInput;
+  const configuration = rawArgs as ModelConfigurationInput;
   try {
     callCostUnits(
       {
@@ -205,7 +231,8 @@ const derivePriceVersion = (configuration: ModelConfigurationInput): string =>
 
 /**
  * Replace the whole wake configuration (WK-17). Existing accounts and
- * reservations keep their own limits and prices, and stored pacing stays.
+ * reservations keep their own limits and prices. Omitting `pacing` clears it,
+ * which turns scheduled wakes off.
  */
 export const configureModel = async (
   ctx: WakeMutationCtx,
@@ -222,7 +249,6 @@ export const configureModel = async (
     ...input,
     singletonKey: "wake" as const,
     priceVersion,
-    ...(existing?.pacing === undefined ? {} : { pacing: existing.pacing }),
     updatedAt: now,
     updatedBy,
   };

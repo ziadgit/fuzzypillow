@@ -5,6 +5,7 @@ import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import * as wakeAdminBrowser from "../.artifacts/convex/wakeAdminBrowser.mjs";
+import { pacingLimits } from "../.artifacts/convex/pacingLimits.mjs";
 import { reserveWakeBudget } from "../.artifacts/convex/wakeBudget.mjs";
 import { readAdminWakeConfiguration } from "../.artifacts/convex/wakeConfigurationView.mjs";
 import {
@@ -45,6 +46,10 @@ const settings = {
   budgetPeriodPolicy: "utc_day",
   modelCallTimeoutMs: 30_000,
   perAgentDailyActionLimit: 2,
+};
+const pacing = {
+  cooldownFloorMs: pacingLimits.MIN_COOLDOWN_FLOOR_MS,
+  maxThreadTurns: 2,
 };
 const profile = {
   findMe: `Find small-web writing. ${PRIVATE}`,
@@ -230,6 +235,16 @@ test("shows the whole configuration and the current period's global usage", asyn
   );
 });
 
+test("shows pacing only while it is stored", async () => {
+  const { t } = await setup({});
+  const shown = async () => (await read(as(t, adminId))).configuration;
+  assert.equal("pacing" in (await shown()), false);
+  await mutate(t, "configureModel", { ...settings, pacing });
+  assert.deepEqual((await shown()).pacing, pacing);
+  await mutate(t, "configureModel", settings);
+  assert.equal("pacing" in (await shown()), false);
+});
+
 test("an unusable stored configuration is shown without a budget period", async () => {
   const { t } = await setup({});
   await t.mutation(async (ctx) => {
@@ -361,7 +376,7 @@ test("carries no secret, prompt text, or principal", async () => {
 });
 
 test("denies every non-admin alike, whether or not anything is configured", async () => {
-  for (const overrides of [undefined, {}]) {
+  for (const overrides of [undefined, {}, { pacing }]) {
     const { t } = await setup(overrides);
     for (const caller of [
       t,

@@ -54,10 +54,24 @@ const bundleMarkers = [
   "createFakeIdentityResolver",
   "createScriptedModelProvider",
 ];
+// Spec 09's fixed validation domains, pinned to their exact values. They bound
+// what an admin may configure and are never used as a policy value.
+const pacingDomains = new Set([
+  "MIN_COOLDOWN_FLOOR_MS: 3_600_000,",
+  "MAX_COOLDOWN_FLOOR_MS: 2_592_000_000,",
+  "MAX_OWNER_COOLDOWN_MS: 7_776_000_000,",
+  "MAX_THREAD_TURN_LIMIT_DOMAIN: 100,",
+]);
 for (const file of productFiles) {
   const contents = await readFile(path.join(root, file), "utf8");
   if (forbiddenImport.test(contents)) fail(`product source imports a test double: ${file}`);
   for (const [index, line] of contents.split("\n").entries()) {
+    if (
+      file === path.join("convex", "pacingLimits.ts") &&
+      pacingDomains.has(line.trim())
+    ) {
+      continue;
+    }
     if (
       /(?:cooldown|action[_ -]?cap|abuse|spend|provider.?price|turn.?limit|budget)/i.test(line) &&
       /(?<![A-Za-z_])\d+(?:\.\d+)?(?![A-Za-z_])/.test(line)

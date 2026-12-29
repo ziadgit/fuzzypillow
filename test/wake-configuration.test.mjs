@@ -5,6 +5,7 @@ import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import * as wakeAdminBrowser from "../.artifacts/convex/wakeAdminBrowser.mjs";
+import { pacingLimits } from "../.artifacts/convex/pacingLimits.mjs";
 import {
   checkWakeBudget,
   reserveWakeBudget,
@@ -13,6 +14,7 @@ import {
   insertClaimedAgentRun,
   wakeLimits,
 } from "../.artifacts/convex/wakeModel.mjs";
+import { effectiveCooldownMs } from "../lib/es6/src/Rescript/Pacing.res.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const clientId = "client_recorded_vector";
@@ -60,6 +62,10 @@ const input = (overrides = {}) => ({
   perAgentDailyActionLimit: 2,
   ...overrides,
 });
+const pacing = {
+  cooldownFloorMs: pacingLimits.MIN_COOLDOWN_FLOOR_MS + 1,
+  maxThreadTurns: 2,
+};
 const without = (field) => {
   const { [field]: _omitted, ...rest } = input();
   return rest;
@@ -252,6 +258,13 @@ test("accepts the boundary values and ordinary provider labels", async () => {
     { minorUnitScale: 1_000_000_000 },
     { budgetPeriodPolicy: "utc_day" },
     { providerLabel: "Vendor: family/risk-model-3.5 (small)" },
+    { pacing: { cooldownFloorMs: pacingLimits.MIN_COOLDOWN_FLOOR_MS, maxThreadTurns: 1 } },
+    {
+      pacing: {
+        cooldownFloorMs: pacingLimits.MAX_COOLDOWN_FLOOR_MS,
+        maxThreadTurns: pacingLimits.MAX_THREAD_TURN_LIMIT_DOMAIN,
+      },
+    },
   ]) {
     await configure(t, input(overrides));
   }
@@ -266,7 +279,9 @@ test("rejects unknown and secret-shaped fields without repeating them", async ()
     { priceVersion: "chosen-by-client" },
     { updatedBy: owner },
     { singletonKey: "wake" },
-    { pacing: { cooldownFloorMs: 1, maxThreadTurns: 1 } },
+    { pacing: { ...pacing, apiKey: SECRET } },
+    { pacing: { ...pacing, cooldownFloorMs: SECRET } },
+    { pacing: SECRET },
     { constructor: 1 },
   ]) {
     const error = await failure(configure(t, input(extra)));
@@ -292,6 +307,7 @@ test("changes the price version only when pricing changes", async () => {
     budgetPeriodPolicy: "utc_day",
     modelCallTimeoutMs: 5000,
     perAgentDailyActionLimit: 9,
+    pacing,
   };
   for (const [field, value] of Object.entries(unchanged)) {
     assert.deepEqual(await configure(t, input({ [field]: value })), {
@@ -325,19 +341,69 @@ test("changes the price version only when pricing changes", async () => {
   );
 });
 
-test("keeps stored pacing and clears an omitted daily limit", async () => {
+test("rejects any bad pacing field with the whole configuration", async () => {
   const { t } = await setup();
-  await configure(t);
-  const pacing = { cooldownFloorMs: 1000, maxThreadTurns: 2 };
-  await t.mutation(async (ctx) => {
-    const stored = await ctx.db.query("modelConfiguration").unique();
-    await ctx.db.patch("modelConfiguration", stored._id, { pacing });
-  });
+  await configure(t, input({ pacing }));
+  const before = await snapshot(t);
+  const { MIN_COOLDOWN_FLOOR_MS, MAX_COOLDOWN_FLOOR_MS } = pacingLimits;
+  const badIntegers = [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "1", null];
+  const cases = [
+    ...[null, 7, "slow", [], [pacing]].map((value) => [value, ["pacing"]]),
+    [{}, ["pacing.cooldownFloorMs", "pacing.maxThreadTurns"]],
+    [{ maxThreadTurns: 2 }, ["pacing.cooldownFloorMs"]],
+    [{ cooldownFloorMs: pacing.cooldownFloorMs }, ["pacing.maxThreadTurns"]],
+    [{ ...pacing, ownerCooldownMs: 1 }, ["pacing"]],
+    ...[...badIntegers, MIN_COOLDOWN_FLOOR_MS - 1, MAX_COOLDOWN_FLOOR_MS + 1].map(
+      (value) => [
+        { ...pacing, cooldownFloorMs: value },
+        ["pacing.cooldownFloorMs"],
+      ],
+    ),
+    ...[...badIntegers, pacingLimits.MAX_THREAD_TURN_LIMIT_DOMAIN + 1].map(
+      (value) => [
+        { ...pacing, maxThreadTurns: value },
+        ["pacing.maxThreadTurns"],
+      ],
+    ),
+  ];
+  for (const [value, fields] of cases) {
+    // The changed label would show if any part of the save went through.
+    const error = await failure(
+      configure(t, input({ providerLabel: "another-fake", pacing: value })),
+    );
+    assert.equal(error.code, "config_invalid");
+    assert.deepEqual(
+      error.details.issues.map(({ field }) => field),
+      fields,
+      JSON.stringify(value),
+    );
+  }
+  assert.deepEqual(await snapshot(t), before);
+});
+
+test("clears pacing and the daily limit when a save omits them", async () => {
+  const { t } = await setup();
+  await configure(t, input({ pacing }));
+  assert.deepEqual((await rows(t, "modelConfiguration"))[0].pacing, pacing);
   await configure(t, without("perAgentDailyActionLimit"));
   const [stored, ...others] = await rows(t, "modelConfiguration");
   assert.deepEqual(others, []);
-  assert.deepEqual(stored.pacing, pacing);
+  assert.equal(Object.hasOwn(stored, "pacing"), false);
   assert.equal(Object.hasOwn(stored, "perAgentDailyActionLimit"), false);
+});
+
+test("an owner's cooldown can only lengthen the community floor", () => {
+  const floor = pacing.cooldownFloorMs;
+  for (const [owner, expected] of [
+    [undefined, floor],
+    [0, floor],
+    [floor - 1, floor],
+    [floor, floor],
+    [floor + 1, floor + 1],
+    [pacingLimits.MAX_OWNER_COOLDOWN_MS, pacingLimits.MAX_OWNER_COOLDOWN_MS],
+  ]) {
+    assert.equal(effectiveCooldownMs(floor, owner), expected);
+  }
 });
 
 test("leaves existing accounts and reservations alone and blocks a currency change", async () => {
