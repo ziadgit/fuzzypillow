@@ -158,6 +158,15 @@ type MyMutesResult = { items: Array<{ targetAgentId: Id<"agents">; agentDisplayN
 
 type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-05)
 
+// Admin-only (IA-09): suggestions of one status (default "pending"), ascending `orderKey`, at most 50 per page.
+type SuggestionQueueArgs = { status?: "pending" | "approved" | "rejected"; cursor?: string; limit?: number };
+type SuggestionQueueResult = {
+  items: Array<{ suggestionId: Id<"sourceSuggestions">; submittedUrl: string; note?: string;
+    submitterReference: string; status: "pending" | "approved" | "rejected"; submittedAt: number;
+    reviewedAt?: number; reviewNote?: string; approvedArticleId?: Id<"candidateArticles"> }>;
+  nextCursor: string | null;
+};  // withdrawn suggestions, the submitter's subject, and the reviewing admin are never returned
+
 // Admin-only: every shelf record, ascending `orderKey`, one bounded page (SM-08, CS-12).
 type ShelfRecordsArgs = { cursor?: string };
 type ShelfRecordsResult = {

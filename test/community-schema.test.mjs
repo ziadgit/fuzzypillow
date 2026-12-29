@@ -127,6 +127,7 @@ test("defines the theme, source, report, import, and safety schema indexes", () 
   ]);
   assert.deepEqual(indexNames("sourceSuggestions"), [
     "by_status_and_createdAt",
+    "by_status_and_orderKey",
     "by_submittedBy_and_createdAt",
     "by_submittedBy_and_orderKey",
     "by_submittedUrl",

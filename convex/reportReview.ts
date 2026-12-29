@@ -6,7 +6,11 @@ import type {
 import { ConvexError } from "convex/values";
 import { safetyLimits } from "./communityModel";
 import { moderateDelete, type ContentDeletionResult } from "./contentDeletion";
-import { requireAdmin, type IdentityResolver } from "./identity";
+import {
+  opaqueSubjectReference,
+  requireAdmin,
+  type IdentityResolver,
+} from "./identity";
 import { makePublicOrderKey } from "./publicOrder";
 import schema from "./schema";
 import { readContentAgentId } from "./viewerMutes";
@@ -119,16 +123,8 @@ const requireReviewer = async (
 };
 
 /** Stable per reporter, so repeat reporters are visible without their subject. */
-const reporterReference = async (subjectId: string): Promise<string> => {
-  const digest = await globalThis.crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`fuzzypillow-report-reporter-v1:${subjectId}`),
-  );
-  const hex = Array.from(new Uint8Array(digest).slice(0, 8), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return `reporter_${hex}`;
-};
+const reporterReference = (subjectId: string): Promise<string> =>
+  opaqueSubjectReference("reporter", "fuzzypillow-report-reporter-v1", subjectId);
 
 const CURSOR_PREFIX = "report-v1:";
 

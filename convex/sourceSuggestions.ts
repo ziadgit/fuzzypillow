@@ -6,8 +6,9 @@ import type {
 import schema from "./schema";
 import { canonicalizeUrl, importLimits } from "./catalog";
 import { withAbusePolicy } from "./abusePolicy";
-import { insertOrderedSourceSuggestion } from "./publicOrder";
+import { insertOrderedSourceSuggestion, makePublicOrderKey } from "./publicOrder";
 import {
+  opaqueSubjectReference,
   requireAdmin,
   requireReader,
   type IdentityResolver,
@@ -29,6 +30,7 @@ export const sourceSuggestionLimits = Object.freeze({
   MAX_NOTE_CHARS: importLimits.MAX_NOTE_CHARS,
   MAX_REVIEW_NOTE_CHARS: importLimits.MAX_NOTE_CHARS,
   MAX_HISTORY_PAGE_ITEMS: 50,
+  MAX_QUEUE_PAGE_ITEMS: 50,
 });
 
 export type SubmitSourceSuggestionArgs = {
@@ -73,6 +75,31 @@ export type WithdrawSourceSuggestionArgs = { suggestionId: string };
 
 export type WithdrawSourceSuggestionResult = {
   state: "withdrawn" | "already_withdrawn";
+};
+
+export type SuggestionQueueStatus = "pending" | "approved" | "rejected";
+
+export type SuggestionQueueArgs = {
+  status?: SuggestionQueueStatus;
+  cursor?: string;
+  limit?: number;
+};
+
+export type SuggestionQueueItem = {
+  suggestionId: SourceSuggestionId;
+  submittedUrl: string;
+  note?: string;
+  submitterReference: string;
+  status: SuggestionQueueStatus;
+  submittedAt: number;
+  reviewedAt?: number;
+  reviewNote?: string;
+  approvedArticleId?: SourceSuggestionArticleId;
+};
+
+export type SuggestionQueueResult = {
+  items: SuggestionQueueItem[];
+  nextCursor: string | null;
 };
 
 export type SourceSuggestionErrorCode =
@@ -358,6 +385,111 @@ export const reviewSourceSuggestion = async (
     suggestionId,
     status,
     ...(approvedArticleId === undefined ? {} : { approvedArticleId }),
+  };
+};
+
+const QUEUE_CURSOR_PREFIX = "suggestion-v1:";
+
+/**
+ * The cursor holds only the date and id already shown in the frame, so it still
+ * works after its suggestion is reviewed or withdrawn.
+ */
+const decodeQueueCursor = (
+  ctx: SourceSuggestionQueryCtx,
+  cursor: unknown,
+): string => {
+  const match =
+    typeof cursor === "string" && cursor.length <= 256
+      ? /^suggestion-v1:([0-9]{16}):([^:]+)$/.exec(cursor)
+      : null;
+  const createdAt = Number(match?.[1]);
+  const suggestionId =
+    match === null ? null : ctx.db.normalizeId("sourceSuggestions", match[2]!);
+  if (suggestionId === null || !Number.isSafeInteger(createdAt)) {
+    fail("cursor_invalid", "cursor is not a valid suggestion queue cursor");
+  }
+  return makePublicOrderKey(createdAt, suggestionId);
+};
+
+/**
+ * Admin-only suggestions of one review status, oldest submission first.
+ * Withdrawn suggestions are never listed, the submitter appears only as a
+ * stable pseudonym, and the reviewing admin is omitted. Published only through
+ * `suggestionBrowser.ts`.
+ */
+export const listSuggestionQueue = async (
+  ctx: SourceSuggestionQueryCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+): Promise<SuggestionQueueResult> => {
+  const admin = await requireAdmin(ctx, resolver);
+  if (!admin.allowed) {
+    fail(admin.code, "administrator authorization is required");
+  }
+  const args = rawArgs === undefined ? {} : rawArgs;
+  if (
+    !isRecord(args) ||
+    Object.keys(args).some(
+      (key) => key !== "status" && key !== "cursor" && key !== "limit",
+    )
+  ) {
+    fail("invalid_input", "queue input accepts only status, cursor, and limit");
+  }
+  const status = args.status === undefined ? "pending" : args.status;
+  if (status !== "pending" && status !== "approved" && status !== "rejected") {
+    fail("invalid_input", "status must be pending, approved, or rejected");
+  }
+  const limit =
+    args.limit === undefined
+      ? sourceSuggestionLimits.MAX_QUEUE_PAGE_ITEMS
+      : args.limit;
+  if (
+    typeof limit !== "number" ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > sourceSuggestionLimits.MAX_QUEUE_PAGE_ITEMS
+  ) {
+    fail("limit_invalid", "limit must be a positive bounded integer");
+  }
+  const after =
+    args.cursor === undefined ? null : decodeQueueCursor(ctx, args.cursor);
+  const suggestions = await ctx.db
+    .query("sourceSuggestions")
+    .withIndex("by_status_and_orderKey", (query) => {
+      const matching = query.eq("status", status);
+      return after === null ? matching : matching.gt("orderKey", after);
+    })
+    .order("asc")
+    .take(limit + 1);
+  const page = suggestions.slice(0, limit);
+  return {
+    items: await Promise.all(
+      page.map(async (suggestion) => ({
+        suggestionId: suggestion._id,
+        submittedUrl: suggestion.submittedUrl,
+        ...(suggestion.note === undefined ? {} : { note: suggestion.note }),
+        submitterReference: await opaqueSubjectReference(
+          "submitter",
+          "fuzzypillow-suggestion-submitter-v1",
+          suggestion.submittedBy,
+        ),
+        status,
+        submittedAt: suggestion.createdAt,
+        ...(suggestion.reviewedAt === undefined
+          ? {}
+          : { reviewedAt: suggestion.reviewedAt }),
+        ...(suggestion.reviewNote === undefined
+          ? {}
+          : { reviewNote: suggestion.reviewNote }),
+        ...(suggestion.approvedArticleId === undefined
+          ? {}
+          : { approvedArticleId: suggestion.approvedArticleId }),
+      })),
+    ),
+    nextCursor:
+      suggestions.length > limit
+        ? `${QUEUE_CURSOR_PREFIX}${page.at(-1)!.orderKey}`
+        : null,
   };
 };
 

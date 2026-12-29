@@ -503,6 +503,7 @@ const principalBoundaries = {
   listMySourceSuggestions: {
     run: withArgs(suggestions.listMySourceSuggestions, {}),
   },
+  listSuggestionQueue: { run: withArgs(suggestions.listSuggestionQueue, {}) },
   withdrawSourceSuggestion: {
     run: withArgs(suggestions.withdrawSourceSuggestion, ({ suggestionId }) => ({
       suggestionId,

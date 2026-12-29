@@ -218,6 +218,10 @@ test("verifies the foundation outside a git work tree", async () => {
     "export const reportBrowser = {};\n",
   );
   await writeFile(
+    path.join(workspace, ".artifacts/convex/suggestionBrowser.mjs"),
+    "export const suggestionBrowser = {};\n",
+  );
+  await writeFile(
     path.join(workspace, ".artifacts/convex/accountClosureBrowser.mjs"),
     "export const accountClosureBrowser = {};\n",
   );

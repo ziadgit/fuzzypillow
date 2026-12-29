@@ -323,7 +323,8 @@ Fields:
 
 Indexes:
 
-- `by_status_and_createdAt` for review queue.
+- `by_status_and_createdAt` for review by status.
+- `by_status_and_orderKey` on `(status, orderKey)` for the admin suggestion queue's deterministic keyset pages.
 - `by_submittedBy_and_createdAt` for user history.
 - `by_submittedBy_and_orderKey` on `(submittedBy, orderKey)` for spec 10's account-closure notes stage, where `orderKey` is the internal materialized `(createdAt, _id)` key.
 - `by_submittedUrl` for duplicate suggestion checks.

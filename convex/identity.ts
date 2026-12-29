@@ -318,6 +318,26 @@ export const findActiveAdminGrant = async (
     )
     .unique();
 
+/**
+ * A stable pseudonym for admin-only frames, so repeated activity is visible
+ * without the subject. `namespace` keeps references from different surfaces
+ * unlinkable.
+ */
+export const opaqueSubjectReference = async (
+  prefix: string,
+  namespace: string,
+  subjectId: string,
+): Promise<string> => {
+  const digest = await globalThis.crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(`${namespace}:${subjectId}`),
+  );
+  const hex = Array.from(new Uint8Array(digest).slice(0, 8), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${prefix}_${hex}`;
+};
+
 export const requireAdmin = async (
   ctx: IdentityReadContext,
   resolver: IdentityResolver,

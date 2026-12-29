@@ -178,6 +178,10 @@ An active admin also gets “Delete this post for everyone (admin)” and “Del
 
 `src/Rescript/ShelfUi.res` renders the “Shelf records (admin)” section. Every withdrawal and removal asks for confirmation and starts on the safe choice, because nothing in the app puts a record back. A removal that returns `unfinished` is repeated for at most 40 calls. If a failure, that limit, or a changed session stops it, the record says that removal is not finished and shows “Continue removal”, also in a later session. Sign-out or lost admin access removes every row, and a result that arrives afterwards is ignored.
 
+## Source suggestion queue
+
+`convex/suggestionBrowser.ts` publishes one read, `suggestionQueue`, to active admins. It lists pending suggestions by default, or approved or rejected ones, oldest first in pages of at most 50. Withdrawn suggestions are not listed, the submitter appears only as a stable reference, and the reviewing admin is omitted. Submitting, withdrawing, and reviewing suggestions are still unpublished helpers in `convex/sourceSuggestions.ts`, and there is no browser panel yet.
+
 ## Identity, WorkOS AuthKit, and role boundary
 
 `convex/identity.ts` is the vendor-neutral server boundary for resolving the current principal, requiring a reader or admin, deriving resource ownership, and capturing a bounded public display handle. Identity and role decisions never accept a caller-supplied subject or role. Resolver failures, inactive identities, and local account closures fail closed; private-resource denials use one existence-hidden shape.

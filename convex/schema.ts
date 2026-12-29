@@ -294,6 +294,7 @@ export default defineSchema({
     .index("by_publishedAt", ["publishedAt"]),
   sourceSuggestions: defineTable(sourceSuggestionDocument)
     .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_status_and_orderKey", ["status", "orderKey"])
     .index("by_submittedBy_and_createdAt", ["submittedBy", "createdAt"])
     .index("by_submittedBy_and_orderKey", ["submittedBy", "orderKey"])
     .index("by_submittedUrl", ["submittedUrl"])

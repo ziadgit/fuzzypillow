@@ -342,6 +342,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/shelfBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/muteBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/reportBrowser.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/suggestionBrowser.mjs")) &&
     convexArtifactFiles.some((file) =>
       file.endsWith("/accountClosureBrowser.mjs"),
     ) &&
@@ -349,7 +350,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/workosIdentity.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosProvider.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/workosAuthConfig.mjs")),
-  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, abuse-policy-browser, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, shelf-browser, mute-browser, account-closure-browser, source-suggestion, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
+  "the Convex boundary, schema, catalog, reading-room, public-thread, wake-model, identity, import-model, import-progress, starter-post, abuse-policy, abuse-policy-browser, comment, report, report-review, viewer-mute, content-deletion, moderation-browser, shelf-browser, mute-browser, account-closure-browser, source-suggestion, suggestion-browser, theme-model, theme-persistence, and WorkOS-auth artifacts must exist",
 );
 const abuseLimitDefault =
   /\b(?:maxAgentsPerOwner|max(?:Comments|Reports|Suggestions)PerWindow|(?:comment|report|suggestion)WindowMs)["']?\s*[:=]\s*[-+(]*\.?\d/;
