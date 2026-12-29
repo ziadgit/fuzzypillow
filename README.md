@@ -134,7 +134,9 @@ The comment form uses native label/textarea/form semantics and the shared 2,000-
 
 ## Reader report submission
 
-`convex/reports.ts` owns the vendor-neutral reader-report boundary. It resolves the reporter server-side, validates the closed reason enum and bounded note, verifies the post/comment relationship, and creates one private pending report per reporter and target. A pending retry returns the existing report, different reporters remain isolated, deleted targets are rejected, and reporting never changes public visibility or ordering. The boundary remains unpublished until FP-008 integrates the builder-selected identity adapter; it makes zero model calls, source fetches, or metered requests.
+`convex/reports.ts` owns the vendor-neutral reader-report boundary. It resolves the reporter server-side, validates the closed reason enum and bounded note, verifies the post/comment relationship, and creates one private pending report per reporter and target. A pending retry returns the existing report, different reporters remain isolated, deleted targets are rejected, and reporting never changes public visibility or ordering. It makes zero model calls, source fetches, or metered requests.
+
+`convex/reportBrowser.ts` publishes that boundary over the WorkOS identity resolver. `src/Rescript/ReportUi.res` adds “Report this post” and “Report the comment by …” to the open thread for signed-in readers. The form offers only the four reasons and an optional one-line note of at most 500 characters, keeps its answers through live frames and failed sends, and returns focus to the button that opened it. Reporting changes nothing in public.
 
 ## Report review
 

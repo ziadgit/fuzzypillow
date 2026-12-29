@@ -115,7 +115,8 @@
 .run-queue select,
 .report-review input,
 .shelf-records select,
-.thread-deletion-confirm input {
+.thread-deletion-confirm input,
+.thread-deletion-confirm select {
   background: var(--b-surface);
   border: var(--b-border-w) solid var(--b-rule);
   box-sizing: border-box;

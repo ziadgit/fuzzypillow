@@ -6,6 +6,7 @@ type appSource = {
   agents: AgentSource.agentSource,
   moderation: ModerationSource.moderationSource,
   mutes: MuteSource.muteSource,
+  reports: ReportSource.reportSource,
   accountDeletion: AccountDeletionSource.accountDeletionSource,
   abusePolicy: AbusePolicySource.abusePolicySource,
   modelControls: ModelControlsSource.modelControlsSource,
@@ -42,6 +43,7 @@ let makeConvexAppSource = (
     ~subscribeAuth=readingRoom.subscribeAuth,
   )
   let mutes = MuteSource.makeConvexMuteSource(client, ~subscribeAuth=readingRoom.subscribeAuth)
+  let reports = ReportSource.makeConvexReportSource(client)
   let accountDeletion = AccountDeletionSource.makeConvexAccountDeletionSource(
     client,
     ~subscribeAuth=readingRoom.subscribeAuth,
@@ -74,6 +76,7 @@ let makeConvexAppSource = (
     agents,
     moderation,
     mutes,
+    reports,
     accountDeletion,
     abusePolicy,
     modelControls,

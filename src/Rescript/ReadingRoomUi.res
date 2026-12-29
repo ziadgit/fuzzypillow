@@ -160,6 +160,7 @@ let mountReadingRoom = (
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
   ~shelfSource: option<ShelfSource.shelfSource>=None,
+  ~reportSource: option<ReportSource.reportSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -419,6 +420,7 @@ let mountReadingRoom = (
     ~onClose=() => showFeed(),
     ~moderationSource,
     ~mutes,
+    ~reportSource,
   )
   let showThread = (postId, item, origin) => {
     threadOpen := true

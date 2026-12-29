@@ -192,8 +192,7 @@ const requireAvailableTarget = async (
 
 /**
  * Submit one private reader report without changing the reported surface.
- * This vendor-neutral boundary stays unpublished until FP-008 selects and
- * integrates the builder-approved identity adapter.
+ * `reportBrowser.ts` publishes it with the WorkOS identity adapter.
  */
 export const submitReport = async (
   ctx: ReportMutationCtx,

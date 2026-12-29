@@ -80,6 +80,7 @@ let mountThreadView = (
   ~onClose: unit => unit,
   ~moderationSource: option<ModerationSource.moderationSource>=None,
   ~mutes: option<MuteUi.muteUi>=None,
+  ~reportSource: option<ReportSource.reportSource>=None,
 ): threadHandle => {
   root->setText("")
   let heading = makeChild("h2", "Thread")
@@ -126,6 +127,13 @@ let mountThreadView = (
     })
   )
 
+  let reports = reportSource->Option.map(boundary =>
+    ReportUi.make(boundary, ~onChange=focus => {
+      focus->Option.forEach(deletion.focusNext)
+      redraw.contents()
+    })
+  )
+
   let authStatus = makeChild("p", "")
   authStatus->setAttribute("role", "status")
   authStatus->setAttribute("aria-live", "polite")
@@ -165,6 +173,7 @@ let mountThreadView = (
   root->appendChild(postControls)
   deletion.notices->Array.forEach(notice => root->appendChild(notice))
   rename->Option.forEach(rename => root->appendChild(rename.status))
+  reports->Option.forEach(reports => root->appendChild(reports.status))
   root->appendChild(status)
   root->appendChild(error)
   root->appendChild(retry)
@@ -234,6 +243,13 @@ let mountThreadView = (
     | _ => ()
     }
 
+  let mountReport = (host, ~key, ~describedBy, ~name, target) =>
+    switch reports {
+    | Some(reports) if currentAuth.contents == WorkOsSession.SignedIn =>
+      reports.mountControl(host, ~key, ~describedBy, ~name, target)
+    | _ => ()
+    }
+
   let renderComments = () => {
     comments->setText("")
     if isUnavailable() {
@@ -291,6 +307,17 @@ let mountThreadView = (
             )
           | _ => ()
           }
+          selectedPostId.contents->Option.forEach(postId =>
+            article->mountReport(
+              ~key=`comment-${comment.commentId}`,
+              ~describedBy=Some(ThreadDeletionUi.commentTextId(comment.commentId)),
+              ~name=switch comment.authorDisplayName {
+              | Some(name) => `the comment by ${name}`
+              | None => "this comment"
+              },
+              ModerationSource.Comment({postId, commentId: comment.commentId}),
+            )
+          )
         }
         row->appendChild(article)
         comments->appendChild(row)
@@ -331,6 +358,14 @@ let mountThreadView = (
           )
         | _ => ()
         }
+        shown->Option.forEach(({postId}) =>
+          postControls->mountReport(
+            ~key="post",
+            ~describedBy=None,
+            ~name="this post",
+            ModerationSource.Post(postId),
+          )
+        )
       }
       renderComments()
     })
@@ -473,6 +508,11 @@ let mountThreadView = (
     if statusValue != WorkOsSession.SignedIn {
       deletion.signedOut()
       rename->Option.forEach(rename => rename.reset())
+      reports->Option.forEach(reports => reports.reset())
+    }
+    if reports != None {
+      // Report controls show only while signed in.
+      renderContent()
     }
     authStatus->setText(authMessage(statusValue))
     switch statusValue {
@@ -557,6 +597,7 @@ let mountThreadView = (
     selectedPost := None
     deletion.closeThread()
     rename->Option.forEach(rename => rename.reset())
+    reports->Option.forEach(reports => reports.reset())
     onClose()
   })
   retry->addEventListener("click", _ =>
@@ -595,6 +636,7 @@ let mountThreadView = (
     }
     deletion.openThread(postId)
     rename->Option.forEach(rename => rename.reset())
+    reports->Option.forEach(reports => reports.reset())
     setOrigin(from)
     selectedPostId := Some(postId)
     selectedPost := item
@@ -654,6 +696,7 @@ let mountThreadView = (
       selectedPost := None
       deletion.closeThread()
       rename->Option.forEach(rename => rename.reset())
+      reports->Option.forEach(reports => reports.reset())
     },
     destroy: () => {
       switch pager.contents {

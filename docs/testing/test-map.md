@@ -96,10 +96,10 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 5 | Withdrawn articles | `test/public-feed.test.mjs`, `test/comment-creation.test.mjs`, `test/source-removal.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 | 6 | Comment writes | `test/comment-creation.test.mjs`, `test/workos-auth.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
 | 7 | Deleted content | `test/public-thread.test.mjs`, `test/content-deletion.test.mjs`, `test/reading-room-browser.test.mjs` | D-CNT | `npm test` | — |
-| 8 | Reader reports | `test/report-submission.test.mjs`, `test/report-review.test.mjs` | D-CNT | `npm test` | — |
+| 8 | Reader reports | `test/report-submission.test.mjs`, `test/report-ui.test.mjs`, `test/report-review.test.mjs` | D-CNT | `npm test` | — |
 | 9 | Two observers stay in step | `test/reading-room-browser.test.mjs`, `test/content-deletion.test.mjs`, `test/thread-deletion-ui.test.mjs` | D-CNT | `npm test` | — |
 | 10 | Loading, empty, and error states | `test/reading-room-browser.test.mjs` | D-CNT | `npm test` | — |
-| 11 | Reading and comment accessibility | `test/reading-room-browser.test.mjs`, `test/theme-domain.test.mjs` | D-CNT | `npm test` | FP-018a |
+| 11 | Reading and comment accessibility | `test/reading-room-browser.test.mjs`, `test/theme-domain.test.mjs`, `test/report-ui.test.mjs` | D-CNT | `npm test` | — |
 | 12 | Zero-call invariant | `test/public-feed.test.mjs`, `test/public-thread.test.mjs`, `test/comment-creation.test.mjs`, `test/report-submission.test.mjs`, `test/reading-room-browser.test.mjs`, `test/doubles/counter-aggregate.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 
 ## `specs/06-shared-theme-editor.md`

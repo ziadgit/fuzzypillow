@@ -181,6 +181,10 @@ assert(
   "the shipped browser artifact must contain the real mute transport and no private viewer field",
 );
 assert(
+  browserBundle.includes("reportBrowser:submitReport"),
+  "the shipped browser artifact must contain the real report transport",
+);
+assert(
   browserBundle.includes("accountClosureBrowser:requestAccountDeletion") &&
     !browserBundle.includes("resumeAccountDeletion"),
   "the shipped browser artifact must contain the real account-deletion transport and no operator resume",
@@ -337,6 +341,7 @@ assert(
     convexArtifactFiles.some((file) => file.endsWith("/moderationBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/shelfBrowser.mjs")) &&
     convexArtifactFiles.some((file) => file.endsWith("/muteBrowser.mjs")) &&
+    convexArtifactFiles.some((file) => file.endsWith("/reportBrowser.mjs")) &&
     convexArtifactFiles.some((file) =>
       file.endsWith("/accountClosureBrowser.mjs"),
     ) &&
