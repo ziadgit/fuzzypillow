@@ -46,6 +46,8 @@ export const wakeLimits = {
   PROFILE_COPY_SCRUB_BATCH: 50,
   MIN_MODEL_CALL_TIMEOUT_MS: 1_000,
   MAX_MODEL_CALL_TIMEOUT_MS: 120_000,
+  /** Added to a call's own timeout before an admin may recover it. */
+  STALE_CALL_GRACE_MS: 30_000,
 } as const;
 
 export class WakeModelError extends Error {
@@ -661,6 +663,40 @@ export const loadReservationAccounts = async (
   return presentAccounts;
 };
 
+/** Add notes after the ones a reservation already has. */
+export const appendResolutionNote = (
+  reservation: UsageReservation,
+  ...notes: (string | undefined)[]
+): { resolutionNote?: string } => {
+  const earlier =
+    reservation.state === "held" ? undefined : reservation.resolutionNote;
+  const all = [earlier, ...notes].filter((note) => note !== undefined);
+  return all.length === 0 ? {} : { resolutionNote: all.join("\n") };
+};
+
+/** Remove the exact hold from both accounts. The caller checks the state. */
+export const releaseReservationHold = async (
+  ctx: WakeMutationCtx,
+  reservation: UsageReservation,
+  now: number,
+  note?: string,
+): Promise<void> => {
+  const accounts = await loadReservationAccounts(ctx, reservation);
+  for (const account of accounts) {
+    const nextReservedUnits = account.reservedUnits - reservation.reservedUnits;
+    assertLedgerUnits({ reservedUnits: nextReservedUnits });
+    await ctx.db.patch("usageAccounts", account._id, {
+      reservedUnits: nextReservedUnits,
+      updatedAt: now,
+    });
+  }
+  await ctx.db.patch("usageReservations", reservation._id, {
+    state: "released",
+    ...appendResolutionNote(reservation, note),
+    updatedAt: now,
+  });
+};
+
 /**
  * Release a held reservation and its exact hold from both referenced accounts.
  * Settled and unknown reservations are never released by this helper.
@@ -681,19 +717,7 @@ export const releaseHeldUsageReservation = async (
   if (reservation.state === "released") return { state: "already_released" };
   if (reservation.state !== "held") return { state: "not_releasable" };
 
-  const accounts = await loadReservationAccounts(ctx, reservation);
-  for (const account of accounts) {
-    const nextReservedUnits = account.reservedUnits - reservation.reservedUnits;
-    assertLedgerUnits({ reservedUnits: nextReservedUnits });
-    await ctx.db.patch("usageAccounts", account._id, {
-      reservedUnits: nextReservedUnits,
-      updatedAt: now,
-    });
-  }
-  await ctx.db.patch("usageReservations", reservation._id, {
-    state: "released",
-    updatedAt: now,
-  });
+  await releaseReservationHold(ctx, reservation, now);
   return { state: "released" };
 };
 

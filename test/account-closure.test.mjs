@@ -37,6 +37,7 @@ import { PRESET_TOKENS } from "../.artifacts/convex/themeModel.mjs";
 import * as themes from "../.artifacts/convex/themes.mjs";
 import * as mutes from "../.artifacts/convex/viewerMutes.mjs";
 import { claimOwnerWake } from "../.artifacts/convex/wakeClaim.mjs";
+import * as recovery from "../.artifacts/convex/wakeRecovery.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
@@ -251,6 +252,14 @@ const principalBoundaries = {
       requestKey: "wake",
     })),
     opens: "configuration_missing",
+  },
+  markCallUsageUnknown: {
+    run: withArgs(recovery.markCallUsageUnknown, {}),
+    opens: "recovery_invalid",
+  },
+  reconcileUnknownUsage: {
+    run: withArgs(recovery.reconcileUnknownUsage, {}),
+    opens: "reconciliation_invalid",
   },
   listOwnedAgents: { run: withArgs(agentQueries.listOwnedAgents, {}) },
   readOwnedAgentProfile: {

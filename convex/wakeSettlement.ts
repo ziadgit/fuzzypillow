@@ -1,6 +1,7 @@
 import type { ProviderUsage } from "./modelProvider";
 import { callCostUnits } from "./wakeCost";
 import {
+  appendResolutionNote,
   assertLedgerUnits,
   loadReservationAccounts,
   requireSafeInteger,
@@ -13,15 +14,15 @@ type UsageAccountId = WakeDataModel["usageAccounts"]["document"]["_id"];
 type UsageReservation = WakeDataModel["usageReservations"]["document"];
 type UsageReservationId = UsageReservation["_id"];
 
-export type WakeSettlementResult =
-  | {
-      state: "settled";
-      actualUnits: number;
-      /** Present only when the call cost more than its reserve. */
-      overspendUnits?: number;
-      breachedAccountIds: UsageAccountId[];
-    }
-  | { state: "not_held" };
+export type SettledReservation = {
+  state: "settled";
+  actualUnits: number;
+  /** Present only when the call cost more than its reserve. */
+  overspendUnits?: number;
+  breachedAccountIds: UsageAccountId[];
+};
+
+export type WakeSettlementResult = SettledReservation | { state: "not_held" };
 
 export type WakeUnknownHoldResult =
   | { state: "unknown" }
@@ -43,21 +44,18 @@ const readReservation = async (
 };
 
 /**
- * Replace a held reservation with the call's actual cost on both accounts
+ * Replace an unresolved hold with the call's actual cost on both accounts
  * (WK-12). Usage above the reserve is posted in full, and each account is then
- * judged against its own limit.
+ * judged against its own limit. The caller checks the reservation's state.
  */
-export const settleWakeUsage = async (
+export const settleReservationHold = async (
   ctx: WakeMutationCtx,
-  reservationId: UsageReservationId,
-  usage: ProviderUsage,
+  reservation: UsageReservation,
+  actualUnits: number,
   now: number,
-): Promise<WakeSettlementResult> => {
-  requireSafeInteger(now, "now");
-  const reservation = await readReservation(ctx, reservationId);
-  if (reservation.state !== "held") return { state: "not_held" };
-
-  const actualUnits = callCostUnits(usage, reservation);
+  note?: string,
+): Promise<SettledReservation> => {
+  assertLedgerUnits({ actualUnits });
   const accounts = await loadReservationAccounts(ctx, reservation);
   const overspend =
     actualUnits > reservation.reservedUnits
@@ -88,11 +86,34 @@ export const settleWakeUsage = async (
   await ctx.db.patch("usageReservations", reservation._id, {
     state: "settled",
     actualUnits,
-    ...(overspend && { ...overspend, resolutionNote: "reserve_exceeded" }),
+    ...overspend,
+    ...appendResolutionNote(
+      reservation,
+      overspend && "reserve_exceeded",
+      note,
+    ),
     settledAt: now,
     updatedAt: now,
   });
   return { state: "settled", actualUnits, ...overspend, breachedAccountIds };
+};
+
+/** Settle a held reservation from the usage the provider reported. */
+export const settleWakeUsage = async (
+  ctx: WakeMutationCtx,
+  reservationId: UsageReservationId,
+  usage: ProviderUsage,
+  now: number,
+): Promise<WakeSettlementResult> => {
+  requireSafeInteger(now, "now");
+  const reservation = await readReservation(ctx, reservationId);
+  if (reservation.state !== "held") return { state: "not_held" };
+  return settleReservationHold(
+    ctx,
+    reservation,
+    callCostUnits(usage, reservation),
+    now,
+  );
 };
 
 /** Keep the full hold on both accounts until an admin reconciles it (WK-11). */
@@ -100,6 +121,7 @@ export const markWakeUsageUnknown = async (
   ctx: WakeMutationCtx,
   reservationId: UsageReservationId,
   now: number,
+  note?: string,
 ): Promise<WakeUnknownHoldResult> => {
   requireSafeInteger(now, "now");
   const reservation = await readReservation(ctx, reservationId);
@@ -109,6 +131,7 @@ export const markWakeUsageUnknown = async (
   await loadReservationAccounts(ctx, reservation);
   await ctx.db.patch("usageReservations", reservation._id, {
     state: "unknown",
+    ...appendResolutionNote(reservation, note),
     updatedAt: now,
   });
   return { state: "unknown" };

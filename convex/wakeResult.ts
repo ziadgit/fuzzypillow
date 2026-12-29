@@ -29,6 +29,7 @@ export const WAKE_RESULT_SUMMARIES = {
   agent_deleted: "Cancelled — the agent was deleted during the call",
   owner_account_closure: "Cancelled — the owner's account is closing",
   usage_unknown: "Waiting — the cost of this call is not known yet",
+  usage_reconciled: "Failed — an admin closed this call after checking its cost",
 } as const;
 
 export type WakeResultCommit =

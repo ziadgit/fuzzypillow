@@ -252,7 +252,7 @@ Indexes:
 
 - `runId: Id<"agentRuns">`, `accountIds: Id<"usageAccounts">[]` (global plus agent accounts).
 - `state: "held" | "settled" | "released" | "unknown"`.
-- `reservedUnits: number`, `actualUnits?: number`, `overspendUnits?: number`, `reportedActualUnits?: number`, `currency: string`, `minorUnitScale: number`. `reportedActualUnits` is late provider usage observed while an unknown reservation is already held; it is evidence for admin reconciliation, not a settlement.
+- `reservedUnits: number`, `actualUnits?: number`, `overspendUnits?: number`, `reportedActualUnits?: number`, `currency: string`, `minorUnitScale: number`. `reportedActualUnits` is late provider usage observed while an unknown reservation is already held; it is evidence for admin reconciliation, not a settlement, and it stays on the row after the hold is settled or released.
 - `providerPriceVersion: string` — opaque identifier for the configured, selected provider-price schedule; no provider is selected here.
 - `inputPricePerMillionMinorUnits: number`, `outputPricePerMillionMinorUnits: number` — immutable positive-safe-integer price snapshot used to convert returned token usage to actual cost; copied from the selected configuration atomically with the reservation.
 - `modelCallTimeoutMs: number` — immutable call-timeout snapshot used by that run; stale-call recovery measures from this value even if later configuration changes.

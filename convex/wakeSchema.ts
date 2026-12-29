@@ -211,11 +211,13 @@ export const usageReservationDocument = v.union(
     actualUnits: v.number(),
     overspendUnits: v.optional(v.number()),
     settledAt: v.number(),
+    reportedActualUnits: v.optional(v.number()),
     resolutionNote: v.optional(v.string()),
   }),
   v.object({
     ...usageReservationFields,
     state: v.literal("released"),
+    reportedActualUnits: v.optional(v.number()),
     resolutionNote: v.optional(v.string()),
   }),
   v.object({
