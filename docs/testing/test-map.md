@@ -203,11 +203,11 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | Item | Covers | Tests | Doubles | Command | Planned |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Readiness states | — | — | — | FP-046 |
-| 2 | Partner evidence | — | — | — | FP-043, FP-044 |
+| 2 | Partner evidence | — | — | — | FP-043c, FP-044 |
 | 3 | Readiness record validator | — | — | — | FP-046 |
-| 4 | Build log format | — | — | — | FP-043 |
-| 5 | Build log updates | — | — | — | FP-043, FP-052b |
-| 6 | Public redaction | — | — | — | FP-043 |
+| 4 | Build log format | — | — | — | FP-043b |
+| 5 | Build log updates | — | — | — | FP-043d, FP-052b |
+| 6 | Public redaction | — | — | — | FP-043b |
 | 7 | Repository and secret checks | `test/foundation.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
 | 8 | Privacy and terms | — | — | — | FP-045 |
 | 9 | Production check composition | `test/foundation.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
