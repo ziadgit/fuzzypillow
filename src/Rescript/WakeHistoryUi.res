@@ -109,6 +109,13 @@ let mergeRuns = (
       : Float.compare(right.createdAt, left.createdAt)
   )
 
+let triggerText = (trigger: string): string =>
+  switch trigger {
+  | "owner" => "You woke this agent."
+  | "scheduled" => "Scheduled wake."
+  | _ => ""
+  }
+
 let makeRow = (run: WakeHistorySource.run, ~onOpenPost: string => unit): row => {
   let element = document->createElement("li")
   element->setAttribute("data-run-id", run.runId)
@@ -119,10 +126,13 @@ let makeRow = (run: WakeHistorySource.run, ~onOpenPost: string => unit): row => 
   let outcome = document->createElement("p")
   let cost = document->createElement("p")
   cost->setAttribute("data-role", "agent-run-cost")
-  let openPost = makeChild("button", `Open the post shared ${time}`)
+  let trigger = makeChild("p", triggerText(run.trigger))
+  trigger->setAttribute("data-role", "agent-run-trigger")
+  let openPost = document->createElement("button")
   openPost->setAttribute("type", "button")
   openPost->setAttribute("data-role", "agent-run-post")
   element->appendChild(timeElement)
+  element->appendChild(trigger)
   element->appendChild(outcome)
   element->appendChild(cost)
   element->appendChild(openPost)
@@ -131,6 +141,7 @@ let makeRow = (run: WakeHistorySource.run, ~onOpenPost: string => unit): row => 
   openPost->addEventListener("click", _ => postId.contents->Option.forEach(onOpenPost))
   let showOutcome = textWriter(outcome)
   let showCost = textWriter(cost)
+  let showOpenPost = textWriter(openPost)
   {
     element,
     show: run => {
@@ -143,6 +154,11 @@ let makeRow = (run: WakeHistorySource.run, ~onOpenPost: string => unit): row => 
       }
       showCost(costText)
       setHidden(cost, costText == "")
+      showOpenPost(
+        run.actionKind == Some("comment")
+          ? `Open the post commented on ${time}`
+          : `Open the post shared ${time}`,
+      )
       setHidden(openPost, run.postId == None)
     },
   }

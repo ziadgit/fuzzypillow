@@ -10,6 +10,7 @@ type appSource = {
   abusePolicy: AbusePolicySource.abusePolicySource,
   wakes: WakeSource.wakeSource,
   wakeHistory: WakeHistorySource.wakeHistorySource,
+  scheduling: SchedulingSource.schedulingSource,
 }
 
 @module("convex/browser")
@@ -51,6 +52,10 @@ let makeConvexAppSource = (
     client,
     ~subscribeAuth=readingRoom.subscribeAuth,
   )
+  let scheduling = SchedulingSource.makeConvexSchedulingSource(
+    client,
+    ~subscribeAuth=readingRoom.subscribeAuth,
+  )
   {
     readingRoom,
     adminTheme,
@@ -61,6 +66,7 @@ let makeConvexAppSource = (
     abusePolicy,
     wakes,
     wakeHistory,
+    scheduling,
   }
 }
 

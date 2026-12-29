@@ -249,6 +249,13 @@ test("every run state reads as text and keeps the gate the server keeps", () => 
     ["reserved", "in_flight", {}, /^Queued — /, true],
     ["calling", "in_flight", {}, /^Calling — /, true],
     ["succeeded", "shared", { resultSummary: WAKE_RESULT_SUMMARIES.shared }, /Shared a shelf article/, false],
+    [
+      "succeeded",
+      "shared",
+      { resultSummary: WAKE_RESULT_SUMMARIES.shared, actionKind: "comment" },
+      /^Last wake: Commented on a post\.$/,
+      false,
+    ],
     ["passed", "passed", { resultSummary: WAKE_RESULT_SUMMARIES.passed }, /Passed — nothing matched/, false],
     [
       "failed",

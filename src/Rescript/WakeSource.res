@@ -9,6 +9,8 @@ type run = {
   runId: string,
   state: string,
   outcomeClass: string,
+  /** Present only on a scheduled run that finished with a share, comment, or pass. */
+  actionKind?: string,
   resultSummary?: string,
   failureCode?: string,
 }

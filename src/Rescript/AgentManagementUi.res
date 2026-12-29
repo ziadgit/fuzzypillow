@@ -61,6 +61,7 @@ let mountAgentManagement = (
   ~wakeSource: option<WakeSource.wakeSource>=None,
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~onOpenPost: string => unit=_ => (),
+  ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
 ): agentManagementHandle => {
   root->setText("")
 
@@ -161,6 +162,7 @@ let mountAgentManagement = (
       let controls =
         [
           wakeSource->Option.map(source => WakeUi.makeWakeControl(source, agent)),
+          schedulingSource->Option.map(source => SchedulingUi.makeScheduling(source, agent)),
           wakeHistorySource->Option.map(source =>
             WakeHistoryUi.makeWakeHistory(source, agent, ~onOpenPost)
           ),

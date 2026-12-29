@@ -156,6 +156,7 @@ let mountReadingRoom = (
   ~abusePolicySource: option<AbusePolicySource.abusePolicySource>=None,
   ~wakeSource: option<WakeSource.wakeSource>=None,
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
+  ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -248,6 +249,7 @@ let mountReadingRoom = (
         agentHost,
         agentBoundary,
         source,
+        ~schedulingSource,
         ~wakeHistorySource,
         ~onOpenPost,
         ~wakeSource,

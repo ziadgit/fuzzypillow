@@ -78,7 +78,9 @@ let outcomeText = (run: WakeSource.run): string =>
     run.state == "calling"
       ? "Calling — the agent is reading a few articles from the shelf."
       : "Queued — this wake is about to start."
-  | "shared" => "Shared a shelf article."
+  // A scheduled comment has the same outcome class as a share.
+  | "shared" =>
+    run.actionKind == Some("comment") ? "Commented on a post." : "Shared a shelf article."
   | "passed" => "Passed — nothing matched this wake."
   | "failed" => failedText(run)
   | "cancelled" =>

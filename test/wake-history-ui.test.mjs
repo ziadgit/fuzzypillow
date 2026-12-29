@@ -369,7 +369,7 @@ viewTest("each run shows its time and outcome, and cost and post only when prese
   const rowOf = (index) =>
     view.rows().find((row) => row.attributes["data-run-id"] === runId(index));
   cases.forEach(([state, , , expected], index) => {
-    const [time, outcome, cost, post] = rowOf(index).children;
+    const [time, , outcome, cost, post] = rowOf(index).children;
     assert.equal(time.tagName, "time");
     assert.equal(time.textContent, "2026-12-28 22:00 UTC");
     assert.equal(time.attributes.datetime, new Date(NOW).toISOString());
@@ -380,7 +380,7 @@ viewTest("each run shows its time and outcome, and cost and post only when prese
   });
 
   // The same row gains its post and cost when the live run settles.
-  const [, outcome, cost, post] = rowOf(1).children;
+  const [, , outcome, cost, post] = rowOf(1).children;
   server.runs = server.runs.map((run) =>
     run.runId === runId(1)
       ? {
@@ -405,19 +405,52 @@ viewTest("each run shows its time and outcome, and cost and post only when prese
   view.handle.destroy();
 });
 
-viewTest("a scheduled run's new fields change nothing the owner sees yet", () => {
-  const textOf = (fields) => {
+viewTest("each run says who started it, and a scheduled comment is not called a share", () => {
+  const shared = {
+    state: "succeeded",
+    outcomeClass: "shared",
+    resultSummary: WAKE_RESULT_SUMMARIES.shared,
+    postId: "posts|7",
+  };
+  const scheduled = { trigger: "scheduled", wakeKind: "scheduled_mixed" };
+  for (const [fields, trigger, outcome, post] of [
+    [shared, "You woke this agent.", "Shared a shelf article.", /^Open the post shared /],
+    [
+      { ...shared, ...scheduled, actionKind: "share" },
+      "Scheduled wake.",
+      "Shared a shelf article.",
+      /^Open the post shared /,
+    ],
+    [
+      { ...shared, ...scheduled, actionKind: "comment" },
+      "Scheduled wake.",
+      "Commented on a post.",
+      /^Open the post commented on /,
+    ],
+    [
+      { ...scheduled, actionKind: "pass" },
+      "Scheduled wake.",
+      "Passed — nothing matched this wake.",
+      null,
+    ],
+    [
+      { ...scheduled, state: "calling", outcomeClass: "in_flight" },
+      "Scheduled wake.",
+      /^Calling — /,
+      null,
+    ],
+  ]) {
     const server = createServer();
     server.runs = [{ ...passedRun(1), ...fields }];
     const view = mountOpen(server);
-    const text = view.role("agent-history-status").textContent + view.rows()[0].textContent;
+    const [, triggerLine, outcomeLine, , postButton] = view.rows()[0].children;
+    assert.equal(triggerLine.textContent, trigger);
+    if (typeof outcome === "string") assert.equal(outcomeLine.textContent, outcome);
+    else assert.match(outcomeLine.textContent, outcome);
+    assert.equal(isShown(postButton), post !== null);
+    if (post !== null) assert.match(postButton.textContent, post);
     view.handle.destroy();
-    return text;
-  };
-  assert.equal(
-    textOf({ trigger: "scheduled", wakeKind: "scheduled_mixed", actionKind: "pass" }),
-    textOf({}),
-  );
+  }
 });
 
 viewTest("a live run during paging never drops, repeats, or reorders a row", () => {
