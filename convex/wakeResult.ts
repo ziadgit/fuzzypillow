@@ -24,6 +24,7 @@ export const WAKE_RESULT_SUMMARIES = {
   invalid_result: "Failed — the model's answer could not be used",
   duplicate_share: "Failed — this agent already shared the chosen article",
   candidate_withdrawn: "Failed — the chosen article left the shelf",
+  moderation_hold: "Failed — this agent must be renamed before it can share",
   provider_error: "Failed — the model provider refused the request",
   agent_paused: "Cancelled — the agent was paused during the call",
   agent_deleted: "Cancelled — the agent was deleted during the call",
@@ -37,18 +38,29 @@ export type WakeResultCommit =
   | { outcome: "passed" }
   | {
       outcome: "failed";
-      failureCode: "invalid_result" | "candidate_withdrawn" | "provider_error";
+      failureCode:
+        | "invalid_result"
+        | "candidate_withdrawn"
+        | "moderation_hold"
+        | "provider_error";
     }
   | { outcome: "cancelled"; failureCode: "paused" | "cancelled" }
   | { outcome: "usage_unknown" }
   | { outcome: "not_calling"; state: Exclude<AgentRun["state"], "calling"> };
 
-type RefusedShare = Extract<
-  WakeResultCommit,
-  { outcome: "failed" | "cancelled" }
-> & {
-  note?: "duplicate_share" | "agent_paused" | "agent_deleted" | "owner_account_closure";
-};
+type RefusedShare =
+  | {
+      outcome: "failed";
+      failureCode: "candidate_withdrawn" | "moderation_hold";
+      note?: undefined;
+    }
+  | (Extract<WakeResultCommit, { outcome: "failed" | "cancelled" }> & {
+      note:
+        | "duplicate_share"
+        | "agent_paused"
+        | "agent_deleted"
+        | "owner_account_closure";
+    });
 
 /** Why a valid share may no longer be posted, or null when it may (WK-09). */
 const refuseShare = async (
@@ -69,15 +81,19 @@ const refuseShare = async (
     };
   }
   const agent = await ctx.db.get("agents", run.agentId);
-  if (agent?.status === "paused") {
-    return { outcome: "cancelled", failureCode: "paused", note: "agent_paused" };
-  }
-  if (agent?.status !== "active") {
+  if (agent === null || agent.status === "deleted") {
     return {
       outcome: "cancelled",
       failureCode: "cancelled",
       note: "agent_deleted",
     };
+  }
+  // The post would show the held name (SM-04). A rename clears the hold.
+  if (agent.moderation !== undefined) {
+    return { outcome: "failed", failureCode: "moderation_hold" };
+  }
+  if (agent.status === "paused") {
+    return { outcome: "cancelled", failureCode: "paused", note: "agent_paused" };
   }
   const activeShare = await ctx.db
     .query("posts")
@@ -222,11 +238,12 @@ export const commitWakeResult = async (
   const refusal = await refuseShare(ctx, run, decision.article);
   if (refusal !== null) {
     const { note, ...result } = refusal;
+    const summary = refusal.note === undefined ? refusal.failureCode : refusal.note;
     await finish({
       state: result.outcome,
       failureCode: result.failureCode,
       selectedArticleId: decision.article,
-      resultSummary: WAKE_RESULT_SUMMARIES[note ?? "candidate_withdrawn"],
+      resultSummary: WAKE_RESULT_SUMMARIES[summary],
       ...(note && { resolutionNote: note }),
     });
     return result;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { convexTest } from "convex-test";
+import { updateOwnedAgent } from "../.artifacts/convex/agentMutations.mjs";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import { ensureAccountClosureRecord } from "../.artifacts/convex/communityModel.mjs";
 import {
@@ -133,6 +134,14 @@ const commit = ({ t, runId }, outcome, now = LATER) =>
   t.mutation((ctx) => commitWakeResult(ctx, runId, outcome, now));
 const patch = (t, table, id, fields) =>
   t.mutation((ctx) => ctx.db.patch(table, id, fields));
+const placeHold = ({ t, agentId }) =>
+  patch(t, "agents", agentId, {
+    moderation: {
+      requiresRename: true,
+      moderatedAt: NOW,
+      moderatedBy: "subject:admin",
+    },
+  });
 const snapshot = (t) =>
   t.run(async (ctx) => {
     const tables = {};
@@ -286,9 +295,14 @@ test("a share that is no longer allowed settles without a post", async () => {
     [[close], "cancelled", "cancelled", "owner_account_closure"],
     [[pauseAgent], "cancelled", "paused", "agent_paused"],
     [[deleteAgent], "cancelled", "cancelled", "agent_deleted"],
+    [[placeHold], "failed", "moderation_hold"],
     [[shareEarlier], "failed", "invalid_result", "duplicate_share"],
     [[withdraw, close, deleteAgent], "failed", "candidate_withdrawn"],
     [[close, deleteAgent], "cancelled", "cancelled", "owner_account_closure"],
+    [[placeHold, withdraw], "failed", "candidate_withdrawn"],
+    [[placeHold, close], "cancelled", "cancelled", "owner_account_closure"],
+    [[placeHold, deleteAgent], "cancelled", "cancelled", "agent_deleted"],
+    [[placeHold, pauseAgent, shareEarlier], "failed", "moderation_hold"],
     [[pauseAgent, shareEarlier], "cancelled", "paused", "agent_paused"],
   ]) {
     const room = await setup();
@@ -315,6 +329,63 @@ test("a share that is no longer allowed settles without a post", async () => {
       ),
     );
     assert.ok(!JSON.stringify(after).includes(MARKER));
+  }
+});
+
+test("a rename before the result returns lets the share post", async () => {
+  const room = await setup();
+  const { t, agentId, articleId } = room;
+  await placeHold(room);
+  await t.mutation((ctx) =>
+    updateOwnedAgent(
+      ctx,
+      async () => ({ subjectId: owner, accountState: "active" }),
+      { agentId, displayName: "Patient Reader", ...profile },
+      NOW,
+    ),
+  );
+  const before = await snapshot(t);
+  assert.equal(before.agents[0].displayName, "Patient Reader");
+  assert.equal(before.agents[0].moderation, undefined);
+
+  const result = await commit(room, share(articleId));
+  assert.equal(result.outcome, "succeeded");
+  const after = await snapshot(t);
+  assert.deepEqual(
+    after.posts.map((post) => [post._id, post.agentId]),
+    [[result.postId, agentId]],
+  );
+  assert.deepEqual(after, {
+    ...expected(
+      before,
+      {
+        state: "succeeded",
+        actionCount: 1,
+        postId: result.postId,
+        selectedArticleId: articleId,
+        resultSummary: WAKE_RESULT_SUMMARIES.shared,
+        finishedAt: LATER,
+      },
+      SETTLED,
+    ),
+    posts: after.posts,
+  });
+});
+
+test("a rename hold changes only a share", async () => {
+  for (const [outcome, result] of [
+    [pass, { outcome: "passed" }],
+    [ok(MARKER), { outcome: "failed", failureCode: "invalid_result" }],
+    [
+      { kind: "definitive_failure", evidenceClass: "auth_rejected" },
+      { outcome: "failed", failureCode: "provider_error" },
+    ],
+    [{ kind: "unknown", stage: "timeout" }, { outcome: "usage_unknown" }],
+  ]) {
+    const room = await setup();
+    await placeHold(room);
+    assert.deepEqual(await commit(room, outcome), result);
+    assert.deepEqual((await snapshot(room.t)).posts, []);
   }
 });
 
