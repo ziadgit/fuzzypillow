@@ -149,6 +149,7 @@ export type ConversationThreadInput = {
 
 export type ConversationPayloadInput = {
   promptVersion: string;
+  threadsLead: boolean;
   threads: ConversationThreadInput[];
 };
 
@@ -205,7 +206,7 @@ const materializeConversationPayload = (
     }),
   }));
   return {
-    payload: { promptVersion: payload.promptVersion, threads },
+    payload: { ...payload, threads },
     sourceCommentIds,
   };
 };

@@ -114,6 +114,7 @@ const startRun = ({ t, articleId, postId, humanCommentId }, agentId, requestKey)
         claimPayload: { promptVersion: "fuzzypillow-wake-mixed-v1", profile },
         conversationPayload: {
           promptVersion: "fuzzypillow-wake-mixed-v1",
+          threadsLead: false,
           threads: [
             {
               threadRef: "thread-1",

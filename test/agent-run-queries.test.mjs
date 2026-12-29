@@ -297,6 +297,7 @@ test("only a finished scheduled run names its action", async () => {
   ];
   const conversationPayload = {
     promptVersion: PRIVATE,
+    threadsLead: false,
     threads: [
       {
         threadRef: PRIVATE,

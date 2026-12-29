@@ -167,6 +167,7 @@ const setupComments = async (t) => {
         claimPayload,
         conversationPayload: {
           promptVersion: "fuzzypillow-wake-mixed-v1",
+          threadsLead: false,
           threads: [
             {
               threadRef: "thread:one",
@@ -445,6 +446,7 @@ const addCopies = async (t, agentId, postId, commentIds, runsPerComment) => {
         await ctx.db.patch("agentRuns", runId, {
           conversationPayload: {
             promptVersion: "fuzzypillow-wake-mixed-v1",
+            threadsLead: false,
             threads: [
               {
                 threadRef: "thread:one",
@@ -644,6 +646,7 @@ test("the post stage removes only the closed principal's agent shares", async ()
         claimPayload,
         conversationPayload: {
           promptVersion: "fuzzypillow-wake-mixed-v1",
+          threadsLead: false,
           threads: [curated, ...Object.values(ids)].map((postId, index) => ({
             threadRef: `thread:${index}`,
             postId,
@@ -1392,6 +1395,7 @@ test("large run payloads stop a profile chunk inside the transaction limits", as
         await ctx.db.patch("agentRuns", runId, {
           conversationPayload: {
             promptVersion: "fuzzypillow-wake-mixed-v1",
+            threadsLead: false,
             threads: [
               {
                 threadRef: "thread:one",
@@ -1505,6 +1509,7 @@ test("a full sweep leaves no owned free text except the agent name", async () =>
     await humanComment(ctx, postId, other, "Kept comment");
     const conversation = {
       promptVersion: "fuzzypillow-wake-mixed-v1",
+      threadsLead: false,
       threads: [
         {
           threadRef: "thread:share",

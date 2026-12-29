@@ -105,6 +105,8 @@ const conversationThread = v.object({
 
 export const conversationPayloadDocument = v.object({
   promptVersion: v.string(),
+  /** Whether threads go first in this run's prompt (SL-08). */
+  threadsLead: v.boolean(),
   threads: v.array(conversationThread),
 });
 

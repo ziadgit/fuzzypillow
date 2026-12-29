@@ -5,15 +5,27 @@ import type { PostId } from "./publicOrder";
 import {
   priorRunCount,
   requireSafeInteger,
+  WakeModelError,
+  type ConversationCommentInput,
+  type ConversationThreadInput,
   type WakeDataModel,
   type WakeQueryCtx,
 } from "./wakeModel";
 
 type AgentDocument = WakeDataModel["agents"]["document"];
 type PostDocument = WakeDataModel["posts"]["document"];
+type CommentDocument = WakeDataModel["comments"]["document"];
+type LiveComment = Exclude<CommentDocument, { deletedAt: number }>;
 type PacingPolicy = NonNullable<
   WakeDataModel["modelConfiguration"]["document"]["pacing"]
 >;
+
+/** A thread an agent may reply in, with its newest live comments, oldest first. */
+export type OpenThread = { post: PostDocument; recentComments: LiveComment[] };
+
+export const isLiveComment = (
+  comment: CommentDocument | null,
+): comment is LiveComment => comment !== null && !("deletedAt" in comment);
 
 const hasReadHeadroom = async (ctx: WakeQueryCtx): Promise<boolean> =>
   (await ctx.meta.getTransactionMetrics()).bytesRead.used <
@@ -39,16 +51,17 @@ export const readWholeThread = async (ctx: WakeQueryCtx, postId: PostId) => {
 };
 
 /**
- * When the thread went quiet, or undefined when this agent may not reply in it.
- * Deleted comments count as activity, as human origin, and as turns (SL-11).
+ * The thread and when it went quiet, or undefined when this agent may not reply
+ * in it. Deleted comments count as activity, as human origin, and as turns
+ * (SL-11), but a thread with nothing else has no text to offer.
  */
-const readOpenThreadQuietSince = async (
+const readOpenThread = async (
   ctx: WakeQueryCtx,
   post: PostDocument,
   agentId: AgentDocument["_id"],
   maxThreadTurns: number,
   quietBefore: number,
-): Promise<number | undefined> => {
+): Promise<(OpenThread & { quietSince: number }) | undefined> => {
   const last = await newestComments(ctx, post._id).first();
   if (last === null) return undefined;
   const quietSince = Math.max(post.createdAt, last.createdAt);
@@ -58,10 +71,15 @@ const readOpenThreadQuietSince = async (
   if (comments === undefined) return undefined;
   const turns = comments.filter((comment) => comment.authorKind === "agent");
   const hasHuman = turns.length < comments.length;
+  const recentComments = comments
+    .filter(isLiveComment)
+    .slice(0, pacingLimits.MAX_THREAD_CONTEXT_COMMENTS)
+    .reverse();
   return hasHuman &&
     turns.length < maxThreadTurns &&
-    turns[0]?.agentId !== agentId
-    ? quietSince
+    turns[0]?.agentId !== agentId &&
+    recentComments.length > 0
+    ? { post, recentComments, quietSince }
     : undefined;
 };
 
@@ -77,7 +95,7 @@ export const selectConversationThreads = async (
   pacing: PacingPolicy,
   now: number,
   claimedPostIds: ReadonlySet<PostId> = new Set(),
-): Promise<PostId[]> => {
+): Promise<OpenThread[]> => {
   const quietBefore =
     requireSafeInteger(now, "now") -
     effectiveCooldownMs(pacing.cooldownFloorMs, agent.scheduled?.cooldownMs);
@@ -89,27 +107,73 @@ export const selectConversationThreads = async (
     .order("desc")
     .take(pacingLimits.MAX_THREAD_POST_SCAN);
 
-  const open: { postId: PostId; quietSince: number }[] = [];
+  const open: (OpenThread & { quietSince: number })[] = [];
   for (const post of posts) {
     if (claimedPostIds.has(post._id) || post.createdAt > quietBefore) continue;
     if (!(await hasReadHeadroom(ctx))) break;
-    const quietSince = await readOpenThreadQuietSince(
+    const thread = await readOpenThread(
       ctx,
       post,
       agent._id,
       pacing.maxThreadTurns,
       quietBefore,
     );
-    if (quietSince !== undefined) open.push({ postId: post._id, quietSince });
+    if (thread !== undefined) open.push(thread);
   }
   open.sort(
     (left, right) =>
       left.quietSince - right.quietSince ||
-      (left.postId < right.postId ? -1 : 1),
+      (left.post._id < right.post._id ? -1 : 1),
   );
   return candidateWindow(
-    open.map(({ postId }) => postId),
+    open.map(({ post, recentComments }) => ({ post, recentComments })),
     priorRunCount(agent),
     pacingLimits.MAX_THREAD_OPTIONS_PER_WAKE,
+  );
+};
+
+/**
+ * Copy chosen threads for a run's prompt (SL-08), with the names the public
+ * thread shows. A thread's reference is its place in the window.
+ */
+export const copyConversationThreads = async (
+  ctx: WakeQueryCtx,
+  threads: readonly OpenThread[],
+): Promise<ConversationThreadInput[]> => {
+  const copyComment = async (
+    comment: LiveComment,
+  ): Promise<ConversationCommentInput> => {
+    const displayName =
+      comment.authorKind === "human"
+        ? comment.authorDisplayHandle
+        : (await ctx.db.get("agents", comment.agentId))?.displayName;
+    return {
+      sourceCommentId: comment._id,
+      authorKind: comment.authorKind,
+      ...(displayName === undefined ? {} : { displayName }),
+      body: comment.body,
+    };
+  };
+  return Promise.all(
+    threads.map(async ({ post, recentComments }, index) => {
+      const article = await ctx.db.get("candidateArticles", post.articleId);
+      if (article === null) {
+        throw new WakeModelError(
+          "invalid_conversation_snapshot",
+          "a thread's post must reference an existing article",
+        );
+      }
+      return {
+        threadRef: `thread-${index + 1}`,
+        postId: post._id,
+        post: {
+          title: article.title,
+          domain: article.domain,
+          sourceName: article.sourceName,
+          ...(post.kind === "agent_share" ? { reason: post.reason } : {}),
+        },
+        recentComments: await Promise.all(recentComments.map(copyComment)),
+      };
+    }),
   );
 };

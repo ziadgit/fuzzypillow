@@ -12,7 +12,13 @@ import {
   type WakeMutationCtx,
   type WakeQueryCtx,
 } from "./wakeModel";
-import { assembleWakePrompt, type WakePromptAssembly } from "./wakePrompt";
+import {
+  assembleMixedWakePrompt,
+  assembleWakePrompt,
+  type MixedWakePromptAssembly,
+  type WakePromptAssembly,
+} from "./wakePrompt";
+import { isLiveComment } from "./wakeThreads";
 
 type AgentRun = WakeDataModel["agentRuns"]["document"];
 type UsageReservationId =
@@ -30,12 +36,39 @@ export type ClaimedRunReservationResult =
     }
   | { outcome: "not_claimed"; state: Exclude<AgentRun["state"], "claimed"> };
 
-/** Rebuild a run's prompt from its stored payload and candidates. */
+/**
+ * A scheduled run's stored threads without anything deleted since the claim. A
+ * deletion clears these copies itself, but one with many copies to clear can
+ * leave some for a later repeat, and deleted text must not reach the provider.
+ */
+const readLiveThreads = async (
+  ctx: WakeQueryCtx,
+  run: Extract<AgentRun, { wakeKind: "scheduled_mixed" }>,
+) => {
+  const threads = await Promise.all(
+    (run.conversationPayload?.threads ?? []).map(async (thread) => {
+      const post = await ctx.db.get("posts", thread.postId);
+      if (post === null || "deletedAt" in post) return [];
+      const sources = await Promise.all(
+        thread.recentComments.map((copy) =>
+          ctx.db.get("comments", copy.sourceCommentId),
+        ),
+      );
+      const recentComments = thread.recentComments.filter((_, index) =>
+        isLiveComment(sources[index]),
+      );
+      return [{ ...thread, recentComments }];
+    }),
+  );
+  return threads.flat();
+};
+
+/** Rebuild a run's prompt from its stored payloads and candidates. */
 export const assembleRunPrompt = async (
   ctx: WakeQueryCtx,
   run: AgentRun,
   maxInputTokensPerCall: number,
-): Promise<WakePromptAssembly> => {
+): Promise<WakePromptAssembly | MixedWakePromptAssembly> => {
   const candidates = await Promise.all(
     run.candidateArticleIds.map(async (articleId) => {
       const article = await ctx.db.get("candidateArticles", articleId);
@@ -48,6 +81,15 @@ export const assembleRunPrompt = async (
       return article;
     }),
   );
+  if (run.wakeKind === "scheduled_mixed") {
+    return assembleMixedWakePrompt(
+      run.claimPayload,
+      candidates,
+      await readLiveThreads(ctx, run),
+      run.conversationPayload?.threadsLead ?? false,
+      maxInputTokensPerCall,
+    );
+  }
   return assembleWakePrompt(
     run.claimPayload,
     candidates,
@@ -107,6 +149,13 @@ export const reserveClaimedRun = async (
     budget.configuration.maxInputTokensPerCall,
   );
   if (prompt.outcome === "prompt_overbound") return fail("prompt_overbound");
+  if (prompt.outcome === "nothing_to_offer") {
+    // The claim runs in this transaction and never stores an empty offer.
+    throw new WakeModelError(
+      "invalid_reservation_run",
+      "a claimed run must have an article or a thread to offer",
+    );
+  }
 
   const reservation = await reserveWakeBudget(ctx, run._id, now);
   if (reservation.outcome === "blocked") return fail(reservation.reason);

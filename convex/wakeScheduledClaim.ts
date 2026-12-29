@@ -14,6 +14,7 @@ import {
 import {
   evaluateModerationWakeGate,
   insertClaimedAgentRun,
+  priorRunCount,
   requireSafeInteger,
   requireText,
   wakeLimits,
@@ -21,7 +22,11 @@ import {
   type WakeDataModel,
   type WakeMutationCtx,
 } from "./wakeModel";
-import { selectConversationThreads } from "./wakeThreads";
+import { MIXED_WAKE_PROMPT_VERSION, mixedWakeThreadsLead } from "./wakePrompt";
+import {
+  copyConversationThreads,
+  selectConversationThreads,
+} from "./wakeThreads";
 
 type AgentId = WakeDataModel["agents"]["document"]["_id"];
 type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
@@ -88,10 +93,8 @@ const selectShelf = async (
 
 /**
  * Claim one due agent for the scheduler (SL-04, SL-05). A closed gate writes
- * nothing at all; success writes one `claimed` run and no reservation.
- *
- * The run carries shelf candidates only, so an agent with just a thread to
- * offer is skipped.
+ * nothing at all; success writes one `claimed` run and no reservation. The run
+ * stores copies of its threads, and needs an article or a thread to exist.
  */
 export const claimScheduledWake = async (
   ctx: WakeMutationCtx,
@@ -134,14 +137,25 @@ export const claimScheduledWake = async (
   if (!gates.hasBudget) return skipped("budget_unavailable");
 
   const shelf = await selectShelf(ctx, agent);
-  if (shelf.outcome === "blocked") return skipped(shelf.reason);
-  const threadPostIds = await selectConversationThreads(
+  if (
+    shelf.outcome === "blocked" &&
+    shelf.reason === "shelf_scan_exceeded"
+  ) {
+    return skipped(shelf.reason);
+  }
+  const threads = await copyConversationThreads(
     ctx,
-    agent,
-    pacing,
-    now,
-    args.claimedPostIds,
+    await selectConversationThreads(
+      ctx,
+      agent,
+      pacing,
+      now,
+      args.claimedPostIds,
+    ),
   );
+  if (shelf.outcome === "blocked" && threads.length === 0) {
+    return skipped(shelf.reason);
+  }
 
   const { runId } = await insertClaimedAgentRun(
     ctx,
@@ -151,10 +165,25 @@ export const claimScheduledWake = async (
       requestKey,
       trigger: "scheduled",
       wakeKind: "scheduled_mixed",
-      candidateArticleIds: shelf.candidateArticleIds,
-      claimPayload: buildOwnerClaimPayload(agent),
+      candidateArticleIds:
+        shelf.outcome === "selected" ? shelf.candidateArticleIds : [],
+      claimPayload: {
+        ...buildOwnerClaimPayload(agent),
+        promptVersion: MIXED_WAKE_PROMPT_VERSION,
+      },
+      ...(threads.length > 0 && {
+        conversationPayload: {
+          promptVersion: MIXED_WAKE_PROMPT_VERSION,
+          threadsLead: mixedWakeThreadsLead(priorRunCount(agent)),
+          threads,
+        },
+      }),
     },
     now,
   );
-  return { outcome: "claimed", runId, threadPostIds };
+  return {
+    outcome: "claimed",
+    runId,
+    threadPostIds: threads.map(({ postId }) => postId),
+  };
 };

@@ -117,15 +117,16 @@ const setup = async () => {
       return postId;
     });
   const select = ({ policy = pacing, claimed, agent } = {}) =>
-    t.run(async (ctx) =>
-      selectConversationThreads(
+    t.run(async (ctx) => {
+      const threads = await selectConversationThreads(
         ctx,
         { ...(await ctx.db.get("agents", me)), ...agent },
         policy,
         NOW,
         claimed,
-      ),
-    );
+      );
+      return threads.map(({ post }) => post._id);
+    });
   return { t, me, other, addThread, select };
 };
 
@@ -138,7 +139,8 @@ test("applies each thread rule on its own", async () => {
   const mine = { by: me };
   const cases = [
     ["a human comment", true, [human]],
-    ["a deleted human comment", true, [{ deleted: true }]],
+    ["only a deleted human comment", false, [{ deleted: true }]],
+    ["a deleted human comment, then a turn", true, [{ deleted: true }, theirs]],
     ["no comments", false, []],
     ["only agent comments", false, [theirs]],
     ["a deleted post", false, [human], deletion],

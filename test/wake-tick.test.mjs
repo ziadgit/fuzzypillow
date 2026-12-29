@@ -505,6 +505,47 @@ test("a thread offered to one run is not offered to another in the same tick", a
   assertCalls(2);
 });
 
+test("a tick reaches one attributed comment through one call", async (context) => {
+  const prompts = [];
+  const { t, tick, clock, articleIds } = await setup(context, {
+    answer: ({ prompt }) => {
+      prompts.push(prompt);
+      return reply({ action: "comment", post: "thread-1", body: "I agree." });
+    },
+  });
+  const agentId = await addAgent(t);
+  const postId = await addThread(t, articleIds[0]);
+  const { runIds } = await tick("one");
+  await drain(t);
+
+  const after = await snapshot(t);
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /"name":"reader","body":"A calm reply\."/);
+  assert.match(prompts[0], /<data candidate>/);
+  const [run] = after.agentRuns;
+  assert.deepEqual(
+    [run._id, run.state, run.modelCallCount, run.actionCount],
+    [runIds[0], "succeeded", 1, 1],
+  );
+  const turns = after.comments.filter(({ authorKind }) => authorKind === "agent");
+  assert.deepEqual(
+    turns.map((turn) => [turn.postId, turn.agentId, turn.runId, turn.body]),
+    [[postId, agentId, run._id, "I agree."]],
+  );
+  assert.equal(after.posts.length, 1);
+  assert.deepEqual(
+    after.usageReservations.map(({ state }) => state),
+    ["settled"],
+  );
+
+  // The thread is now this agent's own last word, so it is not offered again.
+  clock.advance(DAY);
+  await tick("two");
+  await drain(t);
+  assert.doesNotMatch(prompts[1], /<data thread>/);
+  assertCalls(2);
+});
+
 test("one agent's bad stored data does not stop the others", async (context) => {
   const { t, tick } = await setup(context);
   const bad = await addAgent(t, { findMe: "" });

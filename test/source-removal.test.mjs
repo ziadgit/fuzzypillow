@@ -150,6 +150,7 @@ const claimRun = async (t, ids, requestKey, threads) => {
         claimPayload,
         conversationPayload: {
           promptVersion: "fuzzypillow-wake-mixed-v1",
+          threadsLead: false,
           threads,
         },
       },

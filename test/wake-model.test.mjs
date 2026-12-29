@@ -707,6 +707,7 @@ test("locates copied comments by source id with stable distinct copy ids", async
   const missingSourceId = `${sourceCommentId.split("|")[0]}|${"f".repeat(32)}`;
   const conversation = () => ({
     promptVersion: "fuzzypillow-wake-mixed-v1",
+    threadsLead: false,
     threads: [
       {
         threadRef: "thread:one",

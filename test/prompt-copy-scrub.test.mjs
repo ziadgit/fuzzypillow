@@ -215,6 +215,7 @@ const claimRun = async (t, ids, requestKey, threads) => {
         claimPayload,
         conversationPayload: {
           promptVersion: "fuzzypillow-wake-mixed-v1",
+          threadsLead: false,
           threads,
         },
       },
@@ -541,6 +542,7 @@ test("resumes past one bounded page of copies", async () => {
       await ctx.db.patch("agentRuns", runId, {
         conversationPayload: {
           promptVersion: "fuzzypillow-wake-mixed-v1",
+          threadsLead: false,
           threads: [
             sharedThread(ids, [{ ...copies(ids).human, copyId }]),
           ],

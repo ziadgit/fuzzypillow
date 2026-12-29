@@ -10,13 +10,13 @@ import {
   makePublicOrderKey,
 } from "../.artifacts/convex/publicOrder.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
-import { OWNER_WAKE_PROMPT_VERSION } from "../.artifacts/convex/wakeClaim.mjs";
 import {
   ensureUsageAccount,
   insertAgentRun,
   setGlobalModelPause,
   wakeLimits,
 } from "../.artifacts/convex/wakeModel.mjs";
+import { MIXED_WAKE_PROMPT_VERSION } from "../.artifacts/convex/wakePrompt.mjs";
 import { claimScheduledWake } from "../.artifacts/convex/wakeScheduledClaim.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
@@ -39,7 +39,7 @@ const profile = {
     noteLength: "oneLine",
   },
 };
-const claimPayload = { promptVersion: OWNER_WAKE_PROMPT_VERSION, profile };
+const claimPayload = { promptVersion: MIXED_WAKE_PROMPT_VERSION, profile };
 const moderation = {
   requiresRename: true,
   moderatedAt: 1,
@@ -408,6 +408,8 @@ test("skips an over-bound shelf without a record", async () => {
   const { t, agentId } = await setup({
     articles: wakeLimits.MAX_SHELF_SELECTION_SCAN + 1,
   });
+  const [article] = (await snapshot(t)).candidateArticles;
+  await addThread(t, article._id);
   await assertSkipped(t, agentId, "shelf_scan_exceeded");
 });
 
@@ -424,11 +426,18 @@ test("names the threads set aside for the run and leaves out claimed ones", asyn
   assert.deepEqual(second.threadPostIds, []);
 });
 
-test("skips an agent that has only a thread to offer", async () => {
+test("claims an agent that has only a thread to offer", async () => {
   const { t, agentId, articleIds } = await setup({ articles: 1 });
-  await addThread(t, articleIds[0]);
+  const postId = await addThread(t, articleIds[0]);
   await addShare(t, agentId, articleIds[0], 1);
-  await assertSkipped(t, agentId, "no_eligible_candidates");
+  await assertSkipped(t, agentId, "no_eligible_candidates", {
+    claimedPostIds: new Set([postId]),
+  });
+  const { outcome, threadPostIds } = await claim(t, agentId);
+  assert.deepEqual([outcome, threadPostIds], ["claimed", [postId]]);
+  const [run] = (await snapshot(t)).agentRuns;
+  assert.deepEqual(run.candidateArticleIds, []);
+  assert.equal(run.conversationPayload.threads[0].postId, postId);
 });
 
 test("a repeated request key returns its run whatever has changed since", async () => {
