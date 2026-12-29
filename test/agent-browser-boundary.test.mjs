@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test, { afterEach, beforeEach } from "node:test";
-import { getFunctionName } from "convex/server";
+import { anyApi, getFunctionName } from "convex/server";
 import { convexTest } from "convex-test";
 import * as agentBrowser from "../.artifacts/convex/agentBrowser.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
@@ -301,6 +301,138 @@ test("creates, edits, and transitions only the resolved owner's agent", async ()
   assert.deepEqual(delta.reservations, []);
   assert.deepEqual(delta.accounts, []);
   assertZeroCalls();
+});
+
+/** Count paginated reads: `convex-test` applies Convex's limit of one to queries only. */
+const countPaginatedReads = async (operation) => {
+  const original = Object.getOwnPropertyDescriptor(
+    globalThis.Convex,
+    "asyncSyscall",
+  );
+  let count = 0;
+  Object.defineProperty(globalThis.Convex, "asyncSyscall", {
+    configurable: true,
+    enumerable: true,
+    get() {
+      const syscall = original.get.call(this);
+      return (name, args) => {
+        if (name === "1.0/queryPage") count += 1;
+        return syscall(name, args);
+      };
+    },
+  });
+  try {
+    return { result: await operation(), count };
+  } finally {
+    Object.defineProperty(globalThis.Convex, "asyncSyscall", original);
+  }
+};
+
+test("pauses through the registered mutation and releases every pre-call hold", async () => {
+  const t = convexTest(schema, {
+    ...modules,
+    "agentBrowser.js": async () => agentBrowser,
+  });
+  await configurePolicy(t);
+  const { agentId } = await mutate(
+    t,
+    identity(ownerSubject),
+    "createAgent",
+    profile(),
+  );
+  const { accountIds, runs } = await t.mutation(async (ctx) => {
+    const account = {
+      periodKey: "2026-12-28",
+      currency: "USD",
+      minorUnitScale: 9,
+      hardLimitUnits: 1_000,
+      reservedUnits: 93,
+      settledUnits: 0,
+      breached: false,
+      hardLimitUpdatedAt: 1,
+      hardLimitUpdatedBy: "user_01browseradmin",
+      updatedAt: 1,
+    };
+    const accountIds = [
+      await ctx.db.insert("usageAccounts", { ...account, scope: "global" }),
+      await ctx.db.insert("usageAccounts", {
+        ...account,
+        scope: "agent",
+        agentId,
+      }),
+    ];
+    const runs = [];
+    const states = [
+      ...Array(30).fill("claimed"),
+      ...Array(30).fill("reserved"),
+      "calling",
+    ];
+    for (const [index, state] of states.entries()) {
+      const runId = await ctx.db.insert("agentRuns", {
+        agentId,
+        ownerSubjectId: ownerSubject,
+        requestKey: `request-${index}`,
+        state,
+        candidateArticleIds: [],
+        modelCallCount: state === "calling" ? 1 : 0,
+        actionCount: 0,
+        claimPayload: {
+          promptVersion: "fixture-v1",
+          profile: { findMe: profile().findMe, tasteControls },
+        },
+        trigger: "owner",
+        wakeKind: "owner_shelf",
+        ...(state === "calling" ? { callingStartedAt: 1 } : {}),
+        createdAt: 1,
+        updatedAt: 1,
+      });
+      let reservationId;
+      if (state !== "claimed") {
+        reservationId = await ctx.db.insert("usageReservations", {
+          runId,
+          accountIds,
+          state: "held",
+          reservedUnits: 3,
+          currency: "USD",
+          minorUnitScale: 9,
+          providerPriceVersion: "fixture-price-v1",
+          inputPricePerMillionMinorUnits: 1,
+          outputPricePerMillionMinorUnits: 1,
+          modelCallTimeoutMs: 30_000,
+          createdAt: 1,
+          updatedAt: 1,
+        });
+        await ctx.db.patch("agentRuns", runId, { reservationId });
+      }
+      runs.push({ runId, reservationId, state });
+    }
+    return { accountIds, runs };
+  });
+
+  const paused = await countPaginatedReads(() =>
+    t
+      .withIdentity(identity(ownerSubject))
+      .mutation(anyApi.agentBrowser.setAgentActive, { agentId, active: false }),
+  );
+  assert.deepEqual(paused, { result: { status: "paused" }, count: 0 });
+
+  await t.run(async (ctx) => {
+    assert.equal((await ctx.db.get("agents", agentId)).status, "paused");
+    for (const { runId, reservationId, state } of runs) {
+      const run = await ctx.db.get("agentRuns", runId);
+      const spared = state === "calling";
+      assert.equal(run.state, spared ? "calling" : "cancelled");
+      assert.equal(run.failureCode, spared ? undefined : "paused");
+      if (reservationId === undefined) continue;
+      const reservation = await ctx.db.get("usageReservations", reservationId);
+      assert.equal(reservation.state, spared ? "held" : "released");
+    }
+    for (const accountId of accountIds) {
+      const account = await ctx.db.get("usageAccounts", accountId);
+      assert.equal(account.reservedUnits, 3);
+      assert.equal(account.settledUnits, 0);
+    }
+  });
 });
 
 test("keeps profile, policy, lifecycle, and pagination failures stable", async () => {

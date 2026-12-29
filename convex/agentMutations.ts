@@ -207,28 +207,6 @@ export const updateOwnedAgent = async (
   return { updatedAt: now };
 };
 
-const AGENT_RUN_PAGE_SIZE = 25;
-
-const readRunsByState = async (
-  ctx: AgentMutationCtx,
-  agentId: AgentId,
-  state: "claimed" | "reserved",
-) => {
-  const runs: AgentMutationDataModel["agentRuns"]["document"][] = [];
-  let cursor: string | null = null;
-  do {
-    const page = await ctx.db
-      .query("agentRuns")
-      .withIndex("by_agentId_and_state", (query) =>
-        query.eq("agentId", agentId).eq("state", state),
-      )
-      .paginate({ cursor, numItems: AGENT_RUN_PAGE_SIZE });
-    runs.push(...page.page);
-    cursor = page.isDone ? null : page.continueCursor;
-  } while (cursor !== null);
-  return runs;
-};
-
 const cancelOwnedPreCallRun = async (
   ctx: AgentMutationCtx,
   agent: AgentDocument,
@@ -242,17 +220,21 @@ const cancelOwnedPreCallRun = async (
   await cancelPreCallRun(ctx, run, failureCode, now);
 };
 
+/** Streams the runs because Convex allows one paginated query per function. */
 const cancelPreCallRuns = async (
   ctx: AgentMutationCtx,
   agent: AgentDocument,
   now: number,
 ): Promise<void> => {
-  const runs = [
-    ...(await readRunsByState(ctx, agent._id, "claimed")),
-    ...(await readRunsByState(ctx, agent._id, "reserved")),
-  ];
-  for (const run of runs) {
-    await cancelOwnedPreCallRun(ctx, agent, run, "paused", now);
+  for (const state of ["claimed", "reserved"] as const) {
+    const runs = ctx.db
+      .query("agentRuns")
+      .withIndex("by_agentId_and_state", (query) =>
+        query.eq("agentId", agent._id).eq("state", state),
+      );
+    for await (const run of runs) {
+      await cancelOwnedPreCallRun(ctx, agent, run, "paused", now);
+    }
   }
 };
 
