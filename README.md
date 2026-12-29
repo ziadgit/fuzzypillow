@@ -23,6 +23,7 @@ npm ci
 | `npm run check:rescript` | Run the ReScript compiler as a local type/build check |
 | `npm run check:convex` | Compile the ReScript proof module, then type-check and bundle the Convex boundary and local schema contracts |
 | `npm run check:doubles` | Verify the canonical test-double registry, product-source boundary, injected-policy discipline, and built-artifact exclusion |
+| `npm run check:docs` | Verify that `docs/testing/test-map.md` covers every spec test item and that the demo script's requirement references resolve |
 | `npm test` | Compile and bundle the import proof, verify the double registry, then run deterministic local tests |
 | `npm run check` | Run every applicable local check and inspect the production artifact |
 | `npm run verify:artifacts` | Verify output classification, static packaging, and credential absence |

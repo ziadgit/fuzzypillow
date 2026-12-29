@@ -1,6 +1,7 @@
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { policyNumberProblems } from "./policy-scan.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const fail = (message) => {
@@ -54,32 +55,29 @@ const bundleMarkers = [
   "createFakeIdentityResolver",
   "createScriptedModelProvider",
 ];
-// Spec 09's fixed validation domains, pinned to their exact values. They bound
-// what an admin may configure and are never used as a policy value.
-const pacingDomains = new Set([
-  "MIN_COOLDOWN_FLOOR_MS: 3_600_000,",
-  "MAX_COOLDOWN_FLOOR_MS: 2_592_000_000,",
-  "MAX_OWNER_COOLDOWN_MS: 7_776_000_000,",
-  "MAX_THREAD_TURN_LIMIT_DOMAIN: 100,",
-]);
 for (const file of productFiles) {
   const contents = await readFile(path.join(root, file), "utf8");
   if (forbiddenImport.test(contents)) fail(`product source imports a test double: ${file}`);
-  for (const [index, line] of contents.split("\n").entries()) {
-    if (
-      file === path.join("convex", "pacingLimits.ts") &&
-      pacingDomains.has(line.trim())
-    ) {
-      continue;
-    }
-    if (
-      /(?:cooldown|action[_ -]?cap|abuse|spend|provider.?price|turn.?limit|budget)/i.test(line) &&
-      /(?<![A-Za-z_])\d+(?:\.\d+)?(?![A-Za-z_])/.test(line)
-    ) {
-      fail(`numeric policy default found in product source ${file}:${index + 1}`);
-    }
-  }
+  // The builder's recorded decisions are an approval record, not configuration.
+  if (contents.includes("fix_plan")) fail(`product source refers to the backlog: ${file}`);
 }
+
+const scannedFiles = [
+  ...productFiles,
+  ...(await Promise.all(["scripts", "docs"].map(filesBelow))).flat(),
+  "README.md",
+].filter((file) => file !== path.join("scripts", "policy-scan.mjs"));
+const policyProblems = policyNumberProblems(
+  Object.fromEntries(
+    await Promise.all(
+      scannedFiles.map(async (file) => [
+        file.split(path.sep).join("/"),
+        await readFile(path.join(root, file), "utf8"),
+      ]),
+    ),
+  ),
+);
+if (policyProblems.length > 0) fail(policyProblems.join("\n"));
 
 for (const runnerPath of [
   "scripts/import-runner.mjs",
