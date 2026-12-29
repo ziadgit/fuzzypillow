@@ -106,6 +106,10 @@ const parseItems = (lines, report) => {
   return items;
 };
 
+// One header field's line and value, or null when the log lacks it.
+export const readLogField = (text, label) =>
+  parseItems(parseSections(text)[0].lines, () => {}).find((item) => item.label === label) ?? null;
+
 const parseTime = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) return null;
   const time = new Date(value);

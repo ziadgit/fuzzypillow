@@ -49,6 +49,43 @@ const sectionLines = (text, title) => {
   return matches[0].lines;
 };
 
+const signalKinds = {
+  Packages: "packages",
+  "Environment variable names": "variables",
+  Files: "files",
+  "API or MCP hosts": "hosts",
+};
+
+// Known signals say where to look for a partner. None of them is proof alone.
+export const parseSignals = (text, partners) => {
+  const signals = new Map(
+    partners.map(({ name }) => [name, { packages: [], variables: [], files: [], hosts: [] }]),
+  );
+  const seen = new Set();
+  let current = null;
+  for (const line of sectionLines(text, "Known signals")) {
+    const name = /^### (.+)$/.exec(line)?.[1];
+    if (name) {
+      current = signals.get(name);
+      requireThat(current, `has signals for an unknown partner "${name}"`);
+      requireThat(!seen.has(name), `repeats the signals for "${name}"`);
+      seen.add(name);
+    } else if (current && line.trim() !== "") {
+      const item = /^- ([^:]+): (`[^`]+`(?:, `[^`]+`)*)$/.exec(line);
+      const kind = signalKinds[item?.[1]];
+      requireThat(kind, `has a malformed signal "${line}"`);
+      current[kind].push(...quoted(item[2]));
+    }
+  }
+  return signals;
+};
+
+const parseCatalog = (text) => {
+  const partners = parsePartners(text);
+  const signals = parseSignals(text, partners);
+  return partners.map((partner) => ({ ...partner, signals: signals.get(partner.name) }));
+};
+
 const parseTemplate = (lines) => {
   const start = lines.indexOf("```markdown");
   const end = lines.indexOf("```", start + 1);
@@ -152,7 +189,7 @@ const readReferences = async (root) => {
   const sources = [];
   const parsed = {};
   for (const [key, file, parse] of [
-    ["partners", partnersPath, parsePartners],
+    ["partners", partnersPath, parseCatalog],
     ["logFormat", logFormatPath, parseLogFormat],
   ]) {
     const bytes = await readIfPresent(path.join(root, file));
