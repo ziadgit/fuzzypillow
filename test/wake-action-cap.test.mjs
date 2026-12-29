@@ -148,6 +148,18 @@ const saveLimit = (t, limit, extra = {}) =>
       ? settings
       : { ...settings, ...extra, perAgentDailyActionLimit: limit },
   );
+const saveCap = (t, agentId, dailyActionLimit, subject = adminId) =>
+  (subject === null ? t : t.withIdentity({ issuer, subject })).mutation(
+    makeFunctionReference("wakeAdminBrowser:setAgentDailyCap"),
+    { agentId, dailyActionLimit },
+  );
+const failure = async (operation) => {
+  const error = await operation.then(
+    () => assert.fail("the mutation must reject"),
+    (rejection) => rejection,
+  );
+  return typeof error.data === "string" ? JSON.parse(error.data) : error.data;
+};
 let intents = 0;
 const wake = (t, agentId) => {
   intents += 1;
@@ -296,4 +308,124 @@ test("a manual wake behaves the same with and without pacing", async (context) =
     await assertCapped(t, agentId);
   }
   expectCounterCounts({ modelCalls: 4 });
+});
+
+test("an admin can set an agent's cap up to the configured limit and no higher", async () => {
+  const { t, agentId, articleIds } = await setup();
+  const otherAgentId = await insertAgent(t, "Other Reader");
+  const deletedId = await insertAgent(t, "Deleted Reader");
+  const missingId = await insertAgent(t, "Missing Reader");
+  await t.mutation(async (ctx) => {
+    await ctx.db.patch("agents", deletedId, { status: "deleted" });
+    await ctx.db.delete("agents", missingId);
+  });
+  const snapshot = () =>
+    t.run(async (ctx) => {
+      const tables = Object.keys(schema.tables);
+      return Object.fromEntries(
+        await Promise.all(
+          tables.map(async (table) => [table, await ctx.db.query(table).take(50)]),
+        ),
+      );
+    });
+  const assertRefused = async (id, limit, code) => {
+    const before = await snapshot();
+    const error = await failure(saveCap(t, id, limit));
+    assert.equal(error.code, code, `${id} ${limit}`);
+    assert.deepEqual(await snapshot(), before);
+  };
+
+  await assertRefused(agentId, 1, "configuration_missing");
+  await saveLimit(t, undefined);
+  await assertRefused(agentId, 1, "configuration_missing");
+  await saveLimit(t, APPROVED_LIMIT);
+
+  // The last value goes back up, which is allowed below the configured limit.
+  for (const limit of [APPROVED_LIMIT, 1, APPROVED_LIMIT - 1]) {
+    const before = await snapshot();
+    assert.deepEqual(await saveCap(t, agentId, limit), {
+      dailyActionLimit: limit,
+    });
+    assert.deepEqual(await snapshot(), {
+      ...before,
+      agents: before.agents.map((agent) =>
+        agent._id === agentId
+          ? { ...agent, configuredDailyActionLimit: limit }
+          : agent,
+      ),
+    });
+  }
+  for (const limit of [
+    APPROVED_LIMIT + 1,
+    0,
+    -1,
+    0.5,
+    Number.NaN,
+    Number.MAX_SAFE_INTEGER + 1,
+    "1",
+    null,
+  ]) {
+    await assertRefused(agentId, limit, "cap_override_invalid");
+    await assertRefused(otherAgentId, limit, "cap_override_invalid");
+  }
+  for (const id of [deletedId, missingId, "unknown", articleIds[0], null]) {
+    await assertRefused(id, 1, "cap_override_invalid");
+  }
+  expectCounterCounts({});
+});
+
+test("the next manual wake uses the smaller of the agent's cap and the configured limit", async (context) => {
+  setClock(context, NOON);
+  const room = await setup();
+  const { t, agentId, articleIds } = room;
+  const otherAgentId = await insertAgent(t, "Other Reader");
+  await saveLimit(t, APPROVED_LIMIT);
+  await saveCap(t, agentId, 1);
+  await finishWake(room, agentId, share(articleIds[0]), "succeeded");
+  await assertCapped(t, agentId);
+  await finishWake(room, otherAgentId, share(articleIds[0]), "succeeded");
+  await finishWake(room, otherAgentId, share(articleIds[1]), "succeeded");
+
+  await saveCap(t, agentId, APPROVED_LIMIT);
+  await finishWake(room, agentId, share(articleIds[1]), "succeeded");
+
+  // The stored cap of three now sits above the configured limit.
+  await saveLimit(t, 2);
+  await assertCapped(t, agentId);
+  await saveLimit(t, APPROVED_LIMIT + 1);
+  await finishWake(room, agentId, share(articleIds[2]), "succeeded");
+  await assertCapped(t, agentId);
+  expectCounterCounts({ modelCalls: 5 });
+});
+
+test("only an active admin can set a cap, and every denial is alike", async () => {
+  const { t, agentId } = await setup();
+  await saveLimit(t, APPROVED_LIMIT);
+  const denied = {
+    code: "denied",
+    message: "administrator authorization is required",
+  };
+  const before = await rows(t, "agents");
+  const assertDenied = async (subject) => {
+    for (const [id, limit] of [
+      [agentId, 1],
+      ["unknown", 1],
+      [agentId, APPROVED_LIMIT + 1],
+    ]) {
+      assert.deepEqual(await failure(saveCap(t, id, limit, subject)), denied);
+    }
+    assert.deepEqual(await rows(t, "agents"), before);
+  };
+  await assertDenied(null);
+  await assertDenied(owner);
+  await t.mutation(async (ctx) => {
+    const [grant] = await ctx.db.query("principalRoles").take(1);
+    await ctx.db.patch("principalRoles", grant._id, {
+      state: "revoked",
+      revokedAt: 2,
+      revokedBy: adminId,
+    });
+  });
+  await assertDenied(adminId);
+  expectCounterCounts({});
 });

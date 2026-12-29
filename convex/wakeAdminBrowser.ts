@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import {
   configureModel as configureModelBoundary,
   setAdminModelPause,
+  setAgentDailyCap as setAgentDailyCapBoundary,
   setUsageAccountLimit as setUsageAccountLimitBoundary,
   WakeConfigurationError,
 } from "./wakeConfiguration";
@@ -143,6 +144,20 @@ export const setUsageAccountLimit = mutationGeneric({
         workOsIdentityResolver,
         args,
         Date.now(),
+      ),
+    ),
+});
+
+/** Lower one agent's daily action cap, never above the configured limit. */
+export const setAgentDailyCap = mutationGeneric({
+  args: v.object({ agentId: v.any(), dailyActionLimit: v.any() }),
+  returns: v.object({ dailyActionLimit: v.number() }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      setAgentDailyCapBoundary(
+        ctx as unknown as WakeMutationCtx,
+        workOsIdentityResolver,
+        args,
       ),
     ),
 });

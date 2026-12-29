@@ -46,7 +46,8 @@ export type WakeConfigurationErrorCode =
   | "denied"
   | "config_invalid"
   | "configuration_missing"
-  | "account_limit_invalid";
+  | "account_limit_invalid"
+  | "cap_override_invalid";
 
 export class WakeConfigurationError extends Error {
   readonly code: WakeConfigurationErrorCode;
@@ -278,6 +279,53 @@ export const setAdminModelPause = async (
   return { globalPaused: paused };
 };
 
+const readUndeletedAgent = async (ctx: WakeMutationCtx, rawAgentId: unknown) => {
+  const agentId =
+    typeof rawAgentId === "string"
+      ? ctx.db.normalizeId("agents", rawAgentId)
+      : null;
+  const agent = agentId === null ? null : await ctx.db.get("agents", agentId);
+  return agent === null || agent.status === "deleted" ? null : agent;
+};
+
+/**
+ * Set one agent's lower-only daily limit (SL-13). Zero is refused because the claim
+ * gate reads it as missing configuration; pausing is how an agent is stopped.
+ */
+export const setAgentDailyCap = async (
+  ctx: WakeMutationCtx,
+  resolver: IdentityResolver,
+  args: { agentId?: unknown; dailyActionLimit?: unknown },
+): Promise<{ dailyActionLimit: number }> => {
+  await requireOperator(ctx, resolver);
+  const configured = (await readModelConfiguration(ctx))
+    ?.perAgentDailyActionLimit;
+  if (!isPositiveInteger(configured)) {
+    throw new WakeConfigurationError(
+      "configuration_missing",
+      "a configured daily action limit is required first",
+    );
+  }
+  const { dailyActionLimit } = args;
+  if (!isPositiveInteger(dailyActionLimit) || dailyActionLimit > configured) {
+    throw new WakeConfigurationError(
+      "cap_override_invalid",
+      "dailyActionLimit must be a positive integer no higher than the configured limit",
+    );
+  }
+  const agent = await readUndeletedAgent(ctx, args.agentId);
+  if (agent === null) {
+    throw new WakeConfigurationError(
+      "cap_override_invalid",
+      "the agent does not exist",
+    );
+  }
+  await ctx.db.patch("agents", agent._id, {
+    configuredDailyActionLimit: dailyActionLimit,
+  });
+  return { dailyActionLimit };
+};
+
 const invalidLimit = (message: string) =>
   new WakeConfigurationError("account_limit_invalid", message);
 
@@ -315,14 +363,8 @@ const readAccountLimitChange = async (
     }
     return { ...change, scope };
   }
-  const agentId =
-    typeof rawAgentId === "string"
-      ? ctx.db.normalizeId("agents", rawAgentId)
-      : null;
-  const agent = agentId === null ? null : await ctx.db.get("agents", agentId);
-  if (agent === null || agent.status === "deleted") {
-    throw invalidLimit("the agent does not exist");
-  }
+  const agent = await readUndeletedAgent(ctx, rawAgentId);
+  if (agent === null) throw invalidLimit("the agent does not exist");
   return { ...change, scope, agentId: agent._id };
 };
 

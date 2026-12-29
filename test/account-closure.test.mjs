@@ -279,6 +279,13 @@ const principalBoundaries = {
     opens: "config_invalid",
   },
   setAdminModelPause: { run: withArgs(configuration.setAdminModelPause, true) },
+  setAgentDailyCap: {
+    run: withArgs(configuration.setAgentDailyCap, ({ agentId }) => ({
+      agentId,
+      dailyActionLimit: 1,
+    })),
+    opens: "configuration_missing",
+  },
   setUsageAccountLimit: {
     run: withArgs(configuration.setUsageAccountLimit, {}),
     opens: "account_limit_invalid",

@@ -543,6 +543,7 @@ test("the published mutations give every non-admin the same denial", async () =>
     "currentModelConfiguration",
     "markCallUsageUnknown",
     "reconcileUnknownUsage",
+    "setAgentDailyCap",
     "setGlobalModelPause",
     "setUsageAccountLimit",
   ]);
