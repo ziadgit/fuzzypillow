@@ -448,7 +448,11 @@ viewTest("each run says who started it, and a scheduled comment is not called a 
     if (typeof outcome === "string") assert.equal(outcomeLine.textContent, outcome);
     else assert.match(outcomeLine.textContent, outcome);
     assert.equal(isShown(postButton), post !== null);
-    if (post !== null) assert.match(postButton.textContent, post);
+    if (post !== null) {
+      assert.match(postButton.textContent, post);
+      postButton.click();
+      assert.deepEqual(view.openedPosts, ["posts|7"]);
+    }
     view.handle.destroy();
   }
 });

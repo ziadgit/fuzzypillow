@@ -350,7 +350,96 @@ test("a valid comment writes one attributed comment with its run and settlement"
   );
   assert.equal(history.items[0].actionKind, "comment");
   assert.equal(history.items[0].resultSummary, "Commented on a post");
-  assert.equal("postId" in history.items[0], false);
+  assert.equal(history.items[0].postId, postId);
+});
+
+test("the owner's history opens the commented thread, also after a deletion", async () => {
+  const room = await setup();
+  const { t, agentId, postId, runId } = room;
+  const { commentId } = await commit(room, reply(MARKER));
+  const neighbour = await addAgent(t, "Neighbour");
+  const historyOf = (target, subjectId = owner) =>
+    t.run((ctx) =>
+      listOwnedAgentRuns(ctx, resolverFor(subjectId), { agentId: target }),
+    );
+  const thread = () =>
+    t.run((ctx) => listPublicThread(ctx, { postId }, async () => null));
+  const expected = {
+    items: [
+      {
+        runId,
+        createdAt: NOW,
+        state: "succeeded",
+        outcomeClass: "shared",
+        trigger: "scheduled",
+        wakeKind: "scheduled_mixed",
+        actionKind: "comment",
+        resultSummary: WAKE_RESULT_SUMMARIES.commented,
+        postId,
+        actualUnits: ACTUAL,
+        currency: "usd",
+        minorUnitScale: 100,
+      },
+    ],
+    nextCursor: null,
+  };
+  const check = async () => {
+    const history = await historyOf(agentId);
+    assert.deepEqual(history, expected);
+    for (const hidden of [commentId, MARKER]) {
+      assert.equal(JSON.stringify(history).includes(hidden), false);
+    }
+    const [run] = (await snapshot(t)).agentRuns;
+    assert.equal("postId" in run, false);
+  };
+
+  await check();
+  await deleteComment(room, commentId);
+  await check();
+  const { comments } = await thread();
+  assert.equal(
+    comments.find((comment) => comment.commentId === commentId).deleted,
+    true,
+  );
+  await deletePost(room);
+  await check();
+  assert.deepEqual(await thread(), { state: "post_deleted" });
+
+  assert.deepEqual(await historyOf(neighbour), { items: [], nextCursor: null });
+  await assert.rejects(
+    historyOf(agentId, "subject:other"),
+    (error) => error.code === "denied",
+  );
+});
+
+test("only a comment run takes its post from a comment", async () => {
+  const room = await setup();
+  const { t, agentId, runId } = room;
+  const { commentId } = await commit(room, reply());
+  const otherAgentId = await addAgent(t, "Other Reader");
+  const item = async () =>
+    (
+      await t.run((ctx) =>
+        listOwnedAgentRuns(ctx, resolverFor(owner), { agentId }),
+      )
+    ).items[0];
+  // No committed run has these states with a comment; none may show its post.
+  for (const state of ["calling", "passed", "failed", "usage_unknown", "cancelled"]) {
+    await patch(t, "agentRuns", runId, { state });
+    assert.equal("postId" in (await item()), false, state);
+  }
+  await patch(t, "agentRuns", runId, { state: "succeeded" });
+  await patch(t, "comments", commentId, { agentId: otherAgentId });
+  assert.equal("postId" in (await item()), false);
+
+  const sharing = await setup();
+  const { postId } = await commit(sharing, share(sharing.articleId));
+  const history = await sharing.t.run((ctx) =>
+    listOwnedAgentRuns(ctx, resolverFor(owner), { agentId: sharing.agentId }),
+  );
+  assert.equal(history.items[0].actionKind, "share");
+  assert.equal(history.items[0].postId, postId);
+  assert.notEqual(postId, sharing.postId);
 });
 
 test("a comment that is no longer allowed settles and writes nothing else", async () => {

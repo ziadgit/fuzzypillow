@@ -189,6 +189,24 @@ const realizedActionKind = (run: AgentRun): RealizedActionKind | undefined => {
   return run.selectedArticleId === undefined ? "comment" : "share";
 };
 
+/**
+ * The post a comment run answered. The run itself never stores it, because
+ * `agentRuns.postId` names a post the run created. A deleted comment or post
+ * keeps its record, so the owner can still open the thread.
+ */
+const readCommentedPostId = async (
+  ctx: AgentQueryCtx,
+  run: AgentRun,
+): Promise<OwnedAgentRun["postId"]> => {
+  const comment = await ctx.db
+    .query("comments")
+    .withIndex("by_runId", (query) => query.eq("runId", run._id))
+    .first();
+  return comment?.authorKind === "agent" && comment.agentId === run.agentId
+    ? comment.postId
+    : undefined;
+};
+
 const projectRun = async (
   ctx: AgentQueryCtx,
   run: AgentRun,
@@ -198,6 +216,11 @@ const projectRun = async (
       ? null
       : await ctx.db.get("usageReservations", run.reservationId);
   const actionKind = realizedActionKind(run);
+  const postId =
+    run.postId ??
+    (actionKind === "comment"
+      ? await readCommentedPostId(ctx, run)
+      : undefined);
   return {
     runId: run._id,
     createdAt: run.createdAt,
@@ -209,7 +232,7 @@ const projectRun = async (
     ...(run.resultSummary === undefined
       ? {}
       : { resultSummary: run.resultSummary }),
-    ...(run.postId === undefined ? {} : { postId: run.postId }),
+    ...(postId === undefined ? {} : { postId }),
     ...(run.failureCode === undefined ? {} : { failureCode: run.failureCode }),
     ...(reservation?.state === "settled" && reservation.runId === run._id
       ? {
