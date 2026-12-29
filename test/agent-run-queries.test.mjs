@@ -228,6 +228,8 @@ test("each run state shows only its own outcome fields", async () => {
       createdAt,
       state,
       outcomeClass,
+      trigger: "owner",
+      wakeKind: "owner_shelf",
       ...fields,
       ...visibleCost,
     });
@@ -238,6 +240,118 @@ test("each run state shows only its own outcome fields", async () => {
   const frame = JSON.stringify(page);
   for (const hidden of [PRIVATE, owner, "54321"]) {
     assert.equal(frame.includes(hidden), false, hidden);
+  }
+});
+
+test("only a finished scheduled run names its action", async () => {
+  const t = makeTest();
+  const agentId = await addAgent(t);
+  const { articleId, postId, commentId } = await t.mutation(async (ctx) => {
+    const articleId = await ctx.db.insert("candidateArticles", {
+      orderKey: "",
+      articlePublicId: "article-1",
+      canonicalUrl: "https://example.com/1",
+      sourceUrl: "https://example.com/1",
+      title: "Article",
+      domain: "example.com",
+      sourceName: "Example Notes",
+      status: "active",
+      approvedAt: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const postId = await ctx.db.insert("posts", {
+      orderKey: "",
+      articleId,
+      kind: "editor_curated",
+      createdBySubjectId: "subject:editor",
+      label: "Editor-curated",
+      createdAt: 1,
+      updatedAt: 1,
+    });
+    const commentId = await ctx.db.insert("comments", {
+      orderKey: "",
+      postId,
+      authorKind: "human",
+      authorSubjectId: other,
+      authorDisplayHandle: "reader",
+      body: PRIVATE,
+      createdAt: 1,
+    });
+    return { articleId, postId, commentId };
+  });
+  const shared = { postId, selectedArticleId: articleId, actionCount: 1 };
+  // [state, stored run fields, outcome class, action of a scheduled run]
+  const cases = [
+    ["claimed", {}, "in_flight"],
+    ["reserved", {}, "in_flight"],
+    ["calling", {}, "in_flight"],
+    ["succeeded", shared, "shared", "share"],
+    ["succeeded", { actionCount: 1 }, "shared", "comment"],
+    ["succeeded", { postId, actionCount: 1 }, "shared", "comment"],
+    ["passed", {}, "passed", "pass"],
+    ["failed", { selectedArticleId: articleId }, "failed"],
+    ["failed", { failureCode: "thread_closed" }, "failed"],
+    ["usage_unknown", {}, "usage_unknown"],
+    ["cancelled", {}, "cancelled"],
+  ];
+  const conversationPayload = {
+    promptVersion: PRIVATE,
+    threads: [
+      {
+        threadRef: PRIVATE,
+        postId,
+        post: { title: PRIVATE, domain: PRIVATE, sourceName: PRIVATE },
+        recentComments: [
+          {
+            copyId: PRIVATE,
+            sourceCommentId: commentId,
+            authorKind: "human",
+            body: PRIVATE,
+          },
+        ],
+      },
+    ],
+  };
+  for (const [trigger, wakeKind, payload] of [
+    ["owner", "owner_shelf", {}],
+    [
+      "scheduled",
+      "scheduled_mixed",
+      { conversationPayload, conversationCommentSourceIds: [commentId] },
+    ],
+  ]) {
+    for (const [state, fields, outcomeClass, actionKind] of cases) {
+      const runId = await addRun(t, agentId, {
+        trigger,
+        wakeKind,
+        state,
+        ...payload,
+        ...fields,
+      });
+      const page = await runs(t, { agentId });
+      const item = page.items.find((entry) => entry.runId === runId);
+      assert.deepEqual(item, {
+        runId,
+        createdAt: NOW,
+        state,
+        outcomeClass,
+        trigger,
+        wakeKind,
+        ...(trigger === "scheduled" && actionKind !== undefined
+          ? { actionKind }
+          : {}),
+        ...(fields.postId === undefined ? {} : { postId }),
+        ...(fields.failureCode === undefined
+          ? {}
+          : { failureCode: fields.failureCode }),
+      });
+      const frame = JSON.stringify(page);
+      for (const hidden of [PRIVATE, owner, other, articleId, commentId]) {
+        assert.equal(frame.includes(hidden), false, `${trigger} ${state}`);
+      }
+      await t.mutation((ctx) => ctx.db.delete("agentRuns", runId));
+    }
   }
 });
 

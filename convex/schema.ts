@@ -246,6 +246,11 @@ export default defineSchema({
     ])
     .index("by_postId", ["postId"])
     .index("by_state_and_orderKey", ["state", "orderKey"])
+    .index("by_state_and_trigger_and_orderKey", [
+      "state",
+      "trigger",
+      "orderKey",
+    ])
     .index("by_state_and_updatedAt", ["state", "updatedAt"]),
   usageAccounts: defineTable(usageAccountDocument)
     .index("by_scope_and_periodKey", ["scope", "periodKey"])

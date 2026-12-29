@@ -196,6 +196,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
     "by_ownerSubjectId_and_profileFindMe",
     "by_postId",
     "by_state_and_orderKey",
+    "by_state_and_trigger_and_orderKey",
     "by_state_and_updatedAt",
   ]);
   assert.deepEqual(indexNames("usageAccounts"), [

@@ -70,6 +70,10 @@ const failure = async (operation) => {
 };
 const patch = (t, table, id, fields) =>
   t.mutation((ctx) => ctx.db.patch(table, id, fields));
+const TRIGGERS = [
+  { trigger: "owner", wakeKind: "owner_shelf" },
+  { trigger: "scheduled", wakeKind: "scheduled_mixed" },
+];
 const addRun = (t, agentId, overrides = {}) =>
   t.mutation((ctx) =>
     insertAgentRun(ctx, {
@@ -272,6 +276,91 @@ test("pages newest first across exact ties without gaps or repeats", async () =>
   }
 });
 
+test("an optional trigger narrows each state filter", async () => {
+  const { t, agentId } = await setup();
+  const ids = ({ items }) => items.map(({ runId }) => runId);
+  for (const state of STATES) {
+    const added = {};
+    for (const [index, fields] of TRIGGERS.entries()) {
+      added[fields.trigger] = await addRun(t, agentId, {
+        ...fields,
+        state,
+        createdAt: NOW + index,
+      });
+    }
+    for (const { trigger } of TRIGGERS) {
+      const page = await list(t, state, { trigger });
+      assert.deepEqual(ids(page), [added[trigger]]);
+      assert.equal(page.items[0].trigger, trigger);
+      assert.equal(page.nextCursor, null);
+      const frame = JSON.stringify(page);
+      for (const hidden of [PRIVATE, owner]) {
+        assert.equal(frame.includes(hidden), false, `${state} ${trigger}`);
+      }
+    }
+    assert.deepEqual(ids(await list(t, state)), [added.scheduled, added.owner]);
+  }
+  for (const trigger of ["", "Owner", "scheduled_mixed", "toString", 7, null]) {
+    const { code } = await failure(list(t, "failed", { trigger }));
+    assert.equal(code, "trigger_invalid", String(trigger));
+  }
+});
+
+test("a trigger filter pages across ties and rejects another filter's cursor", async () => {
+  const { t, agentId } = await setup();
+  const state = "failed";
+  const inserted = [];
+  for (let index = 0; index < 14; index += 1) {
+    const fields = TRIGGERS[index % 2];
+    const createdAt = NOW + Math.floor(index / 5);
+    const id = await addRun(t, agentId, { ...fields, state, createdAt });
+    inserted.push({ id, createdAt, trigger: fields.trigger });
+  }
+  const ordered = (trigger) =>
+    inserted
+      .filter((run) => trigger === undefined || run.trigger === trigger)
+      .sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? 1 : -1))
+      .map(({ id }) => id);
+
+  const filters = [
+    { state },
+    { state, trigger: "owner" },
+    { state, trigger: "scheduled" },
+    { state: "passed", trigger: "owner" },
+  ];
+  for (const filter of filters.slice(0, 3)) {
+    const { trigger } = filter;
+    const args = trigger === undefined ? {} : { trigger };
+    // Seven runs per trigger: one exact page, then a walk in uneven pages.
+    const exact = await list(t, state, { ...args, limit: ordered(trigger).length });
+    assert.equal(exact.nextCursor, null);
+
+    const walked = [];
+    let cursor;
+    let issued;
+    do {
+      const page = await list(t, state, {
+        ...args,
+        limit: 3,
+        ...(cursor === undefined ? {} : { cursor }),
+      });
+      walked.push(...page.items.map(({ runId }) => runId));
+      issued ??= page.nextCursor;
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+    assert.deepEqual(walked, ordered(trigger));
+
+    for (const other of filters) {
+      if (other === filter) continue;
+      const { state: otherState, ...otherArgs } = other;
+      const { code } = await failure(
+        list(t, otherState, { ...otherArgs, cursor: issued }),
+      );
+      assert.equal(code, "cursor_invalid", JSON.stringify([filter, other]));
+    }
+  }
+});
+
 test("a run moves between states with its evidence and each acting admin", async () => {
   for (const [decision, outcome] of [
     [{ decision: "settle", actualUnits: 7 }, { state: "settled", actualUnits: 7 }],
@@ -434,7 +523,8 @@ test("denies every non-admin alike and stops a revoked admin", async () => {
   const denied = async (caller) => {
     for (const args of [
       { state: "usage_unknown" },
-      { state: "junk", cursor: "junk", limit: 0 },
+      { state: "usage_unknown", trigger: "scheduled" },
+      { state: "junk", trigger: "junk", cursor: "junk", limit: 0 },
     ]) {
       assert.deepEqual(await failure(queue(caller, args)), DENIED);
     }

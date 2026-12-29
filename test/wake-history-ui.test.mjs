@@ -111,6 +111,8 @@ const passedRun = (number) => ({
   createdAt: NOW + number * 60_000,
   state: "passed",
   outcomeClass: "passed",
+  trigger: "owner",
+  wakeKind: "owner_shelf",
   resultSummary: WAKE_RESULT_SUMMARIES.passed,
 });
 const usageOf = (fields = {}) => ({
@@ -401,6 +403,21 @@ viewTest("each run shows its time and outcome, and cost and post only when prese
   post.click();
   assert.deepEqual(view.openedPosts, ["posts|7"]);
   view.handle.destroy();
+});
+
+viewTest("a scheduled run's new fields change nothing the owner sees yet", () => {
+  const textOf = (fields) => {
+    const server = createServer();
+    server.runs = [{ ...passedRun(1), ...fields }];
+    const view = mountOpen(server);
+    const text = view.role("agent-history-status").textContent + view.rows()[0].textContent;
+    view.handle.destroy();
+    return text;
+  };
+  assert.equal(
+    textOf({ trigger: "scheduled", wakeKind: "scheduled_mixed", actionKind: "pass" }),
+    textOf({}),
+  );
 });
 
 viewTest("a live run during paging never drops, repeats, or reorders a row", () => {

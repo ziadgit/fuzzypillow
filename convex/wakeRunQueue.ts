@@ -18,10 +18,12 @@ import {
 
 type AgentRun = WakeDataModel["agentRuns"]["document"];
 type AgentRunState = AgentRun["state"];
+type AgentRunTrigger = AgentRun["trigger"];
 type UsageReservation = WakeDataModel["usageReservations"]["document"];
 
 export type WakeRunQueueErrorCode =
   | "state_invalid"
+  | "trigger_invalid"
   | "cursor_invalid"
   | "limit_invalid";
 
@@ -91,15 +93,23 @@ const runStates: readonly unknown[] = agentRunState.members.map(
 const isRunState = (value: unknown): value is AgentRunState =>
   runStates.includes(value);
 
-const cursorPrefix = (state: AgentRunState): string => `run-queue-v1:${state}:`;
+const isRunTrigger = (value: unknown): value is AgentRunTrigger =>
+  value === "owner" || value === "scheduled";
 
-/** A cursor belongs to one state filter and holds only a listed date and run id. */
+const cursorPrefix = (
+  state: AgentRunState,
+  trigger: AgentRunTrigger | undefined,
+): string =>
+  trigger === undefined
+    ? `run-queue-v1:${state}:`
+    : `run-queue-v1:${state}:${trigger}:`;
+
+/** A cursor belongs to one filter and holds only a listed date and run id. */
 const decodeCursor = (
   ctx: WakeQueryCtx,
-  state: AgentRunState,
+  prefix: string,
   cursor: unknown,
 ): string => {
-  const prefix = cursorPrefix(state);
   const match =
     typeof cursor === "string" &&
     cursor.length <= 256 &&
@@ -198,33 +208,49 @@ const projectRun = async (
   };
 };
 
-/** Runs in one state, newest first with exact `(createdAt, _id)` ties (WK-17). */
+/**
+ * Runs in one state, and one trigger when given, newest first with exact
+ * `(createdAt, _id)` ties (WK-17, SL-13).
+ */
 export const listAdminRunQueue = async (
   ctx: WakeQueryCtx,
   resolver: IdentityResolver,
-  args: { state?: unknown; cursor?: unknown; limit?: unknown },
+  args: {
+    state?: unknown;
+    trigger?: unknown;
+    cursor?: unknown;
+    limit?: unknown;
+  },
 ): Promise<AdminRunQueuePage> => {
   await requireOperator(ctx, resolver);
-  const { state } = args;
+  const { state, trigger } = args;
   if (!isRunState(state)) fail("state_invalid", "state must be a run state");
+  if (trigger !== undefined && !isRunTrigger(trigger)) {
+    fail("trigger_invalid", "trigger must be a run trigger");
+  }
   const limit = requireLimit(args.limit);
+  const prefix = cursorPrefix(state, trigger);
   const before =
-    args.cursor === undefined ? null : decodeCursor(ctx, state, args.cursor);
-  const runs = await ctx.db
-    .query("agentRuns")
-    .withIndex("by_state_and_orderKey", (query) => {
-      const filtered = query.eq("state", state);
-      return before === null ? filtered : filtered.lt("orderKey", before);
-    })
-    .order("desc")
-    .take(limit + 1);
+    args.cursor === undefined ? null : decodeCursor(ctx, prefix, args.cursor);
+  const table = ctx.db.query("agentRuns");
+  const filteredRuns =
+    trigger === undefined
+      ? table.withIndex("by_state_and_orderKey", (query) => {
+          const filtered = query.eq("state", state);
+          return before === null ? filtered : filtered.lt("orderKey", before);
+        })
+      : table.withIndex("by_state_and_trigger_and_orderKey", (query) => {
+          const filtered = query.eq("state", state).eq("trigger", trigger);
+          return before === null ? filtered : filtered.lt("orderKey", before);
+        });
+  const runs = await filteredRuns.order("desc").take(limit + 1);
   const page = runs.slice(0, limit);
   const last = page.at(-1);
   return {
     items: await Promise.all(page.map((run) => projectRun(ctx, run))),
     nextCursor:
       runs.length > limit && last !== undefined
-        ? `${cursorPrefix(state)}${last.orderKey}`
+        ? `${prefix}${last.orderKey}`
         : null,
   };
 };

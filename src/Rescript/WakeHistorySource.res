@@ -5,10 +5,16 @@ type unsubscribe = ReadingRoomDomain.unsubscribe
 type runsArgs = {agentId: string, cursor?: string}
 type usageArgs = {agentId: string}
 
-/** The cost fields exist only on a settled run. */
+/**
+ * The cost fields exist only on a settled run, and `actionKind` only on a
+ * scheduled run that finished with a share, comment, or pass.
+ */
 type run = {
   ...WakeSource.run,
   createdAt: float,
+  trigger: string,
+  wakeKind: string,
+  actionKind?: string,
   postId?: string,
   actualUnits?: float,
   currency?: string,

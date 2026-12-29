@@ -96,7 +96,11 @@ type CopiedConversationComment = {
 };
 
 // myAgentRuns items (WK-16) extend with:
-type RunHistoryExtension = { trigger: "owner" | "scheduled"; wakeKind: "owner_shelf" | "scheduled_mixed" };
+type RunHistoryExtension = {
+  trigger: "owner" | "scheduled";
+  wakeKind: "owner_shelf" | "scheduled_mixed";
+  actionKind?: "share" | "comment" | "pass";   // scheduled runs that finished with one; a share is a succeeded run with selectedArticleId
+};
 
 // Owner scheduling panel projection:
 type AgentSchedulingView = {

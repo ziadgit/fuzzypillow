@@ -69,10 +69,11 @@ export const currentModelConfiguration = queryGeneric({
 // Values stay `any` so that authorization runs before the domain helpers
 // validate them.
 
-/** Runs in one state for active admins. Every rerun reauthorizes. */
+/** Runs in one state, optionally of one trigger, for active admins. Every rerun reauthorizes. */
 export const adminRunQueue = queryGeneric({
   args: v.object({
     state: v.any(),
+    trigger: v.optional(v.any()),
     cursor: v.optional(v.any()),
     limit: v.optional(v.any()),
   }),

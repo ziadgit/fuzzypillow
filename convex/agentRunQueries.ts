@@ -27,11 +27,17 @@ const OUTCOME_CLASSES = {
   cancelled: "cancelled",
 } as const satisfies Record<AgentRun["state"], string>;
 
+type RealizedActionKind = "share" | "comment" | "pass";
+
 export type OwnedAgentRun = {
   runId: AgentRun["_id"];
   createdAt: number;
   state: AgentRun["state"];
   outcomeClass: (typeof OUTCOME_CLASSES)[AgentRun["state"]];
+  trigger: AgentRun["trigger"];
+  wakeKind: AgentRun["wakeKind"];
+  /** Only on a scheduled run that finished with a share, comment, or pass. */
+  actionKind?: RealizedActionKind;
   resultSummary?: string;
   postId?: NonNullable<AgentRun["postId"]>;
   failureCode?: NonNullable<AgentRun["failureCode"]>;
@@ -80,6 +86,14 @@ export const ownedAgentRunsReturnsValidator = v.object({
         v.literal("cancelled"),
         v.literal("in_flight"),
         v.literal("usage_unknown"),
+      ),
+      trigger: v.union(v.literal("owner"), v.literal("scheduled")),
+      wakeKind: v.union(
+        v.literal("owner_shelf"),
+        v.literal("scheduled_mixed"),
+      ),
+      actionKind: v.optional(
+        v.union(v.literal("share"), v.literal("comment"), v.literal("pass")),
       ),
       resultSummary: v.optional(v.string()),
       postId: v.optional(v.id("posts")),
@@ -167,6 +181,14 @@ const requireLimit = (limit: unknown): number => {
   return limit;
 };
 
+/** A share records its article in the same commit; a comment never has one. */
+const realizedActionKind = (run: AgentRun): RealizedActionKind | undefined => {
+  if (run.trigger !== "scheduled") return undefined;
+  if (run.state === "passed") return "pass";
+  if (run.state !== "succeeded") return undefined;
+  return run.selectedArticleId === undefined ? "comment" : "share";
+};
+
 const projectRun = async (
   ctx: AgentQueryCtx,
   run: AgentRun,
@@ -175,11 +197,15 @@ const projectRun = async (
     run.reservationId === undefined
       ? null
       : await ctx.db.get("usageReservations", run.reservationId);
+  const actionKind = realizedActionKind(run);
   return {
     runId: run._id,
     createdAt: run.createdAt,
     state: run.state,
     outcomeClass: OUTCOME_CLASSES[run.state],
+    trigger: run.trigger,
+    wakeKind: run.wakeKind,
+    ...(actionKind === undefined ? {} : { actionKind }),
     ...(run.resultSummary === undefined
       ? {}
       : { resultSummary: run.resultSummary }),
