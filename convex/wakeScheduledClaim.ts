@@ -25,6 +25,9 @@ import { selectConversationThreads } from "./wakeThreads";
 
 type AgentId = WakeDataModel["agents"]["document"]["_id"];
 type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
+type PacingPolicy = NonNullable<
+  WakeDataModel["modelConfiguration"]["document"]["pacing"]
+>;
 
 /** Internal only: no client ever sees why a scheduled claim was skipped. */
 export type ScheduledSkipReason =
@@ -52,6 +55,17 @@ const skipped = (reason: ScheduledSkipReason): ScheduledWakeClaimResult => ({
   outcome: "skipped",
   reason,
 });
+
+/** Whether the agent must still wait since its last share or comment. */
+export const isCoolingDown = (
+  agent: Pick<WakeDataModel["agents"]["document"], "scheduled">,
+  pacing: PacingPolicy,
+  lastActionAt: number | undefined,
+  now: number,
+): boolean =>
+  lastActionAt !== undefined &&
+  now - lastActionAt <
+    effectiveCooldownMs(pacing.cooldownFloorMs, agent.scheduled?.cooldownMs);
 
 const selectShelf = async (
   ctx: WakeMutationCtx,
@@ -111,11 +125,7 @@ export const claimScheduledWake = async (
   const pacing = (await readModelConfiguration(ctx))?.pacing;
   if (pacing === undefined) return skipped("pacing_unconfigured");
   const lastActionAt = await readLastActionAt(ctx, agent._id);
-  if (
-    lastActionAt !== undefined &&
-    now - lastActionAt <
-      effectiveCooldownMs(pacing.cooldownFloorMs, agent.scheduled.cooldownMs)
-  ) {
+  if (isCoolingDown(agent, pacing, lastActionAt, now)) {
     return skipped("cooling_down");
   }
 

@@ -228,9 +228,15 @@ export default defineSchema({
       "orderKey",
     ])
     .index("by_ownerSubjectId_and_orderKey", ["ownerSubjectId", "orderKey"])
-    .index("by_status_and_createdAt", ["status", "createdAt"]),
+    .index("by_status_and_createdAt", ["status", "createdAt"])
+    .index("by_status_and_scheduledEnabled_and_scanSlot", [
+      "status",
+      "scheduled.enabled",
+      "scanSlot",
+    ]),
   agentRuns: defineTable(agentRunDocument)
     .index("by_agentId_and_requestKey", ["agentId", "requestKey"])
+    .index("by_trigger_and_requestKey", ["trigger", "requestKey"])
     .index("by_agentId_and_createdAt", ["agentId", "createdAt"])
     .index("by_agentId_and_orderKey", ["agentId", "orderKey"])
     .index("by_agentId_and_state", ["agentId", "state"])

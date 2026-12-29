@@ -186,9 +186,11 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
     "by_ownerSubjectId_and_status_and_orderKey",
     "by_ownerSubjectId_and_orderKey",
     "by_status_and_createdAt",
+    "by_status_and_scheduledEnabled_and_scanSlot",
   ]);
   assert.deepEqual(indexNames("agentRuns"), [
     "by_agentId_and_requestKey",
+    "by_trigger_and_requestKey",
     "by_agentId_and_createdAt",
     "by_agentId_and_orderKey",
     "by_agentId_and_state",

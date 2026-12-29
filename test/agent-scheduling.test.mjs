@@ -149,12 +149,21 @@ test("an agent takes no part until its owner opts in", async () => {
   assert.deepEqual(await save(caller, { agentId, enabled: true }), {
     scheduled: { enabled: true },
   });
-  const { scheduled, updatedAt, ...rest } = await readAgent(t, agentId);
+  const { scheduled, scanSlot, updatedAt, ...rest } = await readAgent(
+    t,
+    agentId,
+  );
   assert.deepEqual(scheduled, { enabled: true });
+  assert.ok(scanSlot >= 0 && scanSlot < 1);
   assert.ok(updatedAt > before.updatedAt);
   const { updatedAt: _, ...unchanged } = before;
   assert.deepEqual(rest, unchanged);
   assert.equal((await view(caller, agentId)).enabled, true);
+
+  // Opting out and in again does not move the agent in the scan.
+  await save(caller, { agentId, enabled: false });
+  await save(caller, { agentId, enabled: true });
+  assert.equal((await readAgent(t, agentId)).scanSlot, scanSlot);
 });
 
 test("repeating a request writes nothing, and omitting the slow-down clears it", async () => {

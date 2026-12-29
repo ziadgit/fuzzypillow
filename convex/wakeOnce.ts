@@ -46,9 +46,9 @@ export type WakeCallStart =
   | { outcome: "calling"; request: ProviderRequest }
   | { outcome: "stopped" };
 
-export type WakeOnceResult =
+/** A new claim either holds its reservation or ended without one. */
+type ReservedWake =
   | { outcome: "reserved"; runId: AgentRunId }
-  | Exclude<OwnerWakeClaimResult, { outcome: "claimed" }>
   | {
       outcome: "blocked";
       reason: Extract<
@@ -56,7 +56,11 @@ export type WakeOnceResult =
         { outcome: "blocked" }
       >["reason"];
       runId: AgentRunId;
-    }
+    };
+
+export type WakeOnceResult =
+  | ReservedWake
+  | Exclude<OwnerWakeClaimResult, { outcome: "claimed" }>
   | { outcome: "blocked"; reason: "wake_unavailable"; message: string };
 
 export const WAKE_UNAVAILABLE_MESSAGE =
@@ -64,6 +68,35 @@ export const WAKE_UNAVAILABLE_MESSAGE =
 
 export const CALL_NOT_STARTED_SUMMARY =
   "Cancelled — the model call could not be started";
+
+export type ScheduleDrive = (drive: WakeDrive) => Promise<unknown>;
+
+/**
+ * Reserve a run claimed in this same transaction, then schedule its one drive
+ * as the last step (WK-06, WK-07).
+ */
+export const reserveAndScheduleDrive = async (
+  ctx: WakeMutationCtx,
+  runId: AgentRunId,
+  now: number,
+  scheduleDrive: ScheduleDrive,
+): Promise<ReservedWake> => {
+  const reservation = await reserveClaimedRun(ctx, runId, now);
+  if (reservation.outcome === "blocked") return { ...reservation, runId };
+  const configuration = await readModelConfiguration(ctx);
+  if (reservation.outcome !== "reserved" || configuration === null) {
+    throw new WakeModelError(
+      "invalid_reservation_run",
+      "a new claim must be reserved under the current configuration",
+    );
+  }
+  await scheduleDrive({
+    runId,
+    maxInputTokensPerCall: configuration.maxInputTokensPerCall,
+    maxOutputTokensPerCall: configuration.maxOutputTokensPerCall,
+  });
+  return { outcome: "reserved", runId };
+};
 
 /**
  * Claim and reserve one owner wake, then schedule its drive as the last step
@@ -76,7 +109,7 @@ export const requestOwnerWake = async (
   now: number,
   options: {
     providerReady: boolean;
-    scheduleDrive: (drive: WakeDrive) => Promise<unknown>;
+    scheduleDrive: ScheduleDrive;
   },
 ): Promise<WakeOnceResult> => {
   let claim: OwnerWakeClaimResult;
@@ -104,22 +137,12 @@ export const requestOwnerWake = async (
   }
   if (claim.outcome !== "claimed") return claim;
 
-  const { runId } = claim;
-  const reservation = await reserveClaimedRun(ctx, runId, now);
-  if (reservation.outcome === "blocked") return { ...reservation, runId };
-  const configuration = await readModelConfiguration(ctx);
-  if (reservation.outcome !== "reserved" || configuration === null) {
-    throw new WakeModelError(
-      "invalid_reservation_run",
-      "a new claim must be reserved under the current configuration",
-    );
-  }
-  await options.scheduleDrive({
-    runId,
-    maxInputTokensPerCall: configuration.maxInputTokensPerCall,
-    maxOutputTokensPerCall: configuration.maxOutputTokensPerCall,
-  });
-  return { outcome: "reserved", runId };
+  return reserveAndScheduleDrive(
+    ctx,
+    claim.runId,
+    now,
+    options.scheduleDrive,
+  );
 };
 
 /**
@@ -176,7 +199,7 @@ const generateOnce = async (
   }
 };
 
-const driveReference = makeFunctionReference<"action", WakeDrive, null>(
+export const driveReference = makeFunctionReference<"action", WakeDrive, null>(
   "wakeBrowser:driveWakeInternal",
 );
 const startReference = makeFunctionReference<

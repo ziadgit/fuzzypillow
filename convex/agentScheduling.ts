@@ -85,7 +85,13 @@ export const setOwnedAgentScheduling = async (
     ...(cooldownMs === undefined ? {} : { cooldownMs }),
   };
   if (enabled !== stored.enabled || cooldownMs !== stored.cooldownMs) {
-    await ctx.db.patch("agents", agent._id, { scheduled, updatedAt: now });
+    await ctx.db.patch("agents", agent._id, {
+      scheduled,
+      ...(enabled && agent.scanSlot === undefined
+        ? { scanSlot: Math.random() }
+        : {}),
+      updatedAt: now,
+    });
   }
   return { scheduled };
 };

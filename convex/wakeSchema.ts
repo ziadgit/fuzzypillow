@@ -64,6 +64,8 @@ export const agentDocument = v.object({
       cooldownMs: v.optional(v.number()),
     }),
   ),
+  /** Server-owned place in the scheduler's rotation, from 0 up to 1 (SL-04). */
+  scanSlot: v.optional(v.number()),
 });
 
 export const agentRunFailureCode = v.union(
