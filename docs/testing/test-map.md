@@ -204,7 +204,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | --- | --- | --- | --- | --- | --- |
 | 1 | Readiness states | — | — | — | FP-046 |
 | 2 | Partner evidence | — | — | — | FP-043c, FP-044 |
-| 3 | Readiness record validator | — | — | — | FP-046 |
+| 3 | Readiness record validator | `test/build-break-contract.test.mjs` | D-CNT | `npm test` | FP-046 |
 | 4 | Build log format | — | — | — | FP-043b |
 | 5 | Build log updates | — | — | — | FP-043d, FP-052b |
 | 6 | Public redaction | — | — | — | FP-043b |
