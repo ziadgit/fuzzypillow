@@ -1,5 +1,10 @@
 import { mutationGeneric } from "convex/server";
 import { ConvexError, v } from "convex/values";
+import {
+  configureModel as configureModelBoundary,
+  setAdminModelPause,
+  WakeConfigurationError,
+} from "./wakeConfiguration";
 import { WakeModelError, type WakeMutationCtx } from "./wakeModel";
 import {
   markCallUsageUnknown as markCallUsageUnknownBoundary,
@@ -14,6 +19,13 @@ const withTransportErrors = async <Result>(
   try {
     return await operation();
   } catch (error) {
+    if (error instanceof WakeConfigurationError) {
+      throw new ConvexError({
+        code: error.code,
+        message: error.message,
+        ...(error.details === undefined ? {} : { details: error.details }),
+      });
+    }
     if (error instanceof WakeRecoveryError || error instanceof WakeModelError) {
       throw new ConvexError({ code: error.code, message: error.message });
     }
@@ -23,6 +35,42 @@ const withTransportErrors = async <Result>(
 
 // Values stay `any` so that authorization runs before the domain helpers
 // validate them.
+
+/** Pause or resume every model call. Works before any configuration exists. */
+export const setGlobalModelPause = mutationGeneric({
+  args: v.object({ paused: v.any() }),
+  returns: v.object({ globalPaused: v.boolean() }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      setAdminModelPause(
+        ctx as unknown as WakeMutationCtx,
+        workOsIdentityResolver,
+        args.paused,
+        Date.now(),
+      ),
+    ),
+});
+
+/**
+ * Replace the whole model configuration. The arguments are `any` because a
+ * validator error would repeat an unknown field, which may hold a secret.
+ */
+export const configureModel = mutationGeneric({
+  args: v.any(),
+  returns: v.object({
+    state: v.union(v.literal("created"), v.literal("updated")),
+    priceVersion: v.string(),
+  }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      configureModelBoundary(
+        ctx as unknown as WakeMutationCtx,
+        workOsIdentityResolver,
+        args,
+        Date.now(),
+      ),
+    ),
+});
 
 /** Move a stale call to the unknown hold without repeating it. */
 export const markCallUsageUnknown = mutationGeneric({

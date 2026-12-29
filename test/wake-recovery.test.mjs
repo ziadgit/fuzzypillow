@@ -524,8 +524,10 @@ test("invalid units or decisions leave the hold untouched", async () => {
 
 test("the published mutations give every non-admin the same denial", async () => {
   assert.deepEqual(Object.keys(wakeAdminBrowser).sort(), [
+    "configureModel",
     "markCallUsageUnknown",
     "reconcileUnknownUsage",
+    "setGlobalModelPause",
   ]);
   const mark = makeFunctionReference("wakeAdminBrowser:markCallUsageUnknown");
   const resolve = makeFunctionReference("wakeAdminBrowser:reconcileUnknownUsage");

@@ -64,7 +64,7 @@ Fields:
 
 - `singletonKey: "wake"`.
 - `providerLabel: string` — opaque non-secret provider identifier for operator display; never a key or credential.
-- `priceVersion: string` — server-derived opaque revision id, changed whenever any pricing field changes; reservations snapshot it (spec 02).
+- `priceVersion: string` — server-derived opaque revision id, changed when and only when a pricing field (either price, `currency`, or `minorUnitScale`) changes; reservations snapshot it (spec 02).
 - `inputPricePerMillionMinorUnits: number`, `outputPricePerMillionMinorUnits: number` — positive safe integers.
 - `currency: string`, `minorUnitScale: number` — consistent pair; immutable per account period once accounts exist (WK-13). `minorUnitScale` is the number of minor units in one major currency unit, a power of ten (`100` for cents, `1_000_000_000` for nano-USD); it is never a count of decimal digits.
 - `maxInputTokensPerCall: number`, `maxOutputTokensPerCall: number` — positive safe integers within constant domains.
@@ -154,7 +154,7 @@ type ReconcileUnknownUsageArgs =
   | { reservationId: Id<"usageReservations">; decision: "release"; resolutionNote: string };
 ```
 
-Typed errors/outcome reasons: spec 03 codes; wake-specific `wake_in_flight`, `action_cap_reached`, `no_eligible_candidates`, `budget_unavailable`, `configuration_missing`, `wake_paused`, `moderation_hold`, `prompt_overbound` (a terminal per-run failure after claim, not a zero-record denial), `config_invalid` (with issue list), `account_limit_invalid`, `reconciliation_invalid`, `recovery_invalid` (an operator cannot mark a non-stale/settled run unknown). Owner-facing text renders every code as human-readable guidance (WK-16); denials stay existence-hidden.
+Typed errors/outcome reasons: spec 03 codes; wake-specific `wake_in_flight`, `action_cap_reached`, `no_eligible_candidates`, `budget_unavailable`, `configuration_missing`, `wake_paused`, `moderation_hold`, `prompt_overbound` (a terminal per-run failure after claim, not a zero-record denial), `config_invalid` (with an issue list that names accepted fields only and never repeats an unknown field's name or any rejected value), `account_limit_invalid`, `reconciliation_invalid`, `recovery_invalid` (an operator cannot mark a non-stale/settled run unknown). Owner-facing text renders every code as human-readable guidance (WK-16); denials stay existence-hidden.
 
 ## State transitions and exact behavior
 

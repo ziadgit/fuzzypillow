@@ -1,0 +1,235 @@
+import { requireAdmin, type IdentityResolver } from "./identity";
+import { readModelConfiguration } from "./wakeBudget";
+import { callCostUnits } from "./wakeCost";
+import {
+  requireSafeInteger,
+  setGlobalModelPause,
+  wakeLimits,
+  WakeModelError,
+  type WakeDataModel,
+  type WakeMutationCtx,
+} from "./wakeModel";
+
+type ModelConfiguration = WakeDataModel["modelConfiguration"]["document"];
+
+export type ModelConfigurationInput = Omit<
+  ModelConfiguration,
+  | "_id"
+  | "_creationTime"
+  | "singletonKey"
+  | "priceVersion"
+  | "pacing"
+  | "updatedAt"
+  | "updatedBy"
+>;
+
+export type ConfigurationIssue = { field: string; message: string };
+
+export type ConfigureModelResult = {
+  state: "created" | "updated";
+  priceVersion: string;
+};
+
+export class WakeConfigurationError extends Error {
+  readonly code: "denied" | "config_invalid";
+  readonly details?: { issues: ConfigurationIssue[] };
+
+  constructor(
+    code: "denied" | "config_invalid",
+    message: string,
+    issues?: ConfigurationIssue[],
+  ) {
+    super(message);
+    this.name = "WakeConfigurationError";
+    this.code = code;
+    if (issues !== undefined) this.details = { issues };
+  }
+}
+
+const requireOperator = async (
+  ctx: WakeMutationCtx,
+  resolver: IdentityResolver,
+): Promise<string> => {
+  const decision = await requireAdmin(ctx, resolver);
+  if (!decision.allowed) {
+    throw new WakeConfigurationError(
+      "denied",
+      "administrator authorization is required",
+    );
+  }
+  return decision.subjectId;
+};
+
+const isPositiveInteger = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) > 0;
+
+const isPowerOfTen = (value: unknown): boolean =>
+  isPositiveInteger(value) && /^10*$/.test(String(value));
+
+// Catches a key pasted into the label by its prefix or by one long random run.
+const secretShape =
+  /(?:^|[^a-z0-9])(?:sk|pk|rk|gh[pousr]|xox[a-z]|bearer)[-_ ]|[a-z0-9]{24}/i;
+
+const isProviderLabel = (value: unknown): boolean =>
+  typeof value === "string" &&
+  value.length <= wakeLimits.MAX_PROVIDER_LABEL_CHARS &&
+  /^[A-Za-z0-9][A-Za-z0-9 ._:/()-]*$/.test(value) &&
+  !secretShape.test(value);
+
+const positiveInteger = {
+  accepts: isPositiveInteger,
+  message: "must be a positive safe integer",
+};
+
+const fieldRules: Record<
+  keyof ModelConfigurationInput,
+  { accepts: (value: unknown) => boolean; message: string; optional?: true }
+> = {
+  providerLabel: {
+    accepts: isProviderLabel,
+    message: "must be a short plain name and never a key",
+  },
+  inputPricePerMillionMinorUnits: positiveInteger,
+  outputPricePerMillionMinorUnits: positiveInteger,
+  currency: {
+    accepts: (value) =>
+      typeof value === "string" &&
+      value.length <= wakeLimits.MAX_CURRENCY_CHARS &&
+      /^[A-Za-z]+$/.test(value),
+    message: "must be a short currency code in letters",
+  },
+  minorUnitScale: {
+    accepts: isPowerOfTen,
+    message: "must be a power of ten",
+  },
+  maxInputTokensPerCall: positiveInteger,
+  maxOutputTokensPerCall: positiveInteger,
+  globalHardLimitUnitsPerPeriod: positiveInteger,
+  perAgentHardLimitUnitsPerPeriod: positiveInteger,
+  budgetPeriodPolicy: {
+    accepts: (value) => value === "utc_day" || value === "utc_month",
+    message: "must be utc_day or utc_month",
+  },
+  modelCallTimeoutMs: {
+    accepts: (value) =>
+      isPositiveInteger(value) &&
+      value >= wakeLimits.MIN_MODEL_CALL_TIMEOUT_MS &&
+      value <= wakeLimits.MAX_MODEL_CALL_TIMEOUT_MS,
+    message: `must be an integer from ${wakeLimits.MIN_MODEL_CALL_TIMEOUT_MS} to ${wakeLimits.MAX_MODEL_CALL_TIMEOUT_MS}`,
+  },
+  perAgentDailyActionLimit: { ...positiveInteger, optional: true },
+};
+
+const invalid = (issues: ConfigurationIssue[]) =>
+  new WakeConfigurationError(
+    "config_invalid",
+    "the model configuration is invalid",
+    issues,
+  );
+
+/** Issues name known fields only, because a rejected name or value may be a secret. */
+const validateConfiguration = (rawArgs: unknown): ModelConfigurationInput => {
+  if (
+    typeof rawArgs !== "object" ||
+    rawArgs === null ||
+    Array.isArray(rawArgs)
+  ) {
+    throw invalid([{ field: "configuration", message: "must be an object" }]);
+  }
+  const args = rawArgs as Record<string, unknown>;
+  const issues: ConfigurationIssue[] = [];
+  if (Object.keys(args).some((key) => !Object.hasOwn(fieldRules, key))) {
+    issues.push({
+      field: "configuration",
+      message: "contains a field that is not accepted",
+    });
+  }
+  for (const [field, rule] of Object.entries(fieldRules)) {
+    const value = Object.hasOwn(args, field) ? args[field] : undefined;
+    if (value === undefined) {
+      if (!rule.optional) issues.push({ field, message: "is required" });
+    } else if (!rule.accepts(value)) {
+      issues.push({ field, message: rule.message });
+    }
+  }
+  if (issues.length > 0) throw invalid(issues);
+
+  const configuration = args as ModelConfigurationInput;
+  try {
+    callCostUnits(
+      {
+        inputTokens: configuration.maxInputTokensPerCall,
+        outputTokens: configuration.maxOutputTokensPerCall,
+      },
+      configuration,
+    );
+  } catch (error) {
+    if (!(error instanceof WakeModelError)) throw error;
+    throw invalid([
+      {
+        field: "configuration",
+        message: "prices and token limits make one call too large to account for",
+      },
+    ]);
+  }
+  return configuration;
+};
+
+/** Built from the pricing fields alone, so it changes exactly when they do. */
+const derivePriceVersion = (configuration: ModelConfigurationInput): string =>
+  [
+    "price",
+    configuration.currency,
+    configuration.minorUnitScale,
+    configuration.inputPricePerMillionMinorUnits,
+    configuration.outputPricePerMillionMinorUnits,
+  ].join(":");
+
+/**
+ * Replace the whole wake configuration (WK-17). Existing accounts and
+ * reservations keep their own limits and prices, and stored pacing stays.
+ */
+export const configureModel = async (
+  ctx: WakeMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<ConfigureModelResult> => {
+  const updatedBy = await requireOperator(ctx, resolver);
+  requireSafeInteger(now, "now");
+  const input = validateConfiguration(rawArgs);
+  const priceVersion = derivePriceVersion(input);
+  const existing = await readModelConfiguration(ctx);
+  const document = {
+    ...input,
+    singletonKey: "wake" as const,
+    priceVersion,
+    ...(existing?.pacing === undefined ? {} : { pacing: existing.pacing }),
+    updatedAt: now,
+    updatedBy,
+  };
+  if (existing === null) {
+    await ctx.db.insert("modelConfiguration", document);
+    return { state: "created", priceVersion };
+  }
+  await ctx.db.replace("modelConfiguration", existing._id, document);
+  return { state: "updated", priceVersion };
+};
+
+/** Set the standing pause as an admin (WK-14). It needs no configuration. */
+export const setAdminModelPause = async (
+  ctx: WakeMutationCtx,
+  resolver: IdentityResolver,
+  paused: unknown,
+  now: number,
+): Promise<{ globalPaused: boolean }> => {
+  const updatedBy = await requireOperator(ctx, resolver);
+  if (typeof paused !== "boolean") {
+    throw new WakeModelError(
+      "invalid_wake_model_field",
+      "paused must be true or false",
+    );
+  }
+  await setGlobalModelPause(ctx, paused, updatedBy, now);
+  return { globalPaused: paused };
+};
