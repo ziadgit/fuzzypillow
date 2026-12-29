@@ -105,9 +105,25 @@ const parseFieldRules = (lines) => {
   return rules.map(({ label, text }) => parseRule(label, text));
 };
 
+// The names the detection guide allows for Convex features.
+const parseFeatures = (lines) => {
+  const start = lines.indexOf("| Evidence | Log as |");
+  requireThat(start >= 0, "has no detection table");
+  const features = [];
+  for (const line of lines.slice(start + 2)) {
+    if (line.trim() === "") break;
+    const names = /^\| .+ \| ([^|;]+)(?:;[^|]*)? \|$/.exec(line)?.[1];
+    requireThat(names, `has a malformed detection row "${line}"`);
+    features.push(...names.split(", "));
+  }
+  requireThat(features.length > 0, "lists no Convex features");
+  return [...new Set(features)];
+};
+
 export const parseLogFormat = (text) => {
   const { title, labels, sections } = parseTemplate(sectionLines(text, "Header format"));
   const fields = parseFieldRules(sectionLines(text, "Field rules"));
+  const features = parseFeatures(sectionLines(text, "Convex detection guide"));
   requireThat(isUnique(labels), "repeats a header label");
   requireThat(
     labels.join("\n") === fields.map(({ label }) => label).join("\n"),
@@ -117,7 +133,7 @@ export const parseLogFormat = (text) => {
     text.replace(/\s+/g, " "),
   )?.[1];
   requireThat(cutoff, "has no event cutoff date");
-  return { title, fields, sections, cutoff };
+  return { title, fields, sections, features, cutoff };
 };
 
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");

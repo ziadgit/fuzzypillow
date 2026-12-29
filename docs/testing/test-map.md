@@ -205,9 +205,9 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 1 | Readiness states | — | — | — | FP-046 |
 | 2 | Partner evidence | — | — | — | FP-043c, FP-044 |
 | 3 | Readiness record validator | `test/build-break-contract.test.mjs` | D-CNT | `npm test` | FP-046 |
-| 4 | Build log format | — | — | — | FP-043b |
+| 4 | Build log format | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
 | 5 | Build log updates | — | — | — | FP-043d, FP-052b |
-| 6 | Public redaction | — | — | — | FP-043b |
+| 6 | Public redaction | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
 | 7 | Repository and secret checks | `test/foundation.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
 | 8 | Privacy and terms | — | — | — | FP-045 |
 | 9 | Production check composition | `test/foundation.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |

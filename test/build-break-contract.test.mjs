@@ -57,6 +57,13 @@ const logFormat = `# Format
 - **Started:** Use the first commit time. Write UTC ISO
   8601.
 
+## Convex detection guide
+
+| Evidence | Log as |
+|---|---|
+| \`defineSchema\` | schema, tables |
+| \`gateway(\` in an action | Gateway; its argument is the model id |
+
 ## Backfill
 
 - Put all work from before 2030-01-02, the first day of Build Break, in one
@@ -130,6 +137,7 @@ test("every rule comes from the reference text", () => {
   const parsed = parseLogFormat(logFormat);
   assert.equal(parsed.title, "Sample log");
   assert.equal(parsed.cutoff, "2030-01-02");
+  assert.deepEqual(parsed.features, ["schema", "tables", "Gateway"]);
   assert.deepEqual(parsed.fields.map(({ values }) => values), [
     ["Build Break"],
     ["not deployed"],
@@ -206,6 +214,8 @@ test("a reference that no longer parses is a blocker, not an empty catalog", asy
     [logFormatPath, logFormat.replace("- **Auth:** none", "- Auth: none"), /malformed header line/],
     [logFormatPath, logFormat.replace("- **Auth:** none\n", ""), /do not match its header labels/],
     [logFormatPath, logFormat.replace("## Field rules", "## Fields"), /exactly one "Field rules"/],
+    [logFormatPath, logFormat.replace("| Evidence |", "| Proof |"), /no detection table/],
+    [logFormatPath, logFormat.replace("| schema, tables |", "|"), /malformed detection row/],
     [logFormatPath, logFormat.replace("before 2030-01-02", "before the event"), /no event cutoff/],
   ];
   for (const [file, text, expected] of cases) {
