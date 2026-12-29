@@ -153,10 +153,21 @@ const signedIn = (subjectId, accountState = "active") => async () =>
 const claim = (
   t,
   agentId,
-  { requestKey = "wake", resolver = signedIn(owner), now = NOW } = {},
+  {
+    requestKey = "wake",
+    resolver = signedIn(owner),
+    now = NOW,
+    providerReady = true,
+  } = {},
 ) =>
   t.mutation((ctx) =>
-    claimOwnerWake(ctx, resolver, { agentId, requestKey }, now),
+    claimOwnerWake(
+      ctx,
+      resolver,
+      { agentId, requestKey },
+      now,
+      providerReady,
+    ),
   );
 const readAgent = (t, agentId) => t.run((ctx) => ctx.db.get("agents", agentId));
 const readRun = (t, runId) => t.run((ctx) => ctx.db.get("agentRuns", runId));
@@ -343,6 +354,15 @@ test("gate 4 denies missing or inconsistent configuration, ahead of an open run"
     await insertRun(t, agentId, { state: "calling", actionCount: 0 });
     await assertDenied(t, agentId, "configuration_missing");
   }
+
+  const noProvider = await setup();
+  await insertRun(noProvider.t, noProvider.agentId, {
+    state: "calling",
+    actionCount: 0,
+  });
+  await assertDenied(noProvider.t, noProvider.agentId, "configuration_missing", {
+    providerReady: false,
+  });
 
   const mismatch = await setup({ configuration: { currency: "eur" } });
   await exhaustBudget(mismatch.t);

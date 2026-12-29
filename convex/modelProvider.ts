@@ -26,6 +26,9 @@ export type ModelProvider = {
   generateOnce(request: ProviderRequest): Promise<ProviderOutcome>;
 };
 
+/** Undefined until a live transport exists, so every published wake is denied. */
+export const readLiveModelProvider = (): ModelProvider | undefined => undefined;
+
 /**
  * What a vendor transport observed. Report `rejected_before_execution` only when
  * the provider proves that nothing ran or was priced.

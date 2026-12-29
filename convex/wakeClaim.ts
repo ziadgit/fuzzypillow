@@ -205,13 +205,15 @@ const hasReachedDailyLimit = async (
 /**
  * Claim one owner wake (WK-01): run gates 1 to 8 in order, then write one
  * `claimed` run. It reserves nothing and builds no prompt. An over-bound shelf
- * throws `shelf_scan_exceeded` and records nothing.
+ * throws `shelf_scan_exceeded` and records nothing. Without a provider to call,
+ * gate 4 denies the wake as `configuration_missing`.
  */
 export const claimOwnerWake = async (
   ctx: WakeMutationCtx,
   resolver: IdentityResolver,
   args: { agentId: string; requestKey: string },
   now: number,
+  providerReady: boolean,
 ): Promise<OwnerWakeClaimResult> => {
   requireSafeInteger(now, "now");
   const reader = await requireReader(ctx, resolver);
@@ -281,6 +283,7 @@ export const claimOwnerWake = async (
   const dailyLimit = await readDailyActionLimit(ctx, agent);
   const dayKey = periodKey("utc_day", now);
   if (
+    !providerReady ||
     (budget.outcome === "blocked" &&
       budget.reason === "configuration_missing") ||
     dailyLimit === undefined ||

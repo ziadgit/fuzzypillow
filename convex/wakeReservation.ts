@@ -30,7 +30,8 @@ export type ClaimedRunReservationResult =
     }
   | { outcome: "not_claimed"; state: Exclude<AgentRun["state"], "claimed"> };
 
-const assembleRunPrompt = async (
+/** Rebuild a run's prompt from its stored payload and candidates. */
+export const assembleRunPrompt = async (
   ctx: WakeQueryCtx,
   run: AgentRun,
   maxInputTokensPerCall: number,

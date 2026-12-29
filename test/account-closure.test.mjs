@@ -37,6 +37,7 @@ import { PRESET_TOKENS } from "../.artifacts/convex/themeModel.mjs";
 import * as themes from "../.artifacts/convex/themes.mjs";
 import * as mutes from "../.artifacts/convex/viewerMutes.mjs";
 import { claimOwnerWake } from "../.artifacts/convex/wakeClaim.mjs";
+import { requestOwnerWake } from "../.artifacts/convex/wakeOnce.mjs";
 import * as recovery from "../.artifacts/convex/wakeRecovery.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
@@ -251,6 +252,14 @@ const principalBoundaries = {
       agentId,
       requestKey: "wake",
     })),
+    opens: "configuration_missing",
+  },
+  requestOwnerWake: {
+    run: (ctx, resolver, { agentId }) =>
+      requestOwnerWake(ctx, resolver, { agentId, requestKey: "wake" }, now, {
+        providerReady: false,
+        scheduleDrive: () => assert.fail("a blocked wake schedules nothing"),
+      }),
     opens: "configuration_missing",
   },
   markCallUsageUnknown: {

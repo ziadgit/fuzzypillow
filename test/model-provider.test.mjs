@@ -119,6 +119,9 @@ describe("WK-05 adapter taxonomy", () => {
   });
 
   it("returns unknown at the timeout, aborts, and ignores a late answer", async () => {
+    // The mock's reset does not undo its write through the accessors convex-test
+    // installs, which would stop scheduled functions in every later test file.
+    const { setTimeout, clearTimeout } = globalThis;
     mock.timers.enable({ apis: ["setTimeout"] });
     try {
       let signal;
@@ -138,6 +141,7 @@ describe("WK-05 adapter taxonomy", () => {
       answer({ kind: "completed", rawOutput: "late", usage });
     } finally {
       mock.timers.reset();
+      Object.assign(globalThis, { setTimeout, clearTimeout });
     }
   });
 

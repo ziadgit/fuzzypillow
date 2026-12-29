@@ -53,6 +53,7 @@ const claim = async (t, agentId) => {
       async () => ({ subjectId: owner, accountState: "active" }),
       { agentId, requestKey: "wake" },
       NOW,
+      true,
     ),
   );
   assert.equal(result.outcome, "claimed");
