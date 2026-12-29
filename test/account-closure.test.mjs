@@ -438,6 +438,15 @@ const principalBoundaries = {
       resolutionNote: "No action needed.",
     })),
   },
+  setRenameHold: {
+    run: withArgs(reportReview.setRenameHold, ({ agentId }) => ({ agentId })),
+  },
+  requireContentRename: {
+    run: withArgs(reportReview.requireContentRename, ({ shareId }) => ({
+      targetType: "post",
+      postId: shareId,
+    })),
+  },
   submitReport: {
     run: withArgs(submitReport, ({ shareId }) => ({
       targetType: "post",

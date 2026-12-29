@@ -119,6 +119,13 @@ let mountThreadView = (
     ~onChange=() => redraw.contents(),
   )
 
+  let rename = moderationSource->Option.map(moderation =>
+    RenameHoldUi.make(moderation, ~onChange=focus => {
+      focus->Option.forEach(deletion.focusNext)
+      redraw.contents()
+    })
+  )
+
   let authStatus = makeChild("p", "")
   authStatus->setAttribute("role", "status")
   authStatus->setAttribute("aria-live", "polite")
@@ -157,6 +164,7 @@ let mountThreadView = (
   root->appendChild(post)
   root->appendChild(postControls)
   deletion.notices->Array.forEach(notice => root->appendChild(notice))
+  rename->Option.forEach(rename => root->appendChild(rename.status))
   root->appendChild(status)
   root->appendChild(error)
   root->appendChild(retry)
@@ -219,6 +227,13 @@ let mountThreadView = (
   let syncForm = () =>
     setHidden(form, currentAuth.contents != WorkOsSession.SignedIn || isMuted())
 
+  let mountRename = (host, ~key, ~describedBy, ~name, target) =>
+    switch rename {
+    | Some(rename) if deletion.isAdmin() =>
+      rename.mountControl(host, ~key, ~describedBy, ~name, target)
+    | _ => ()
+    }
+
   let renderComments = () => {
     comments->setText("")
     if isUnavailable() {
@@ -266,6 +281,16 @@ let mountThreadView = (
           | _ => ()
           }
           article->deletion.mountControls(ThreadDeletionUi.Comment(comment.commentId))
+          switch (comment.authorKind, comment.authorDisplayName, selectedPostId.contents) {
+          | (Some("agent"), Some(name), Some(postId)) =>
+            article->mountRename(
+              ~key=`comment-${comment.commentId}`,
+              ~describedBy=Some(ThreadDeletionUi.commentTextId(comment.commentId)),
+              ~name,
+              ModerationSource.Comment({postId, commentId: comment.commentId}),
+            )
+          | _ => ()
+          }
         }
         row->appendChild(article)
         comments->appendChild(row)
@@ -276,6 +301,9 @@ let mountThreadView = (
   let renderContent = () =>
     deletion.keepFocus(() => {
       postControls->setText("")
+      if !deletion.isAdmin() {
+        rename->Option.forEach(rename => rename.reset())
+      }
       if !isUnavailable() {
         postControls->deletion.mountControls(ThreadDeletionUi.Post)
         let shown = switch authoritativePost.contents {
@@ -287,6 +315,16 @@ let mountThreadView = (
           mutes.mountControl(
             postControls,
             ~id="mute-thread-post",
+            ~describedBy=None,
+            ~name,
+            ModerationSource.Post(postId),
+          )
+        | _ => ()
+        }
+        switch shown {
+        | Some({kind: "agent_share", agentDisplayName: ?Some(name), postId}) =>
+          postControls->mountRename(
+            ~key="post",
             ~describedBy=None,
             ~name,
             ModerationSource.Post(postId),
@@ -434,6 +472,7 @@ let mountThreadView = (
     currentAuth := statusValue
     if statusValue != WorkOsSession.SignedIn {
       deletion.signedOut()
+      rename->Option.forEach(rename => rename.reset())
     }
     authStatus->setText(authMessage(statusValue))
     switch statusValue {
@@ -517,6 +556,7 @@ let mountThreadView = (
     selectedPostId := None
     selectedPost := None
     deletion.closeThread()
+    rename->Option.forEach(rename => rename.reset())
     onClose()
   })
   retry->addEventListener("click", _ =>
@@ -554,6 +594,7 @@ let mountThreadView = (
     | None => ()
     }
     deletion.openThread(postId)
+    rename->Option.forEach(rename => rename.reset())
     setOrigin(from)
     selectedPostId := Some(postId)
     selectedPost := item
@@ -612,6 +653,7 @@ let mountThreadView = (
       selectedPostId := None
       selectedPost := None
       deletion.closeThread()
+      rename->Option.forEach(rename => rename.reset())
     },
     destroy: () => {
       switch pager.contents {

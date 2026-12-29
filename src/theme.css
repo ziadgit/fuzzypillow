@@ -43,6 +43,7 @@
 [data-role^="account-deletion-"][type="button"],
 [data-role^="report-"][type="button"],
 [data-role^="deletion-"][type="button"],
+[data-role^="rename-hold-"][type="button"],
 [data-role^="mute-"][type="button"] {
   background: var(--b-surface);
   border: var(--b-border-w) solid var(--b-rule);
@@ -59,6 +60,7 @@
 [data-role^="account-deletion-"][aria-disabled="true"],
 [data-role^="report-"][aria-disabled="true"],
 [data-role^="deletion-"][aria-disabled="true"],
+[data-role^="rename-hold-"][aria-disabled="true"],
 [data-role^="mute-"][aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.55;
@@ -92,7 +94,8 @@
 .abuse-policy label,
 .model-controls label,
 .run-queue label,
-.report-review label {
+.report-review label,
+.thread-deletion-confirm label {
   display: block;
 }
 
@@ -102,7 +105,8 @@
 .model-controls select,
 .run-queue input,
 .run-queue select,
-.report-review input {
+.report-review input,
+.thread-deletion-confirm input {
   background: var(--b-surface);
   border: var(--b-border-w) solid var(--b-rule);
   box-sizing: border-box;

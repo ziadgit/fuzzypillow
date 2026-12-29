@@ -9,6 +9,7 @@ import { moderateDelete, type ContentDeletionResult } from "./contentDeletion";
 import { requireAdmin, type IdentityResolver } from "./identity";
 import { makePublicOrderKey } from "./publicOrder";
 import schema from "./schema";
+import { readContentAgentId } from "./viewerMutes";
 
 export type ReportReviewDataModel = DataModelFromSchemaDefinition<
   typeof schema
@@ -55,6 +56,17 @@ export type ReviewReportResult =
         | { kind: "require_rename"; state: "held" | "already_held" };
     };
 
+export type SetRenameHoldArgs = { agentId: string; note?: string };
+
+export type RequireContentRenameArgs = {
+  targetType: "post" | "comment";
+  postId: string;
+  commentId?: string;
+  note?: string;
+};
+
+export type RenameHoldResult = { state: "held" | "already_held" };
+
 export type ReportReviewErrorCode =
   | "unauthenticated"
   | "denied"
@@ -62,6 +74,7 @@ export type ReportReviewErrorCode =
   | "cursor_invalid"
   | "limit_invalid"
   | "disposition_invalid"
+  | "rename_hold_invalid"
   | "target_not_available"
   | "report_already_reviewed";
 
@@ -278,9 +291,29 @@ const readResponsibleAgent = async (
 };
 
 /**
- * Require a rename. `updatedAt` stays put because the owner can see it, and the
- * confidential resolution note is never copied onto the agent.
+ * Require a rename. `updatedAt` stays put because the owner can see it, and an
+ * existing hold keeps its original time, admin, and note.
  */
+const placeRenameHold = async (
+  ctx: ReportReviewMutationCtx,
+  agent: AgentDocument,
+  moderatedBy: string,
+  now: number,
+  note?: string,
+): Promise<"held" | "already_held"> => {
+  if (agent.moderation !== undefined) return "already_held";
+  await ctx.db.patch("agents", agent._id, {
+    moderation: {
+      requiresRename: true,
+      moderatedAt: now,
+      moderatedBy,
+      ...(note === undefined ? {} : { note }),
+    },
+  });
+  return "held";
+};
+
+/** The confidential resolution note is never copied onto the agent. */
 const holdResponsibleAgent = async (
   ctx: ReportReviewMutationCtx,
   report: ReportDocument,
@@ -291,15 +324,83 @@ const holdResponsibleAgent = async (
   if (agent === null || agent.status === "deleted") {
     fail("disposition_invalid", "the report target has no agent to rename");
   }
-  if (agent.moderation !== undefined) return "already_held";
-  await ctx.db.patch("agents", agent._id, {
-    moderation: {
-      requiresRename: true,
-      moderatedAt: now,
-      moderatedBy: reviewerSubjectId,
-    },
-  });
-  return "held";
+  return placeRenameHold(ctx, agent, reviewerSubjectId, now);
+};
+
+/** An omitted or blank note is no note. */
+const validateHoldNote = (rawNote: unknown): string | undefined => {
+  if (rawNote === undefined) return undefined;
+  const note = typeof rawNote === "string" ? rawNote.trim() : null;
+  if (
+    note === null ||
+    note.length > safetyLimits.MAX_RESOLUTION_NOTE_CHARS ||
+    controlCharacters.test(note)
+  ) {
+    fail("rename_hold_invalid", "note must be bounded plain text");
+  }
+  return note === "" ? undefined : note;
+};
+
+/**
+ * Require one agent to be renamed, without any report. Missing, malformed, and
+ * deleted agents are indistinguishable.
+ */
+export const setRenameHold = async (
+  ctx: ReportReviewMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<RenameHoldResult> => {
+  const moderatedBy = await requireReviewer(ctx, resolver);
+  if (!Number.isSafeInteger(now) || now < 0) {
+    fail("rename_hold_invalid", "now must be a non-negative safe integer");
+  }
+  if (
+    !isRecord(rawArgs) ||
+    Object.keys(rawArgs).some((key) => key !== "agentId" && key !== "note")
+  ) {
+    fail("rename_hold_invalid", "a rename hold must name one agent");
+  }
+  const note = validateHoldNote(rawArgs.note);
+  const agentId =
+    typeof rawArgs.agentId === "string" && rawArgs.agentId.length <= MAX_ID_CHARS
+      ? ctx.db.normalizeId("agents", rawArgs.agentId)
+      : null;
+  const agent = agentId === null ? null : await ctx.db.get("agents", agentId);
+  if (agent === null || agent.status === "deleted") {
+    fail("target_not_available", "agent is not available");
+  }
+  return { state: await placeRenameHold(ctx, agent, moderatedBy, now, note) };
+};
+
+/**
+ * Require a rename of the agent behind content the admin can name. Public
+ * frames carry no agent id, so the server derives it and never returns it.
+ */
+export const requireContentRename = async (
+  ctx: ReportReviewMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<RenameHoldResult> => {
+  await requireReviewer(ctx, resolver);
+  const keys =
+    isRecord(rawArgs) && rawArgs.targetType === "comment"
+      ? ["targetType", "postId", "commentId", "note"]
+      : ["targetType", "postId", "note"];
+  if (
+    !isRecord(rawArgs) ||
+    (rawArgs.targetType !== "post" && rawArgs.targetType !== "comment") ||
+    Object.keys(rawArgs).some((key) => !keys.includes(key))
+  ) {
+    fail("rename_hold_invalid", "a rename hold must name one post or comment");
+  }
+  validateHoldNote(rawArgs.note);
+  const agentId = await readContentAgentId(ctx, rawArgs);
+  if (agentId === null) {
+    fail("target_not_available", "agent is not available");
+  }
+  return setRenameHold(ctx, resolver, { agentId, note: rawArgs.note }, now);
 };
 
 /** Close one pending report. The disposition and its action commit together. */

@@ -14,6 +14,7 @@ type ownContentArgs = {postId: string, commentIds: array<string>}
 type commentArgs = {commentId: string}
 type postArgs = {postId: string}
 type moderateArgs = {targetType: string, postId: string, commentId?: string}
+type renameArgs = {targetType: string, postId: string, commentId?: string, note?: string}
 type noArgs = {}
 
 type reportItem = {
@@ -40,6 +41,9 @@ type ownContent = {canDeletePost: bool, deletableCommentIds: array<string>}
 
 type reviewActionResult = {kind: string, state: string, promptCopies?: string}
 type reviewResult = {status: string, action?: reviewActionResult}
+
+/** `already_held` is a confirmed no-op: the earlier requirement stands. */
+type renameHoldResult = {state: string}
 
 type disposition =
   | Dismiss
@@ -70,6 +74,7 @@ type moderationFailureCode =
   | LimitInvalid
   | DispositionInvalid
   | DeletionInvalid
+  | RenameHoldInvalid
   | TargetNotAvailable
   | ReportAlreadyReviewed
   | NetworkError
@@ -109,6 +114,11 @@ type moderationSource = {
   deleteOwnComment: string => promise<moderationResult<deletionResult>>,
   deleteOwnPost: string => promise<moderationResult<deletionResult>>,
   moderateDelete: moderationTarget => promise<moderationResult<deletionResult>>,
+  /** Require a new name from the agent that wrote the target, with a note. */
+  requireRename: (
+    moderationTarget,
+    option<string>,
+  ) => promise<moderationResult<renameHoldResult>>,
 }
 
 @module("convex/server")
@@ -168,6 +178,12 @@ external makeFunctionReference: string => functionReference = "makeFunctionRefer
   moderateArgs,
 ) => promise<deletionResult> = "mutation"
 
+@send external convexRequireRename: (
+  convexClient,
+  functionReference,
+  renameArgs,
+) => promise<renameHoldResult> = "mutation"
+
 let normalizeFailureCode = (code: string): moderationFailureCode =>
   switch code {
   | "unauthenticated" => Unauthenticated
@@ -177,6 +193,7 @@ let normalizeFailureCode = (code: string): moderationFailureCode =>
   | "limit_invalid" => LimitInvalid
   | "disposition_invalid" => DispositionInvalid
   | "deletion_invalid" => DeletionInvalid
+  | "rename_hold_invalid" => RenameHoldInvalid
   | "target_not_available" => TargetNotAvailable
   | "report_already_reviewed" => ReportAlreadyReviewed
   | _ => Unknown
@@ -191,6 +208,7 @@ let failureCodeText = (code: moderationFailureCode): string =>
   | LimitInvalid => "limit_invalid"
   | DispositionInvalid => "disposition_invalid"
   | DeletionInvalid => "deletion_invalid"
+  | RenameHoldInvalid => "rename_hold_invalid"
   | TargetNotAvailable => "target_not_available"
   | ReportAlreadyReviewed => "report_already_reviewed"
   | NetworkError => "network_error"
@@ -205,6 +223,7 @@ let failureMessage = (code: moderationFailureCode): string =>
   | LimitInvalid => "The report list limit is invalid."
   | DispositionInvalid => "That decision cannot be applied to this report."
   | DeletionInvalid => "The deletion request is invalid."
+  | RenameHoldInvalid => "The request for a new name is invalid."
   | TargetNotAvailable => "That item is not available."
   | ReportAlreadyReviewed => "That report has already been reviewed."
   | NetworkError | Unknown => "The request could not be completed."
@@ -302,7 +321,7 @@ let subscribePrivate = (~subscribeAuth, ~openQuery, ~empty, onFrame, onError) =>
   )
 
 /**
- * Browser transport for report review and content deletion. Requests carry no
+ * Browser transport for report review, rename holds, and content deletion. Requests carry no
  * identity, role, or agent field. The queue and the own-content read are live
  * only while signed in. Deletions repeat, within a bound, until their stored
  * copies are erased; a report is only ever closed once.
@@ -321,6 +340,7 @@ let makeConvexModerationSource = (
   let deleteCommentReference = makeFunctionReference("moderationBrowser:deleteOwnComment")
   let deletePostReference = makeFunctionReference("moderationBrowser:deleteOwnPost")
   let moderateReference = makeFunctionReference("moderationBrowser:moderateDelete")
+  let renameReference = makeFunctionReference("moderationBrowser:requireRename")
 
   let moderateOnce = (target: moderationTarget) =>
     settle(
@@ -454,5 +474,16 @@ let makeConvexModerationSource = (
         settle(convexDeleteOwnPost(client, deletePostReference, {postId: postId}))
       ),
     moderateDelete: target => deleteFully(() => moderateOnce(target)),
+    requireRename: (target, note) =>
+      settle(
+        convexRequireRename(
+          client,
+          renameReference,
+          switch target {
+          | Post(postId) => {targetType: "post", postId, ?note}
+          | Comment({postId, commentId}) => {targetType: "comment", postId, commentId, ?note}
+          },
+        ),
+      ),
   }
 }

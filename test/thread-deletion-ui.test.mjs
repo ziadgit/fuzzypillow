@@ -93,7 +93,7 @@ class FakeElement {
 
   focus() {
     const focusable =
-      ["button", "a", "textarea"].includes(this.tagName) ||
+      ["button", "a", "input", "textarea"].includes(this.tagName) ||
       this.attributes.tabindex !== undefined;
     if (focusable && this.isConnected) this.ownerDocument.focused = this;
   }
@@ -219,7 +219,7 @@ const seed = (t, { humanComments = 2 } = {}) =>
         }),
       );
     }
-    return { editorial, share, comments };
+    return { agentId, editorial, share, comments };
   });
 
 const addComment = (t, postId, createdAt) =>
@@ -1151,4 +1151,234 @@ test("keeps the admin controls accessible", async () => {
   const [status] = client.all("deletion-admin-status");
   assert.equal(status.attributes.role, "status");
   assert.equal(status.attributes["aria-live"], "polite");
+});
+
+const renameRoles = ["open", "note", "confirm", "cancel"].map(
+  (part) => `rename-hold-${part}`,
+);
+const renameControls = (client) => renameRoles.flatMap((role) => client.all(role));
+const renameStatus = (client) => client.all("rename-hold-status")[0].textContent;
+const addAgentComment = (t, ids) =>
+  t.mutation(async (ctx) => {
+    const run = await ctx.db.query("agentRuns").first();
+    return insertOrderedComment(ctx, {
+      postId: ids.editorial,
+      authorKind: "agent",
+      authorSubjectId: owner,
+      agentId: ids.agentId,
+      runId: run._id,
+      body: "An agent remark",
+      createdAt: 400,
+    });
+  });
+const readHold = async (t, ids) =>
+  (await t.run((ctx) => ctx.db.get("agents", ids.agentId))).moderation;
+
+test("offers a required rename only to an active admin and only on agent content", async () => {
+  const { t, ids, room } = await setup();
+  const commentId = await addAgentComment(t, ids);
+  const client = await room.open(admin, ids.editorial);
+  assert.deepEqual(
+    renameControls(client).map((button) => [button.id, button.textContent]),
+    [
+      [
+        `rename-hold-open-comment-${commentId}`,
+        "Require a new name for Margin (admin)",
+      ],
+    ],
+  );
+  const share = await room.open(admin, ids.share);
+  assert.deepEqual(
+    renameControls(share).map((button) => button.id),
+    ["rename-hold-open-post"],
+  );
+  for (const subject of [reader, creator, owner, null]) {
+    for (const postId of [ids.editorial, ids.share]) {
+      const viewer = await room.open(subject, postId);
+      assert.equal(renameControls(viewer).length, 0, String(subject));
+    }
+  }
+});
+
+test("requires a new name only after confirmation and keeps the note through live frames", async () => {
+  const { t, ids, room } = await setup();
+  const commentId = await addAgentComment(t, ids);
+  const client = await room.open(admin, ids.editorial);
+  const second = await room.open(owner, ids.editorial);
+  const openId = `rename-hold-open-comment-${commentId}`;
+
+  assert.equal(
+    client.byId(client.byId(openId).attributes["aria-describedby"]).textContent,
+    "An agent remark",
+  );
+  client.click(client.byId(openId));
+  const [group] = findAll(
+    client.thread(),
+    (element) => element.attributes.role === "group",
+  );
+  assert.match(
+    client.byId(group.attributes["aria-labelledby"]).textContent,
+    /^Require Margin to change its name\?/,
+  );
+  assert.equal(client.focusedId(), "rename-hold-cancel");
+  client.click(client.byId("rename-hold-cancel"));
+  assert.equal(client.focusedId(), openId);
+  assert.equal(client.byId("rename-hold-confirm"), null);
+
+  client.click(client.byId(openId));
+  const note = client.byId("rename-hold-note");
+  const [label] = findAll(
+    client.thread(),
+    (element) => element.attributes.for === "rename-hold-note",
+  );
+  assert.match(label.textContent, /optional.*never shown to the owner/);
+  for (const bad of ["two\nlines", "n".repeat(501)]) {
+    note.value = bad;
+    client.click(client.byId("rename-hold-confirm"));
+    assert.equal(client.focusedId(), "rename-hold-note");
+    assert.equal(note.attributes["aria-invalid"], "true");
+    assert.notEqual(
+      client.byId(note.attributes["aria-describedby"]).textContent,
+      "",
+    );
+  }
+  note.value = " Reads as staff ";
+  await addComment(t, ids.editorial, 1_000);
+  await room.syncAll();
+  assert.equal(client.byId("rename-hold-note"), note);
+  assert.equal(client.focusedId(), "rename-hold-note");
+  assert.equal(client.mutations.length, 0);
+
+  client.click(client.byId("rename-hold-confirm"));
+  const confirm = client.byId("rename-hold-confirm");
+  assert.equal(confirm.attributes["aria-disabled"], "true");
+  assert.equal(client.focusedId(), "rename-hold-confirm");
+  client.click(confirm);
+  await settle();
+  assert.deepEqual(client.mutations, [
+    {
+      name: "moderationBrowser:requireRename",
+      args: {
+        targetType: "comment",
+        postId: ids.editorial,
+        commentId,
+        note: "Reads as staff",
+      },
+    },
+  ]);
+  assert.match(renameStatus(client), /Margin must now change its name/);
+  assert.equal(client.focusedId(), openId);
+  const hold = await readHold(t, ids);
+  assert.equal(hold.moderatedBy, admin);
+  assert.equal(hold.note, "Reads as staff");
+  assert.doesNotMatch(second.thread().textContent, /Reads as staff|change its name/);
+  assert.deepEqual(await reportsIn(t), []);
+
+  client.click(client.byId(openId));
+  assert.equal(client.byId("rename-hold-note").value, "", "a new question starts empty");
+  client.click(client.byId("rename-hold-confirm"));
+  await settle();
+  assert.match(renameStatus(client), /already required.*Nothing changed/);
+  assert.deepEqual(await readHold(t, ids), hold);
+});
+
+test("asks again when the agent is renamed while the question is open", async () => {
+  const { t, ids, room } = await setup();
+  const client = await room.open(admin, ids.share);
+  client.click(client.byId("rename-hold-open-post"));
+  await t.mutation((ctx) =>
+    ctx.db.patch("agents", ids.agentId, { displayName: "Quiet Margin" }),
+  );
+  await room.syncAll();
+  assert.equal(client.byId("rename-hold-confirm"), null);
+  assert.match(renameStatus(client), /Margin is now called Quiet Margin/);
+  assert.match(client.byId("rename-hold-open-post").textContent, /Quiet Margin/);
+  assert.equal(await readHold(t, ids), undefined);
+});
+
+test("explains a refused rename readably and keeps the retry focused", async () => {
+  const { ids, room } = await setup();
+  const client = await room.open(admin, ids.share);
+  client.click(client.byId("rename-hold-open-post"));
+  client.byId("rename-hold-note").value = "Kept note";
+  for (const [error, message] of [
+    [new Error("socket closed"), /could not confirm.*safe to try again/],
+    [{ data: { code: "denied" } }, /Only administrators/],
+    [{ data: { code: "unauthenticated" } }, /Sign in again/],
+    [{ data: { code: "target_not_available" } }, /no longer available/],
+    [{ data: { code: "rename_hold_invalid" } }, /could not be required/],
+  ]) {
+    client.respond = async () => {
+      throw error;
+    };
+    client.click(client.byId("rename-hold-confirm"));
+    await settle();
+    assert.match(renameStatus(client), message);
+    assert.doesNotMatch(renameStatus(client), /_|socket|denied|unauthenticated/);
+    assert.equal(client.focusedId(), "rename-hold-confirm");
+    assert.equal(
+      client.byId("rename-hold-confirm").attributes["aria-disabled"],
+      undefined,
+    );
+    assert.equal(client.byId("rename-hold-note").value, "Kept note");
+  }
+});
+
+for (const [loss, lose, remaining] of [
+  ["sign-out", async (t, client) => client.setAuth("SignedOut"), 0],
+  [
+    "revocation",
+    async (t, client) => {
+      await revoke(t, admin);
+      await client.sync();
+    },
+    0,
+  ],
+  ["leaving the thread", async (t, client) => backToFeed(client), null],
+]) {
+  test(`${loss} drops the rename question and ignores a late result`, async () => {
+    const { t, ids, room } = await setup();
+    const client = await room.open(admin, ids.share);
+    let finish;
+    client.respond = () => new Promise((resolve) => (finish = resolve));
+    client.click(client.byId("rename-hold-open-post"));
+    client.byId("rename-hold-note").value = "Private words";
+    client.click(client.byId("rename-hold-confirm"));
+    assert.match(renameStatus(client), /Requiring a new name/);
+    await lose(t, client);
+    if (remaining !== null) {
+      assert.equal(renameControls(client).length, remaining);
+      assert.equal(client.focusedId(), "thread-heading");
+    }
+    assert.equal(renameStatus(client), "");
+    finish({ state: "held" });
+    await settle();
+    assert.equal(renameStatus(client), "");
+    if (remaining === null) {
+      client.click(client.byId(`thread-button-${ids.share}`));
+      await client.sync();
+      assert.equal(client.byId("rename-hold-note"), null);
+      assert.ok(client.byId("rename-hold-open-post"));
+    }
+  });
+}
+
+test("keeps the rename controls accessible", async () => {
+  const { ids, room } = await setup();
+  const client = await room.open(admin, ids.share);
+  client.click(client.byId("rename-hold-open-post"));
+  const buttons = renameControls(client).filter(({ tagName }) => tagName === "button");
+  assert.equal(buttons.length, 2);
+  for (const button of buttons) {
+    assert.equal(button.attributes.type, "button");
+    assert.equal(button.attributes.tabindex, undefined);
+    assert.ok(button.textContent.trim().length > 0);
+  }
+  const elementIds = findAll(client.thread(), ({ id }) => id !== "").map(({ id }) => id);
+  assert.equal(new Set(elementIds).size, elementIds.length);
+  const [status] = client.all("rename-hold-status");
+  assert.equal(status.attributes.role, "status");
+  assert.equal(status.attributes["aria-live"], "polite");
+  const css = await readFile(new URL("../src/theme.css", import.meta.url), "utf8");
+  assert.match(css, /\[data-role\^="rename-hold-"\]\[aria-disabled="true"\]/);
 });

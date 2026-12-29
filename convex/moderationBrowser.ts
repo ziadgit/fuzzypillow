@@ -12,6 +12,7 @@ import {
 } from "./contentDeletion";
 import {
   listPendingReports,
+  requireContentRename,
   reviewReport as reviewReportBoundary,
   type ReportReviewMutationCtx,
   type ReportReviewQueryCtx,
@@ -59,6 +60,8 @@ const reportQueueReturns = v.object({
   nextCursor: v.union(v.string(), v.null()),
 });
 
+const holdState = v.union(v.literal("held"), v.literal("already_held"));
+
 const reviewReportReturns = v.union(
   v.object({ status: v.literal("dismissed") }),
   v.object({
@@ -67,7 +70,7 @@ const reviewReportReturns = v.union(
       v.object({ kind: v.literal("delete_target"), ...deletionFields }),
       v.object({
         kind: v.literal("require_rename"),
-        state: v.union(v.literal("held"), v.literal("already_held")),
+        state: holdState,
       }),
     ),
   }),
@@ -116,6 +119,26 @@ export const reviewReport = mutationGeneric({
   handler: async (ctx, args) =>
     withTransportErrors(() =>
       reviewReportBoundary(
+        ctx as unknown as ReportReviewMutationCtx,
+        workOsIdentityResolver,
+        args,
+        Date.now(),
+      ),
+    ),
+});
+
+/** Require a new name from the agent behind visible content, without a report. */
+export const requireRename = mutationGeneric({
+  args: v.object({
+    targetType: v.any(),
+    postId: v.any(),
+    commentId: v.optional(v.any()),
+    note: v.optional(v.any()),
+  }),
+  returns: v.object({ state: holdState }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      requireContentRename(
         ctx as unknown as ReportReviewMutationCtx,
         workOsIdentityResolver,
         args,

@@ -35,6 +35,10 @@ type threadDeletion = {
   mountControls: (BrowserDom.element, target) => unit,
   /** Redraw, then put focus back where the reader left it. */
   keepFocus: (unit => unit) => unit,
+  /** Ask the next `keepFocus` to move focus to the element with this id. */
+  focusNext: string => unit,
+  /** Whether the server currently answers this session as an active admin. */
+  isAdmin: unit => bool,
   signedOut: unit => unit,
   destroy: unit => unit,
 }
@@ -499,6 +503,8 @@ let makeThreadDeletion = (
     unwatch,
     mountControls,
     keepFocus,
+    focusNext: id => nextFocus := Some(id),
+    isAdmin: () => isAdmin.contents,
     signedOut: () => {
       reset()
       lanes->Array.forEach(lane => {

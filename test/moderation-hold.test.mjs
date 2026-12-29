@@ -12,6 +12,7 @@ import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import * as moderationBrowser from "../.artifacts/convex/moderationBrowser.mjs";
 import { listPublicFeed } from "../.artifacts/convex/publicFeed.mjs";
 import { insertOrderedContentReport } from "../.artifacts/convex/publicOrder.mjs";
+import { setRenameHold } from "../.artifacts/convex/reportReview.mjs";
 import { listPublicThread } from "../.artifacts/convex/publicThread.mjs";
 import {
   insertOrderedCandidateArticle,
@@ -493,4 +494,221 @@ test("keeps the rename denial readable across the browser transport", async () =
     (await source.updateAgent(agentId, profile("Quiet Margin"))).ok,
     true,
   );
+});
+
+const placeHold = (t, args, subjectId = admin, accountState = "active") =>
+  t.mutation((ctx) =>
+    setRenameHold(
+      ctx,
+      async () => (subjectId === null ? null : { subjectId, accountState }),
+      args,
+      2_000,
+    ),
+  );
+const requireRename = (t, args, subject = admin) =>
+  run(
+    subject === null ? t : as(t, subject),
+    "mutation",
+    "moderationBrowser:requireRename",
+    args,
+  );
+const maxNote = "n".repeat(safetyLimits.MAX_RESOLUTION_NOTE_CHARS);
+const badNotes = [`${maxNote}n`, "two\nlines", "hid\u200Bden", 7, null, {}];
+
+test("only an active admin can place a hold without a report", async () => {
+  const t = makeTest();
+  const { agentId, postId } = await setup(t);
+  await t.mutation((ctx) =>
+    ctx.db.insert("principalRoles", {
+      subjectId: "user_01recordedrevoked",
+      role: "admin",
+      state: "revoked",
+      grantSource: "admin_action",
+      grantedBy: admin,
+      createdAt: 1,
+      revokedAt: 2,
+      revokedBy: admin,
+    }),
+  );
+  const before = await snapshot(t);
+  for (const args of [{ agentId }, { agentId: "missing", note: 7 }, 7]) {
+    await expectCode(placeHold(t, args, null), "unauthenticated");
+    await expectCode(placeHold(t, args, admin, "inactive"), "account_inactive");
+    for (const subject of [owner, other, "user_01recordedrevoked"]) {
+      await expectCode(placeHold(t, args, subject), "denied");
+    }
+  }
+  const target = { targetType: "post", postId };
+  await expectCode(requireRename(t, target, null), "unauthenticated");
+  for (const subject of [owner, other, "user_01recordedrevoked"]) {
+    await expectCode(requireRename(t, target, subject), "denied");
+  }
+  assert.deepEqual(await snapshot(t), before);
+});
+
+test("rejects bad notes, shapes, and agents without writing", async () => {
+  const t = makeTest();
+  const { agentId, otherAgentId, postId, reportId } = await setup(t);
+  await t.mutation((ctx) =>
+    ctx.db.patch("agents", otherAgentId, { status: "deleted", deletedAt: 20 }),
+  );
+  const { humanId, deletedId, foreignPostId } = await t.mutation(async (ctx) => {
+    const { articleId } = await ctx.db.get("posts", postId);
+    const comment = (body) =>
+      insertOrderedComment(ctx, {
+        postId,
+        authorKind: "human",
+        authorSubjectId: other,
+        authorDisplayHandle: "bounded_reader",
+        body,
+        createdAt: 103,
+      });
+    const deletedId = await insertOrderedPost(ctx, {
+      articleId,
+      kind: "agent_share",
+      authorSubjectId: other,
+      agentId: otherAgentId,
+      reason: "A share from a deleted agent",
+      label: "AI",
+      createdAt: 104,
+      updatedAt: 104,
+    });
+    const foreignPostId = await insertOrderedPost(ctx, {
+      articleId,
+      kind: "editor_curated",
+      createdBySubjectId: admin,
+      label: "Editor-curated",
+      createdAt: 105,
+      updatedAt: 105,
+    });
+    return { humanId: await comment("A human comment"), deletedId, foreignPostId };
+  });
+  const { comments } = await snapshot(t);
+  const agentCommentId = comments.find((row) => row.authorKind === "agent")._id;
+  const before = await snapshot(t);
+
+  for (const note of badNotes) {
+    await expectCode(placeHold(t, { agentId, note }), "rename_hold_invalid");
+    await expectCode(
+      requireRename(t, { targetType: "post", postId, note }),
+      "rename_hold_invalid",
+    );
+  }
+  for (const args of [undefined, null, [], { agentId, requiresRename: false }]) {
+    await expectCode(placeHold(t, args), "rename_hold_invalid");
+  }
+  for (const args of [
+    { targetType: "agent", postId },
+    { targetType: "post", postId, commentId: agentCommentId },
+  ]) {
+    await expectCode(requireRename(t, args), "rename_hold_invalid");
+  }
+
+  const denials = [];
+  for (const bad of [undefined, 7, "", "missing", "x".repeat(200), reportId, otherAgentId]) {
+    const error = await expectCode(
+      placeHold(t, { agentId: bad }),
+      "target_not_available",
+    );
+    denials.push(error.data);
+  }
+  for (const denial of denials) assert.deepEqual(denial, denials[0]);
+  for (const args of [
+    { targetType: "post", postId: "missing" },
+    { targetType: "post", postId: 7 },
+    { targetType: "post", postId: deletedId },
+    { targetType: "post", postId: foreignPostId },
+    { targetType: "comment", postId },
+    { targetType: "comment", postId, commentId: humanId },
+    { targetType: "comment", postId: foreignPostId, commentId: agentCommentId },
+  ]) {
+    const error = await expectCode(requireRename(t, args), "target_not_available");
+    assert.deepEqual(error.data, denials[0]);
+  }
+  assert.deepEqual(await snapshot(t), before);
+});
+
+test("places one hold with an optional note and leaves a repeat unchanged", async () => {
+  for (const [note, stored] of [
+    [undefined, {}],
+    ["   ", {}],
+    ["  Reads as staff  ", { note: "Reads as staff" }],
+    [maxNote, { note: maxNote }],
+  ]) {
+    const t = makeTest();
+    const { agentId } = await setup(t);
+    const before = await snapshot(t);
+    const args = note === undefined ? { agentId } : { agentId, note };
+    assert.deepEqual(await placeHold(t, args), { state: "held" });
+    const after = await snapshot(t);
+    assert.deepEqual(after, {
+      ...before,
+      agents: before.agents.map((agent) =>
+        agent._id === agentId
+          ? {
+              ...agent,
+              moderation: {
+                requiresRename: true,
+                moderatedAt: 2_000,
+                moderatedBy: admin,
+                ...stored,
+              },
+            }
+          : agent,
+      ),
+    });
+    assert.deepEqual(await placeHold(t, { agentId, note: "Another note" }), {
+      state: "already_held",
+    });
+    assert.deepEqual(await snapshot(t), after);
+  }
+});
+
+test("holds the agent behind a post or comment and tells only its owner", async () => {
+  for (const targetType of ["post", "comment"]) {
+    const t = makeTest();
+    const { agentId, otherAgentId, postId, reportId } = await setup(t);
+    const [comment] = (await snapshot(t)).comments;
+    const target =
+      targetType === "post"
+        ? { targetType, postId }
+        : { targetType, postId, commentId: comment._id };
+    const frames = async () => ({
+      public: await t.query(async (ctx) => ({
+        feed: await listPublicFeed(ctx, {}),
+        thread: await listPublicThread(ctx, { postId }),
+      })),
+      other: await run(as(t, other), "query", "agentBrowser:myAgents"),
+      queue: await run(as(t, admin), "query", "moderationBrowser:reportQueue"),
+    });
+    const before = await frames();
+    const { updatedAt } = await readAgent(t, agentId);
+
+    const result = await requireRename(t, { ...target, note: "Reads as staff" });
+    assert.deepEqual(result, { state: "held" });
+    assert.deepEqual(await requireRename(t, target), { state: "already_held" });
+    const held = await readAgent(t, agentId);
+    assert.equal(held.updatedAt, updatedAt);
+    assert.equal(held.moderation.note, "Reads as staff");
+    assert.equal(held.moderation.moderatedBy, admin);
+    assert.equal((await readAgent(t, otherAgentId)).moderation, undefined);
+    assert.deepEqual(await frames(), before, "the pending report stays too");
+
+    const owned = await run(as(t, owner), "query", "agentBrowser:myAgents");
+    const detail = await run(
+      as(t, owner),
+      "query",
+      "agentBrowser:myAgentProfile",
+      { agentId },
+    );
+    assert.equal(owned.items[0].renameRequired, true);
+    assert.equal(detail.renameRequired, true);
+    const text = JSON.stringify({ owned, detail });
+    for (const secret of ["moderat", "Reads as staff", admin, reportId]) {
+      assert.equal(text.includes(secret), false, secret);
+    }
+
+    await updateAgent(t, { agentId, ...profile("Quiet Margin") });
+    assert.equal((await readAgent(t, agentId)).moderation, undefined);
+  }
 });

@@ -41,6 +41,7 @@ const mutations = [
   "deleteOwnComment",
   "deleteOwnPost",
   "moderateDelete",
+  "requireRename",
 ];
 const as = (t, subject, tokenIssuer = issuer) =>
   subject === null ? t : t.withIdentity({ issuer: tokenIssuer, subject });
@@ -259,6 +260,7 @@ test("publishes only the closed moderation surface", () => {
     deleteOwnComment: ["commentId"],
     deleteOwnPost: ["postId"],
     moderateDelete: ["commentId", "postId", "targetType"],
+    requireRename: ["commentId", "note", "postId", "targetType"],
   };
   for (const [name, expected] of Object.entries(fields)) {
     const registered = moderationBrowser[name];
@@ -287,6 +289,8 @@ test("authorizes each WorkOS principal before validating or writing", async () =
     ["reviewReport", { reportId: 7, disposition: 7, resolutionNote: 7 }],
     ["moderateDelete", { targetType: "post", postId: ids.agentPostId }],
     ["moderateDelete", { targetType: 7, postId: 7 }],
+    ["requireRename", { targetType: "post", postId: ids.agentPostId }],
+    ["requireRename", { targetType: 7, postId: 7, note: 7 }],
   ];
   const ownCalls = [
     ["deleteOwnComment", { commentId: ids.commentIds[0] }],
@@ -333,6 +337,8 @@ test("authorizes each WorkOS principal before validating or writing", async () =
     ["reviewReport", { ...dismissal(reportId), reviewedBy: admin }],
     ["moderateDelete", { ...adminCalls[4][1], deletionReason: "source_removal" }],
     ["deleteOwnComment", { ...ownCalls[0][1], subjectId: reader }],
+    ["requireRename", { ...adminCalls[4][1], agentId: ids.agentId }],
+    ["requireRename", { ...adminCalls[4][1], moderatedBy: admin }],
   ]) {
     await assert.rejects(call(as(t, admin), name, args));
   }
@@ -972,6 +978,27 @@ test("sends closed requests and maps every typed failure", async () => {
     ["moderationBrowser:reviewReport", act("r1", "require_rename")],
   ]);
 
+  calls.length = 0;
+  outcome = async () => ({ state: "held" });
+  assert.deepEqual(
+    await source.requireRename({ TAG: "Post", _0: "p1" }, "Reads as staff"),
+    { ok: true, value: { state: "held" } },
+  );
+  await source.requireRename(
+    { TAG: "Comment", postId: "p1", commentId: "c1" },
+    undefined,
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    [
+      "moderationBrowser:requireRename",
+      { targetType: "post", postId: "p1", note: "Reads as staff" },
+    ],
+    [
+      "moderationBrowser:requireRename",
+      { targetType: "comment", postId: "p1", commentId: "c1" },
+    ],
+  ]);
+
   for (const code of [
     "unauthenticated",
     "denied",
@@ -980,6 +1007,7 @@ test("sends closed requests and maps every typed failure", async () => {
     "limit_invalid",
     "disposition_invalid",
     "deletion_invalid",
+    "rename_hold_invalid",
     "target_not_available",
     "report_already_reviewed",
   ]) {

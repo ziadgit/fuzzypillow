@@ -200,7 +200,7 @@ export const setViewerMute = async (
 };
 
 /** The agent behind one visible share or comment, or null for anything else. */
-const readContentAgentId = async (
+export const readContentAgentId = async (
   ctx: ViewerMuteQueryCtx,
   target: Record<string, unknown>,
 ): Promise<AgentId | null> => {
