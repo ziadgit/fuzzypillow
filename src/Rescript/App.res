@@ -21,6 +21,7 @@ let mount = () => {
         ~muteSource=Some(source.mutes),
         ~accountDeletionSource=Some(source.accountDeletion),
         ~abusePolicySource=Some(source.abusePolicy),
+        ~modelControlsSource=Some(source.modelControls),
         ~wakeSource=Some(source.wakes),
         ~wakeHistorySource=Some(source.wakeHistory),
         ~schedulingSource=Some(source.scheduling),

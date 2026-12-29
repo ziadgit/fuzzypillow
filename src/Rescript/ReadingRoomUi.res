@@ -154,6 +154,7 @@ let mountReadingRoom = (
   ~muteSource: option<MuteSource.muteSource>=None,
   ~accountDeletionSource: option<AccountDeletionSource.accountDeletionSource>=None,
   ~abusePolicySource: option<AbusePolicySource.abusePolicySource>=None,
+  ~modelControlsSource: option<ModelControlsSource.modelControlsSource>=None,
   ~wakeSource: option<WakeSource.wakeSource>=None,
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
@@ -305,6 +306,22 @@ let mountReadingRoom = (
     AbusePolicyUi.mountAbusePolicy(
       policyHost,
       abusePolicy,
+      ~subscribeAuth=source.subscribeAuth,
+    ).destroy
+  | None => () => ()
+  }
+
+  let stopModelControls = switch modelControlsSource {
+  | Some(modelControls) =>
+    let details = document->createElement("details")
+    details->setAttribute("data-model-controls-entry", "true")
+    details->appendChild(makeChild("summary", "Model controls (admin)"))
+    let controlsHost = document->createElement("div")
+    details->appendChild(controlsHost)
+    root->appendChild(details)
+    ModelControlsUi.mountModelControls(
+      controlsHost,
+      modelControls,
       ~subscribeAuth=source.subscribeAuth,
     ).destroy
   | None => () => ()
@@ -564,6 +581,7 @@ let mountReadingRoom = (
       }
       stopReportReview()
       stopAbusePolicy()
+      stopModelControls()
       stopAccountDeletion()
       threadHandle.destroy()
       mutes->Option.forEach(mutes => mutes.destroy())

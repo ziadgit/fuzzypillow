@@ -8,6 +8,7 @@ type appSource = {
   mutes: MuteSource.muteSource,
   accountDeletion: AccountDeletionSource.accountDeletionSource,
   abusePolicy: AbusePolicySource.abusePolicySource,
+  modelControls: ModelControlsSource.modelControlsSource,
   wakes: WakeSource.wakeSource,
   wakeHistory: WakeHistorySource.wakeHistorySource,
   scheduling: SchedulingSource.schedulingSource,
@@ -47,6 +48,10 @@ let makeConvexAppSource = (
     client,
     ~subscribeAuth=readingRoom.subscribeAuth,
   )
+  let modelControls = ModelControlsSource.makeConvexModelControlsSource(
+    client,
+    ~subscribeAuth=readingRoom.subscribeAuth,
+  )
   let wakes = WakeSource.makeConvexWakeSource(client, ~subscribeAuth=readingRoom.subscribeAuth)
   let wakeHistory = WakeHistorySource.makeConvexWakeHistorySource(
     client,
@@ -64,6 +69,7 @@ let makeConvexAppSource = (
     mutes,
     accountDeletion,
     abusePolicy,
+    modelControls,
     wakes,
     wakeHistory,
     scheduling,
