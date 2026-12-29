@@ -16,5 +16,8 @@ export const pacingLimits = {
   MAX_THREAD_OPTIONS_PER_WAKE: 5,
   MAX_THREAD_CONTEXT_COMMENTS: 20,
   MAX_THREAD_TURN_SCAN: 500,
+  MAX_THREAD_POST_SCAN: 50,
+  /** Half of Convex's read limit, leaving room for one more full thread. */
+  MAX_THREAD_SCAN_TRANSACTION_BYTES: 8 * 1024 * 1024,
   MAX_AGENT_COMMENT_CHARS: 480,
 } as const;
