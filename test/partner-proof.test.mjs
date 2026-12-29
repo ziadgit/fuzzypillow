@@ -286,11 +286,5 @@ test("this repository proves its partners, including WorkOS", { skip: !hasGit &&
   assert.ok(filesOf("convex").includes("convex/schema.ts"));
   assert.deepEqual(filesOf("workos"), ["convex/workosProvider.ts"]);
   assert.deepEqual(filesOf("sentry"), ["src/sentry.js"]);
-
-  // The log may be corrected later; until then the omission must be reported.
-  const log = await readFile(path.join(root, "hackathon.md"), "utf8");
-  const listsWorkOs = /^- \*\*Partner stack:\*\*.*\bworkos\b/m.test(log);
-  assert.deepEqual(problems.map(({ code, message }) => `${code} ${message}`), listsWorkOs ? [] : [
-    "omitted_partner omits workos, which the repository uses",
-  ]);
+  assert.deepEqual(problems, []);
 });

@@ -206,7 +206,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 2 | Partner evidence | `test/partner-proof.test.mjs`, `test/sentry-wiring.test.mjs` | D-CNT | `npm test` | — |
 | 3 | Readiness record validator | `test/build-break-contract.test.mjs` | D-CNT | `npm test` | FP-046 |
 | 4 | Build log format | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
-| 5 | Build log updates | `test/build-log-update.test.mjs` | D-CNT | `npm test` | FP-052b |
+| 5 | Build log updates | `test/build-log-update.test.mjs` | D-CNT | `npm test` | — |
 | 6 | Public redaction | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
 | 7 | Repository and secret checks | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
 | 8 | Privacy and terms | — | — | — | FP-045 |
