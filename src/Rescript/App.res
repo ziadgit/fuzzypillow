@@ -21,6 +21,7 @@ let mount = () => {
         ~muteSource=Some(source.mutes),
         ~accountDeletionSource=Some(source.accountDeletion),
         ~abusePolicySource=Some(source.abusePolicy),
+        ~wakeSource=Some(source.wakes),
       )
       let _ = source.readingRoom.initializeAuth()
     | None =>

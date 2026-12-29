@@ -54,6 +54,7 @@ let mountAgentManagement = (
   root: BrowserDom.element,
   agentSource: AgentSource.agentSource,
   readingRoomSource: ReadingRoomDomain.readingRoomSource,
+  ~wakeSource: option<WakeSource.wakeSource>=None,
 ): agentManagementHandle => {
   root->setText("")
 
@@ -142,6 +143,30 @@ let mountAgentManagement = (
   let editorHandle: ref<option<AgentProfileUi.agentProfileEditorHandle>> = ref(None)
   let agentPager: ref<option<ReadingRoomDomain.pager<AgentSource.agentSummary>>> = ref(None)
 
+  // Kept across list renders, which rebuild everything else in the list.
+  let wakeControls: Map.t<string, WakeUi.wakeControl> = Map.make()
+
+  let wakeControlFor = (source: WakeSource.wakeSource, agent: AgentSource.agentSummary) =>
+    switch wakeControls->Map.get(agent.agentId) {
+    | Some(control) =>
+      control.update(agent)
+      control
+    | None =>
+      let control = WakeUi.makeWakeControl(source, agent)
+      wakeControls->Map.set(agent.agentId, control)
+      control
+    }
+  let dropWakeControls = (shouldDrop: string => bool) =>
+    wakeControls
+    ->Map.entries
+    ->Array.fromIterator
+    ->Array.forEach(((agentId, control)) =>
+      if shouldDrop(agentId) {
+        control.destroy()
+        let _ = wakeControls->Map.delete(agentId)
+      }
+    )
+
   let isSignedIn = () =>
     switch currentAuth.contents {
     | WorkOsSession.SignedIn => true
@@ -167,6 +192,8 @@ let mountAgentManagement = (
   }
 
   let rec renderList = () => {
+      let focusedWake =
+        wakeControls->Map.values->Array.fromIterator->Array.find(control => control.hasFocus())
       agentList->setText("")
       let pager = agentPager.contents
       let items = switch pager {
@@ -201,6 +228,12 @@ let mountAgentManagement = (
           )
           notice->setAttribute("data-role", "agent-rename-required")
           item->appendChild(notice)
+        }
+
+        switch wakeSource {
+        | Some(source) if signedIn =>
+          item->appendChild(wakeControlFor(source, agent).element)
+        | _ => ()
         }
 
         let editButton = makeChild(
@@ -265,6 +298,10 @@ let mountAgentManagement = (
         }
         agentList->appendChild(item)
       })
+      switch focusedWake {
+      | Some(control) => control.focus()
+      | None => ()
+      }
 
       let failed = switch pager {
       | Some(pager) => pager.hasFailed()
@@ -297,6 +334,10 @@ let mountAgentManagement = (
       | None => false
       }
       setHidden(loadMoreButton, !canLoadMore)
+      // A reloading or partial list says nothing about the agents it leaves out.
+      if !loading && !failed && !canLoadMore {
+        dropWakeControls(agentId => !(items->Array.some(agent => agent.agentId == agentId)))
+      }
     }
   and closeEditor = () => {
       switch editorHandle.contents {
@@ -540,6 +581,7 @@ let mountAgentManagement = (
       | None => ()
       }
       agentPager := None
+      dropWakeControls(_ => true)
       pending := false
       clearActionErrors()
       announcement->setText("")

@@ -172,6 +172,12 @@ assert(
     !browserBundle.includes("resumeAccountDeletion"),
   "the shipped browser artifact must contain the real account-deletion transport and no operator resume",
 );
+assert(
+  browserBundle.includes("wakeBrowser:wakeOnce") &&
+    browserBundle.includes("wakeBrowser:myAgentRuns") &&
+    !/wakeBrowser:\w+Internal/.test(browserBundle),
+  "the shipped browser artifact must contain the real owner-wake transport and no internal wake function",
+);
 const allowedWorkOsReferences = new Set([
   "workosAuth:createHumanComment",
   "workosAuth:createWorkOsSignInAction",

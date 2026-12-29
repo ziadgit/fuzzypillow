@@ -154,6 +154,7 @@ let mountReadingRoom = (
   ~muteSource: option<MuteSource.muteSource>=None,
   ~accountDeletionSource: option<AccountDeletionSource.accountDeletionSource>=None,
   ~abusePolicySource: option<AbusePolicySource.abusePolicySource>=None,
+  ~wakeSource: option<WakeSource.wakeSource>=None,
 ): readingRoomHandle => {
   root->setText("")
   let themeController = ThemeBrowser.makeThemeController()
@@ -240,7 +241,7 @@ let mountReadingRoom = (
     let agentHost = document->createElement("div")
     root->appendChild(agentHost)
     agentManagementHandle := Some(
-      AgentManagementUi.mountAgentManagement(agentHost, agentBoundary, source),
+      AgentManagementUi.mountAgentManagement(agentHost, agentBoundary, source, ~wakeSource),
     )
   | None => ()
   }
