@@ -1,13 +1,17 @@
 import { requireAdmin, type IdentityResolver } from "./identity";
-import { readModelConfiguration } from "./wakeBudget";
+import { readModelConfiguration, readWakeBudget } from "./wakeBudget";
 import { callCostUnits } from "./wakeCost";
 import {
+  appendUsageLimitAdjustment,
+  assertLedgerUnits,
+  ensureUsageAccount,
   requireSafeInteger,
   setGlobalModelPause,
   wakeLimits,
   WakeModelError,
   type WakeDataModel,
   type WakeMutationCtx,
+  type UsageLimitAdjustmentInput,
 } from "./wakeModel";
 
 type ModelConfiguration = WakeDataModel["modelConfiguration"]["document"];
@@ -30,12 +34,25 @@ export type ConfigureModelResult = {
   priceVersion: string;
 };
 
+export type SetUsageAccountLimitResult = {
+  state: "created" | "updated";
+  periodKey: string;
+  previousHardLimitUnits: number;
+  hardLimitUnits: number;
+};
+
+export type WakeConfigurationErrorCode =
+  | "denied"
+  | "config_invalid"
+  | "configuration_missing"
+  | "account_limit_invalid";
+
 export class WakeConfigurationError extends Error {
-  readonly code: "denied" | "config_invalid";
+  readonly code: WakeConfigurationErrorCode;
   readonly details?: { issues: ConfigurationIssue[] };
 
   constructor(
-    code: "denied" | "config_invalid",
+    code: WakeConfigurationErrorCode,
     message: string,
     issues?: ConfigurationIssue[],
   ) {
@@ -232,4 +249,138 @@ export const setAdminModelPause = async (
   }
   await setGlobalModelPause(ctx, paused, updatedBy, now);
   return { globalPaused: paused };
+};
+
+const invalidLimit = (message: string) =>
+  new WakeConfigurationError("account_limit_invalid", message);
+
+type AccountLimitChange = Pick<
+  UsageLimitAdjustmentInput,
+  "scope" | "agentId" | "reason"
+> & { hardLimitUnits: number };
+
+const readAccountLimitChange = async (
+  ctx: WakeMutationCtx,
+  rawArgs: unknown,
+): Promise<AccountLimitChange> => {
+  if (
+    typeof rawArgs !== "object" ||
+    rawArgs === null ||
+    Array.isArray(rawArgs)
+  ) {
+    throw invalidLimit("arguments must be an object");
+  }
+  const { scope, agentId: rawAgentId, hardLimitUnits, reason } =
+    rawArgs as Record<string, unknown>;
+  if (scope !== "global" && scope !== "agent") {
+    throw invalidLimit("scope must be global or agent");
+  }
+  if (reason !== "admin_adjustment" && reason !== "demo_budget_probe") {
+    throw invalidLimit("reason must be admin_adjustment or demo_budget_probe");
+  }
+  if (!Number.isSafeInteger(hardLimitUnits) || (hardLimitUnits as number) < 0) {
+    throw invalidLimit("hardLimitUnits must be a non-negative safe integer");
+  }
+  const change = { reason, hardLimitUnits: hardLimitUnits as number } as const;
+  if (scope === "global") {
+    if (rawAgentId !== undefined) {
+      throw invalidLimit("a global limit cannot name an agent");
+    }
+    return { ...change, scope };
+  }
+  const agentId =
+    typeof rawAgentId === "string"
+      ? ctx.db.normalizeId("agents", rawAgentId)
+      : null;
+  const agent = agentId === null ? null : await ctx.db.get("agents", agentId);
+  if (agent === null || agent.status === "deleted") {
+    throw invalidLimit("the agent does not exist");
+  }
+  return { ...change, scope, agentId: agent._id };
+};
+
+/**
+ * Change one current-period account's limit and audit it (WK-20). An absent
+ * account is first created at its configured default, so its audit row records
+ * the limit that applied until now.
+ */
+export const setUsageAccountLimit = async (
+  ctx: WakeMutationCtx,
+  resolver: IdentityResolver,
+  rawArgs: unknown,
+  now: number,
+): Promise<SetUsageAccountLimitResult> => {
+  const changedBy = await requireOperator(ctx, resolver);
+  requireSafeInteger(now, "now");
+  const { hardLimitUnits, reason, ...target } = await readAccountLimitChange(
+    ctx,
+    rawArgs,
+  );
+  const budget = await readWakeBudget(ctx, now);
+  if (budget === undefined) {
+    throw new WakeConfigurationError(
+      "configuration_missing",
+      "a complete model configuration is required first",
+    );
+  }
+  const { configuration, periodKey } = budget;
+  const accountFields = {
+    ...target,
+    periodKey,
+    currency: configuration.currency,
+    minorUnitScale: configuration.minorUnitScale,
+  };
+  const { state, accountId } = await ensureUsageAccount(
+    ctx,
+    {
+      ...accountFields,
+      hardLimitUnits:
+        target.scope === "global"
+          ? configuration.globalHardLimitUnitsPerPeriod
+          : configuration.perAgentHardLimitUnitsPerPeriod,
+      updatedBy: changedBy,
+    },
+    now,
+  );
+  const account = await ctx.db.get("usageAccounts", accountId);
+  if (account === null) throw invalidLimit("the usage account does not exist");
+  const { reservedUnits, settledUnits } = account;
+  const committedUnits = reservedUnits + settledUnits;
+  assertLedgerUnits({
+    hardLimitUnits,
+    reservedUnits,
+    settledUnits,
+    committedUnits,
+  });
+  if (hardLimitUnits < committedUnits) {
+    throw invalidLimit(
+      "hardLimitUnits must cover the units already held and settled",
+    );
+  }
+  const previousHardLimitUnits = account.hardLimitUnits;
+  await appendUsageLimitAdjustment(
+    ctx,
+    {
+      ...accountFields,
+      previousHardLimitUnits,
+      newHardLimitUnits: hardLimitUnits,
+      reason,
+      changedBy,
+    },
+    now,
+  );
+  // The new limit covers every committed unit, so any earlier breach ends here.
+  await ctx.db.patch("usageAccounts", accountId, {
+    hardLimitUnits,
+    breached: false,
+    hardLimitUpdatedAt: now,
+    hardLimitUpdatedBy: changedBy,
+    updatedAt: now,
+  });
+  return {
+    state: state === "inserted" ? "created" : "updated",
+    periodKey,
+    previousHardLimitUnits,
+    hardLimitUnits,
+  };
 };

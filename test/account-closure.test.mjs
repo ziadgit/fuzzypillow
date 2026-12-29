@@ -272,6 +272,10 @@ const principalBoundaries = {
     opens: "config_invalid",
   },
   setAdminModelPause: { run: withArgs(configuration.setAdminModelPause, true) },
+  setUsageAccountLimit: {
+    run: withArgs(configuration.setUsageAccountLimit, {}),
+    opens: "account_limit_invalid",
+  },
   markCallUsageUnknown: {
     run: withArgs(recovery.markCallUsageUnknown, {}),
     opens: "recovery_invalid",

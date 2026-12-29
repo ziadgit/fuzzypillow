@@ -3,6 +3,7 @@ import { ConvexError, v } from "convex/values";
 import {
   configureModel as configureModelBoundary,
   setAdminModelPause,
+  setUsageAccountLimit as setUsageAccountLimitBoundary,
   WakeConfigurationError,
 } from "./wakeConfiguration";
 import { WakeModelError, type WakeMutationCtx } from "./wakeModel";
@@ -64,6 +65,31 @@ export const configureModel = mutationGeneric({
   handler: async (ctx, args) =>
     withTransportErrors(() =>
       configureModelBoundary(
+        ctx as unknown as WakeMutationCtx,
+        workOsIdentityResolver,
+        args,
+        Date.now(),
+      ),
+    ),
+});
+
+/** Change one global or agent limit for the current period only. */
+export const setUsageAccountLimit = mutationGeneric({
+  args: v.object({
+    scope: v.any(),
+    agentId: v.optional(v.any()),
+    hardLimitUnits: v.any(),
+    reason: v.any(),
+  }),
+  returns: v.object({
+    state: v.union(v.literal("created"), v.literal("updated")),
+    periodKey: v.string(),
+    previousHardLimitUnits: v.number(),
+    hardLimitUnits: v.number(),
+  }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      setUsageAccountLimitBoundary(
         ctx as unknown as WakeMutationCtx,
         workOsIdentityResolver,
         args,

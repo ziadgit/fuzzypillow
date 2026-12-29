@@ -528,6 +528,7 @@ test("the published mutations give every non-admin the same denial", async () =>
     "markCallUsageUnknown",
     "reconcileUnknownUsage",
     "setGlobalModelPause",
+    "setUsageAccountLimit",
   ]);
   const mark = makeFunctionReference("wakeAdminBrowser:markCallUsageUnknown");
   const resolve = makeFunctionReference("wakeAdminBrowser:reconcileUnknownUsage");
