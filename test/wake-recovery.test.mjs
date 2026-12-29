@@ -34,6 +34,7 @@ const LATE = {
   rawOutput: '{"action":"pass"}',
   usage: { inputTokens: 100_000, outputTokens: 500 },
 };
+const acted = (action, at) => ({ action, adminSubjectId: adminId, at });
 const NOTE = "Checked the provider's usage page.";
 const clientId = "client_recorded_vector";
 const issuer = `https://api.workos.com/user_management/${clientId}`;
@@ -243,7 +244,12 @@ test("recovery opens exactly at the call's timeout plus the grace", async () => 
         updatedAt: STALE,
       },
       {},
-      { state: "unknown", resolutionNote: NOTE, updatedAt: STALE },
+      {
+        state: "unknown",
+        resolutionNote: NOTE,
+        resolutionActions: [acted("recovered", STALE)],
+        updatedAt: STALE,
+      },
     ),
   );
   await refuses(room, () => recover(room, LATER), "recovery_invalid");
@@ -330,6 +336,10 @@ test("a settlement posts the admin's units to both accounts and ends the run", a
           settledAt: LATER,
           updatedAt: LATER,
           resolutionNote: `${NOTE}\n${NOTE}`,
+          resolutionActions: [
+            acted("recovered", STALE),
+            acted("settled", LATER),
+          ],
         },
       ),
     );
@@ -359,6 +369,7 @@ test("a release removes only its own hold and reopens the wake gate", async () =
       ...before.usageReservations[0],
       state: "released",
       resolutionNote: `${NOTE}\n${NOTE}`,
+      resolutionActions: [acted("recovered", STALE), acted("released", LATER)],
       updatedAt: LATER,
     },
     before.usageReservations[1],
@@ -390,6 +401,9 @@ test("a run held by an unknown provider outcome reconciles without recovery", as
   const { agentRuns, usageReservations } = await snapshot(room.t);
   assert.equal(agentRuns[0].resolutionNote, "timeout");
   assert.equal(usageReservations[0].resolutionNote, NOTE);
+  assert.deepEqual(usageReservations[0].resolutionActions, [
+    acted("settled", LATER),
+  ]);
 });
 
 test("a reconciled overspend freezes each account past its own limit", async () => {
@@ -524,6 +538,7 @@ test("invalid units or decisions leave the hold untouched", async () => {
 
 test("the published mutations give every non-admin the same denial", async () => {
   assert.deepEqual(Object.keys(wakeAdminBrowser).sort(), [
+    "adminRunQueue",
     "configureModel",
     "currentModelConfiguration",
     "markCallUsageUnknown",

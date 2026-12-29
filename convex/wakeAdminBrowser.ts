@@ -20,6 +20,11 @@ import {
   reconcileUnknownUsage as reconcileUnknownUsageBoundary,
   WakeRecoveryError,
 } from "./wakeRecovery";
+import {
+  adminRunQueueReturnsValidator,
+  listAdminRunQueue,
+  WakeRunQueueError,
+} from "./wakeRunQueue";
 import { workOsIdentityResolver } from "./workosIdentity";
 
 const withTransportErrors = async <Result>(
@@ -35,7 +40,11 @@ const withTransportErrors = async <Result>(
         ...(error.details === undefined ? {} : { details: error.details }),
       });
     }
-    if (error instanceof WakeRecoveryError || error instanceof WakeModelError) {
+    if (
+      error instanceof WakeRecoveryError ||
+      error instanceof WakeRunQueueError ||
+      error instanceof WakeModelError
+    ) {
       throw new ConvexError({ code: error.code, message: error.message });
     }
     throw error;
@@ -58,6 +67,24 @@ export const currentModelConfiguration = queryGeneric({
 
 // Values stay `any` so that authorization runs before the domain helpers
 // validate them.
+
+/** Runs in one state for active admins. Every rerun reauthorizes. */
+export const adminRunQueue = queryGeneric({
+  args: v.object({
+    state: v.any(),
+    cursor: v.optional(v.any()),
+    limit: v.optional(v.any()),
+  }),
+  returns: adminRunQueueReturnsValidator,
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      listAdminRunQueue(
+        ctx as unknown as WakeQueryCtx,
+        workOsIdentityResolver,
+        args,
+      ),
+    ),
+});
 
 /** Pause or resume every model call. Works before any configuration exists. */
 export const setGlobalModelPause = mutationGeneric({

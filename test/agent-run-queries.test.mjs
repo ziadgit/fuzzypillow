@@ -212,7 +212,13 @@ test("each run state shows only its own outcome fields", async () => {
             : {}),
           ...(held === "held"
             ? {}
-            : { resolutionNote: PRIVATE, reportedActualUnits: 54_321 }),
+            : {
+                resolutionNote: PRIVATE,
+                reportedActualUnits: 54_321,
+                resolutionActions: [
+                  { action: "recovered", adminSubjectId: PRIVATE, at: createdAt },
+                ],
+              }),
         });
         await ctx.db.patch("agentRuns", runId, { reservationId });
       });

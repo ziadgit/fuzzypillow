@@ -1,11 +1,13 @@
 import type { ProviderUsage } from "./modelProvider";
 import { callCostUnits } from "./wakeCost";
 import {
+  appendResolutionAction,
   appendResolutionNote,
   assertLedgerUnits,
   loadReservationAccounts,
   requireSafeInteger,
   WakeModelError,
+  type AdminResolution,
   type WakeDataModel,
   type WakeMutationCtx,
 } from "./wakeModel";
@@ -53,7 +55,7 @@ export const settleReservationHold = async (
   reservation: UsageReservation,
   actualUnits: number,
   now: number,
-  note?: string,
+  resolution?: AdminResolution,
 ): Promise<SettledReservation> => {
   assertLedgerUnits({ actualUnits });
   const accounts = await loadReservationAccounts(ctx, reservation);
@@ -98,8 +100,9 @@ export const settleReservationHold = async (
     ...appendResolutionNote(
       reservation,
       overspend && "reserve_exceeded",
-      note,
+      resolution?.note,
     ),
+    ...appendResolutionAction(reservation, "settled", resolution, now),
     settledAt: now,
     updatedAt: now,
   });
@@ -129,7 +132,7 @@ export const markWakeUsageUnknown = async (
   ctx: WakeMutationCtx,
   reservationId: UsageReservationId,
   now: number,
-  note?: string,
+  resolution?: AdminResolution,
 ): Promise<WakeUnknownHoldResult> => {
   requireSafeInteger(now, "now");
   const reservation = await readReservation(ctx, reservationId);
@@ -139,7 +142,8 @@ export const markWakeUsageUnknown = async (
   await loadReservationAccounts(ctx, reservation);
   await ctx.db.patch("usageReservations", reservation._id, {
     state: "unknown",
-    ...appendResolutionNote(reservation, note),
+    ...appendResolutionNote(reservation, resolution?.note),
+    ...appendResolutionAction(reservation, "recovered", resolution, now),
     updatedAt: now,
   });
   return { state: "unknown" };

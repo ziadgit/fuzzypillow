@@ -15,8 +15,10 @@ import {
   type SettledReservation,
 } from "./wakeSettlement";
 
-type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
-type ReservationId = WakeDataModel["usageReservations"]["document"]["_id"];
+type AgentRun = WakeDataModel["agentRuns"]["document"];
+type AgentRunId = AgentRun["_id"];
+type UsageReservation = WakeDataModel["usageReservations"]["document"];
+type ReservationId = UsageReservation["_id"];
 
 export type MarkCallUsageUnknownArgs = {
   runId: AgentRunId;
@@ -54,9 +56,10 @@ const controlCharacters = /[\p{Cc}\p{Cf}]/u;
 const requireOperator = async (
   ctx: WakeMutationCtx,
   resolver: IdentityResolver,
-): Promise<void> => {
+): Promise<string> => {
   const decision = await requireAdmin(ctx, resolver);
   if (!decision.allowed) fail("denied", "administrator authorization is required");
+  return decision.subjectId;
 };
 
 const readFields = (
@@ -80,6 +83,24 @@ const requireNote = (value: unknown, code: WakeRecoveryErrorCode): string => {
 };
 
 /**
+ * When an admin may recover this run's call (WK-12). Undefined when it is not
+ * one unfinished call with its hold still in place.
+ */
+export const callRecoverableAt = (
+  run: AgentRun,
+  reservation: UsageReservation | null,
+): number | undefined =>
+  run.state === "calling" &&
+  run.modelCallCount === 1 &&
+  run.actionCount === 0 &&
+  run.callingStartedAt !== undefined &&
+  reservation?.state === "held"
+    ? run.callingStartedAt +
+      reservation.modelCallTimeoutMs +
+      wakeLimits.STALE_CALL_GRACE_MS
+    : undefined;
+
+/**
  * Move one stale `calling` run to the unknown hold (WK-12), for a call whose
  * result never committed. It keeps the full hold and never repeats the call.
  */
@@ -89,7 +110,7 @@ export const markCallUsageUnknown = async (
   rawArgs: unknown,
   now: number,
 ): Promise<{ state: "usage_unknown" }> => {
-  await requireOperator(ctx, resolver);
+  const adminSubjectId = await requireOperator(ctx, resolver);
   requireSafeInteger(now, "now");
   const args = readFields(rawArgs, "recovery_invalid");
   const note = requireNote(args.resolutionNote, "recovery_invalid");
@@ -98,27 +119,20 @@ export const markCallUsageUnknown = async (
       ? ctx.db.normalizeId("agentRuns", args.runId)
       : null;
   const run = runId === null ? null : await ctx.db.get("agentRuns", runId);
-  if (
-    run?.state !== "calling" ||
-    run.modelCallCount !== 1 ||
-    run.actionCount !== 0 ||
-    run.callingStartedAt === undefined
-  ) {
+  const reservation = run === null ? null : await loadRunReservation(ctx, run);
+  const recoverableAt =
+    run === null ? undefined : callRecoverableAt(run, reservation);
+  if (run === null || reservation === null || recoverableAt === undefined) {
     fail("recovery_invalid", "the run is not waiting on an unfinished call");
   }
-  const reservation = await loadRunReservation(ctx, run);
-  if (reservation?.state !== "held") {
-    fail("recovery_invalid", "the run has no held reservation");
-  }
-  const staleAt =
-    run.callingStartedAt +
-    reservation.modelCallTimeoutMs +
-    wakeLimits.STALE_CALL_GRACE_MS;
-  if (now < staleAt) {
+  if (now < recoverableAt) {
     fail("recovery_invalid", "the call may still finish");
   }
 
-  await markWakeUsageUnknown(ctx, reservation._id, now, note);
+  await markWakeUsageUnknown(ctx, reservation._id, now, {
+    note,
+    adminSubjectId,
+  });
   await ctx.db.patch("agentRuns", run._id, {
     state: "usage_unknown",
     resultSummary: WAKE_RESULT_SUMMARIES.usage_unknown,
@@ -139,7 +153,7 @@ export const reconcileUnknownUsage = async (
   rawArgs: unknown,
   now: number,
 ): Promise<ReconcileUnknownUsageResult> => {
-  await requireOperator(ctx, resolver);
+  const adminSubjectId = await requireOperator(ctx, resolver);
   requireSafeInteger(now, "now");
   const args = readFields(rawArgs, "reconciliation_invalid");
   const note = requireNote(args.resolutionNote, "reconciliation_invalid");
@@ -185,10 +199,13 @@ export const reconcileUnknownUsage = async (
       reservation,
       actualUnits as number,
       now,
-      note,
+      { note, adminSubjectId },
     );
   } else {
-    await releaseReservationHold(ctx, reservation, now, note);
+    await releaseReservationHold(ctx, reservation, now, {
+      note,
+      adminSubjectId,
+    });
     result = { state: "released" };
   }
   await ctx.db.patch("agentRuns", run._id, {

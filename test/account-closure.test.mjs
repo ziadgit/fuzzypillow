@@ -45,6 +45,7 @@ import { claimOwnerWake } from "../.artifacts/convex/wakeClaim.mjs";
 import * as configuration from "../.artifacts/convex/wakeConfiguration.mjs";
 import { requestOwnerWake } from "../.artifacts/convex/wakeOnce.mjs";
 import * as recovery from "../.artifacts/convex/wakeRecovery.mjs";
+import { listAdminRunQueue } from "../.artifacts/convex/wakeRunQueue.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const modules = { "_generated/api.js": async () => ({}) };
@@ -288,6 +289,10 @@ const principalBoundaries = {
   reconcileUnknownUsage: {
     run: withArgs(recovery.reconcileUnknownUsage, {}),
     opens: "reconciliation_invalid",
+  },
+  listAdminRunQueue: {
+    run: withArgs(listAdminRunQueue, {}),
+    opens: "state_invalid",
   },
   listOwnedAgents: { run: withArgs(agentQueries.listOwnedAgents, {}) },
   readOwnedAgentProfile: {

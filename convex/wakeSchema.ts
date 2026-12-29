@@ -115,21 +115,23 @@ export const claimPayloadDocument = v.object({
   }),
 });
 
+export const agentRunState = v.union(
+  v.literal("claimed"),
+  v.literal("reserved"),
+  v.literal("calling"),
+  v.literal("succeeded"),
+  v.literal("passed"),
+  v.literal("failed"),
+  v.literal("usage_unknown"),
+  v.literal("cancelled"),
+);
+
 const agentRunFields = {
   orderKey: v.string(),
   agentId: v.id("agents"),
   ownerSubjectId: v.string(),
   requestKey: v.string(),
-  state: v.union(
-    v.literal("claimed"),
-    v.literal("reserved"),
-    v.literal("calling"),
-    v.literal("succeeded"),
-    v.literal("passed"),
-    v.literal("failed"),
-    v.literal("usage_unknown"),
-    v.literal("cancelled"),
-  ),
+  state: agentRunState,
   candidateArticleIds: v.array(v.id("candidateArticles")),
   modelCallCount: v.number(),
   actionCount: v.number(),
@@ -189,6 +191,17 @@ export const usageAccountDocument = v.union(
   }),
 );
 
+/** An admin opening or resolving an unknown hold; the server resolves the admin. */
+export const reservationResolutionAction = v.object({
+  action: v.union(
+    v.literal("recovered"),
+    v.literal("settled"),
+    v.literal("released"),
+  ),
+  adminSubjectId: v.string(),
+  at: v.number(),
+});
+
 const usageReservationFields = {
   runId: v.id("agentRuns"),
   accountIds: v.array(v.id("usageAccounts")),
@@ -216,18 +229,21 @@ export const usageReservationDocument = v.union(
     settledAt: v.number(),
     reportedActualUnits: v.optional(v.number()),
     resolutionNote: v.optional(v.string()),
+    resolutionActions: v.optional(v.array(reservationResolutionAction)),
   }),
   v.object({
     ...usageReservationFields,
     state: v.literal("released"),
     reportedActualUnits: v.optional(v.number()),
     resolutionNote: v.optional(v.string()),
+    resolutionActions: v.optional(v.array(reservationResolutionAction)),
   }),
   v.object({
     ...usageReservationFields,
     state: v.literal("unknown"),
     reportedActualUnits: v.optional(v.number()),
     resolutionNote: v.optional(v.string()),
+    resolutionActions: v.optional(v.array(reservationResolutionAction)),
   }),
 );
 

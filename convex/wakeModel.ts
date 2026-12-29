@@ -685,12 +685,32 @@ export const appendResolutionNote = (
   return all.length === 0 ? {} : { resolutionNote: all.join("\n") };
 };
 
+/** An admin's note on an unknown hold and the principal the server resolved. */
+export type AdminResolution = { note: string; adminSubjectId: string };
+
+/** Record who acted, after any earlier admin's action on the same reservation. */
+export const appendResolutionAction = (
+  reservation: UsageReservation,
+  action: "recovered" | "settled" | "released",
+  resolution: AdminResolution | undefined,
+  at: number,
+) => {
+  if (resolution === undefined) return {};
+  const { adminSubjectId } = resolution;
+  requireText(adminSubjectId, "adminSubjectId", 256);
+  const earlier =
+    reservation.state === "held" ? undefined : reservation.resolutionActions;
+  return {
+    resolutionActions: [...(earlier ?? []), { action, adminSubjectId, at }],
+  };
+};
+
 /** Remove the exact hold from both accounts. The caller checks the state. */
 export const releaseReservationHold = async (
   ctx: WakeMutationCtx,
   reservation: UsageReservation,
   now: number,
-  note?: string,
+  resolution?: AdminResolution,
 ): Promise<void> => {
   const accounts = await loadReservationAccounts(ctx, reservation);
   for (const account of accounts) {
@@ -703,7 +723,8 @@ export const releaseReservationHold = async (
   }
   await ctx.db.patch("usageReservations", reservation._id, {
     state: "released",
-    ...appendResolutionNote(reservation, note),
+    ...appendResolutionNote(reservation, resolution?.note),
+    ...appendResolutionAction(reservation, "released", resolution, now),
     updatedAt: now,
   });
 };

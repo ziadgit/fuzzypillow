@@ -191,6 +191,7 @@ Indexes:
 - `by_agentId_and_createdAt` for per-agent accounting.
 - `by_agentId_and_orderKey` for owner history in exact `(createdAt, _id)` order.
 - `by_agentId_and_state_and_actionCount_and_createdAt` for spec 08 WK-15's daily count, which reads at most the effective limit of successful one-action runs and never the day's failed or passed ones.
+- `by_state_and_orderKey` for the admin run queue in exact `(createdAt, _id)` order within one state.
 - `by_state_and_updatedAt` for operational recovery of in-flight/unknown runs.
 - `by_ownerSubjectId_and_profileFindMe` on `(ownerSubjectId, claimPayload.profile.findMe)` for spec 10's account-closure `prompt_copies` stage. Every claim stores a non-empty `findMe` and the scrub empties it, so the range above `""` is exactly the runs still to scrub and the stage needs no cursor.
 - `by_postId` on `postId` for the post-to-creating-run relationship check that spec 03 requires before an owner deletes an agent share.
@@ -261,6 +262,7 @@ Indexes:
 - `inputPricePerMillionMinorUnits: number`, `outputPricePerMillionMinorUnits: number` — immutable positive-safe-integer price snapshot used to convert returned token usage to actual cost; copied from the selected configuration atomically with the reservation.
 - `modelCallTimeoutMs: number` — immutable call-timeout snapshot used by that run; stale-call recovery measures from this value even if later configuration changes.
 - `createdAt: number`, `updatedAt: number`, `settledAt?: number`, `resolutionNote?: string` (bounded, non-secret operational note).
+- `resolutionActions?: Array<{ action: "recovered" | "settled" | "released"; adminSubjectId: string; at: number }>` — which admin acted on an unknown hold and when, oldest first. The server resolves `adminSubjectId`; no caller supplies it. Only spec 08's two admin operations append to it, so it is absent on a hold no admin touched and has at most two entries. Only the admin run queue returns it.
 
 Indexes:
 
