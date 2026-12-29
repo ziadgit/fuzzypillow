@@ -146,6 +146,7 @@ let mountThreadView = (
   root->appendChild(post)
   root->appendChild(postControls)
   root->appendChild(deletion.status)
+  root->appendChild(deletion.resumeButton)
   root->appendChild(status)
   root->appendChild(error)
   root->appendChild(retry)

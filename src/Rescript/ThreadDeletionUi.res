@@ -24,6 +24,8 @@ type target =
 type threadDeletion = {
   /** Persistent polite status; mount it once, outside any redrawn list. */
   status: BrowserDom.element,
+  /** Continues unfinished erasure; mount it once, beside the status. */
+  resumeButton: BrowserDom.element,
   openThread: string => unit,
   closeThread: unit => unit,
   /** Ask which of the loaded comments, and the post itself, are the reader's. */
@@ -62,10 +64,10 @@ let deletedMessage = (target: target, ~finished: bool): string =>
   switch (target, finished) {
   | (Post, true) => "Post deleted."
   | (Comment(_), true) => "Comment deleted."
-  | (Post, false) =>
-    "The post is no longer shown, but erasing its stored copies is not finished."
-  | (Comment(_), false) =>
-    "The comment is no longer shown, but erasing its stored copies is not finished."
+  | (_, false) =>
+    `The ${targetNoun(
+        target,
+      )} is no longer shown, but erasing its stored copies is not finished. Choose “${ErasureResume.buttonLabel}” to continue.`
   }
 
 let failureMessage = (
@@ -96,6 +98,8 @@ let makeThreadDeletion = (
   status->setAttribute("data-role", "deletion-status")
   status->setAttribute("role", "status")
   status->setAttribute("aria-live", "polite")
+  // Deleted content has no control of its own, so this outlives its thread.
+  let unfinished = ErasureResume.make(~role="deletion-resume", ~status, ~fallbackFocus)
 
   let threadId: ref<option<string>> = ref(None)
   let watchers: ref<array<watcher>> = ref([])
@@ -108,6 +112,7 @@ let makeThreadDeletion = (
   let controlRows: ref<dict<string>> = ref(Dict.make())
   // A result from before a sign-out or thread change belongs to nobody here.
   let generation = ref(0)
+  let session = ref(0)
 
   let isDeletable = (target: target): bool =>
     !(deleted.contents->Array.includes(target)) &&
@@ -199,26 +204,31 @@ let makeThreadDeletion = (
     switch (source, threadId.contents) {
     | (Some(source), Some(postId)) if !working.contents =>
       let started = generation.contents
+      let startedSession = session.contents
       working := true
       status->setText(`Deleting the ${targetNoun(target)}…`)
       onChange()
-      let result = switch target {
-      | Post => await source.deleteOwnPost(postId)
-      | Comment(commentId) => await source.deleteOwnComment(commentId)
+      let erase = () =>
+        switch target {
+        | Post => source.deleteOwnPost(postId)
+        | Comment(commentId) => source.deleteOwnComment(commentId)
+        }
+      let result = await erase()
+      let finished = ErasureResume.isCleared(result)
+      if result.ok && !finished && startedSession == session.contents {
+        unfinished.add(`${postId}/${targetKey(target)}`, erase)
       }
       if started == generation.contents {
         working := false
         if result.ok {
           deleted := Array.concat(deleted.contents, [target])
-          let finished = switch result.value {
-          | Some({promptCopies: "cleared"}) => true
-          | _ => false
-          }
           status->setText(deletedMessage(target, ~finished))
         } else {
           status->setText(failureMessage(target, result.failure))
         }
         onChange()
+      } else if result.ok && !finished && startedSession == session.contents && !working.contents {
+        status->setText(ErasureResume.unfinishedMessage)
       }
     | _ => ()
     }
@@ -332,8 +342,12 @@ let makeThreadDeletion = (
 
   {
     status,
+    resumeButton: unfinished.button,
     openThread: postId => {
       closeThread()
+      if unfinished.hasUnfinished() {
+        status->setText(ErasureResume.unfinishedMessage)
+      }
       threadId := Some(postId)
     },
     closeThread,
@@ -341,6 +355,10 @@ let makeThreadDeletion = (
     unwatch,
     mountControls,
     keepFocus,
-    signedOut: reset,
+    signedOut: () => {
+      session := session.contents + 1
+      reset()
+      unfinished.clear()
+    },
   }
 }

@@ -222,8 +222,11 @@ const addComment = (t, postId, createdAt) =>
 
 const inFlight = new Set();
 const settle = async () => {
-  await Promise.allSettled([...inFlight]);
-  await new Promise((resolve) => setImmediate(resolve));
+  // A deletion with copies left sends its next request after the last answer.
+  do {
+    await Promise.allSettled([...inFlight]);
+    await new Promise((resolve) => setImmediate(resolve));
+  } while (inFlight.size > 0);
 };
 
 const makeRoom = (t) => {
@@ -620,6 +623,86 @@ test("reports failures readably and never calls pending erasure finished", async
   author.click(author.byId("delete-confirm-post"));
   await settle();
   assert.match(author.status(), /post is no longer shown.*not finished/);
+  assert.equal(author.all("deletion-resume")[0].attributes.hidden, undefined);
+});
+
+test("offers to finish an unfinished erasure and keeps the offer across threads", async () => {
+  const { ids, room } = await setup();
+  const mine = ids.comments[0];
+  const client = await room.open(reader, ids.editorial);
+  const [resume] = client.all("deletion-resume");
+  assert.equal(resume.attributes.hidden, "");
+  assert.equal(resume.attributes.type, "button");
+  const offline = async () => {
+    throw new Error("offline");
+  };
+
+  client.respond = async (forward) => {
+    client.respond = offline;
+    return { ...(await forward()), promptCopies: "pending" };
+  };
+  client.click(client.byId(`delete-open-comment-${mine}`));
+  client.click(client.byId(`delete-confirm-comment-${mine}`));
+  await settle();
+  assert.equal(client.mutations.length, 2);
+  assert.match(client.status(), /not finished.*Finish erasing stored copies/);
+  assert.equal(resume.attributes.hidden, undefined);
+
+  const back = findAll(
+    client.thread(),
+    (element) => element.textContent === "Back to feed",
+  )[0];
+  client.click(back);
+  client.click(client.byId(`thread-button-${ids.share}`));
+  await client.sync();
+  assert.match(client.status(), /deleted content is not finished/);
+
+  client.click(resume);
+  assert.equal(resume.attributes["aria-disabled"], "true");
+  client.click(resume);
+  await settle();
+  assert.equal(client.mutations.length, 3, "a second press sends nothing");
+  assert.match(client.status(), /is not finished/);
+  assert.equal(client.document.activeElement, resume);
+
+  client.respond = (forward) => forward();
+  client.click(resume);
+  await settle();
+  assert.deepEqual(client.mutations.at(-1), {
+    name: "moderationBrowser:deleteOwnComment",
+    args: { commentId: mine },
+  });
+  assert.equal(client.status(), "The remaining stored copies were erased.");
+  assert.equal(resume.attributes.hidden, "");
+  assert.equal(client.focusedId(), "thread-heading");
+});
+
+test("tells the reader when a deletion ends unfinished after they left its thread", async () => {
+  const { ids, room } = await setup();
+  const mine = ids.comments[0];
+  const client = await room.open(reader, ids.editorial);
+  const [resume] = client.all("deletion-resume");
+  let finish;
+  client.respond = () => {
+    client.respond = async () => {
+      throw new Error("offline");
+    };
+    return new Promise((resolve) => (finish = resolve));
+  };
+  client.click(client.byId(`delete-open-comment-${mine}`));
+  client.click(client.byId(`delete-confirm-comment-${mine}`));
+  client.click(
+    findAll(client.thread(), (element) => element.textContent === "Back to feed")[0],
+  );
+  client.click(client.byId(`thread-button-${ids.share}`));
+  finish({ state: "deleted", promptCopies: "pending" });
+  await settle();
+  assert.match(client.status(), /is not finished/);
+  assert.equal(resume.attributes.hidden, undefined);
+
+  client.setAuth("SignedOut");
+  assert.equal(resume.attributes.hidden, "", "a later session is offered nothing");
+  assert.equal(client.status(), "");
 });
 
 test("keeps the controls accessible and free of identity or styling bypasses", async () => {

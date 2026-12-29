@@ -750,6 +750,9 @@ test("reports each failed or unfinished decision readably", async () => {
   assert.deepEqual(client.rowIds(), [postReport, linkReport]);
 
   client.respond = async (forward) => {
+    client.respond = async () => {
+      throw new Error("socket closed");
+    };
     const result = await forward();
     return { ...result, action: { ...result.action, promptCopies: "pending" } };
   };
@@ -759,6 +762,52 @@ test("reports each failed or unfinished decision readably", async () => {
   await settle();
   assert.match(client.outcome(), /no longer shown.*not finished/);
   assert.doesNotMatch(client.outcome(), /was deleted|pending/);
+
+  // The report stays closed; only the reported comment's copies are retried.
+  const [resume] = client.all("report-resume");
+  assert.equal(resume.isVisible, true);
+  assert.deepEqual(client.rowIds(), [postReport]);
+  client.respond = (forward) => forward();
+  const sent = client.mutations.length;
+  client.click(resume);
+  await settle();
+  assert.deepEqual(client.mutations.slice(sent), [
+    {
+      name: "moderationBrowser:moderateDelete",
+      args: {
+        targetType: "comment",
+        postId: ids.sharePostId,
+        commentId: ids.commentIds[1],
+      },
+    },
+  ]);
+  assert.equal(client.outcome(), "The remaining stored copies were erased.");
+  assert.equal(resume.isVisible, false);
+  assert.equal(client.focused().id, "report-review-heading");
+});
+
+test("forgets an unfinished erasure when the admin signs out", async () => {
+  const { ids, room } = await setup();
+  const [postReport] = ids.reports;
+  const client = await room.open(admin);
+  await client.sync();
+  client.respond = async (forward) => {
+    client.respond = async () => {
+      throw new Error("offline");
+    };
+    const result = await forward();
+    return { ...result, action: { ...result.action, promptCopies: "pending" } };
+  };
+  client.review(postReport, "Remove it");
+  client.press(postReport, "report-delete");
+  client.press(postReport, "report-confirm");
+  await settle();
+  const [resume] = client.all("report-resume");
+  assert.equal(resume.isVisible, true);
+  assert.equal(client.mutations.length, 2);
+  client.setAuth("SignedOut");
+  assert.equal(resume.isVisible, false);
+  assert.equal(client.outcome(), "");
 });
 
 test("clears the queue on sign-out and revocation, and ignores late results", async () => {
@@ -829,7 +878,7 @@ test("keeps the surface accessible and free of identity or styling bypasses", as
 
   const read = (name) => readFile(new URL(`../src/${name}`, import.meta.url), "utf8");
   const ui = await read("Rescript/ReportReviewUi.res");
-  assert.doesNotMatch(ui, /ubjectId|setAdminAuth|moderateDelete|console/);
+  assert.doesNotMatch(ui, /ubjectId|setAdminAuth|console/);
   assert.doesNotMatch(ui, /innerHTML|insertAdjacentHTML|\.style\b/);
   const css = await read("theme.css");
   assert.match(css, /:focus-visible\s*{\s*outline:\s*2px solid var\(--b-focus\)/);

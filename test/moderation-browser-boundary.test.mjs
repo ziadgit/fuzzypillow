@@ -4,6 +4,7 @@ import test, { afterEach, beforeEach } from "node:test";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
+import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import { revokeAdminRole } from "../.artifacts/convex/identity.mjs";
 import * as moderationBrowser from "../.artifacts/convex/moderationBrowser.mjs";
 import { insertOrderedContentReport } from "../.artifacts/convex/publicOrder.mjs";
@@ -14,7 +15,10 @@ import {
 } from "../.artifacts/convex/readingRoom.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import { makePager } from "../lib/es6/src/Rescript/ReadingRoomDomain.res.mjs";
-import { makeConvexModerationSource } from "../lib/es6/src/Rescript/ModerationSource.res.mjs";
+import {
+  makeConvexModerationSource,
+  maxDeletionCalls,
+} from "../lib/es6/src/Rescript/ModerationSource.res.mjs";
 import { getCounters } from "./doubles/registry.mjs";
 
 const modules = {
@@ -537,8 +541,11 @@ test("converges two admins after dispositions, deletion, reconnect, and revocati
   assert.deepEqual(second.ids(), expected);
 
   second.client.setConnected(false);
+  const row = (observer, reportId) =>
+    observer.pager.items().find((item) => item.reportId === reportId);
+  const staleRow = row(second, ids.reportIds[1]);
   const reviewed = await first.source.reviewReport(
-    ids.reportIds[1],
+    row(first, ids.reportIds[1]),
     "DeleteTarget",
     "Handled",
   );
@@ -551,7 +558,7 @@ test("converges two admins after dispositions, deletion, reconnect, and revocati
 
   // The disconnected admin acts on a stale row and gets the typed outcome.
   const stale = await second.source.reviewReport(
-    ids.reportIds[1],
+    staleRow,
     "Dismiss",
     "Too late",
   );
@@ -572,7 +579,11 @@ test("converges two admins after dispositions, deletion, reconnect, and revocati
     (await first.source.moderateDelete(target)).value.state,
     "already_deleted",
   );
-  await second.source.reviewReport(ids.reportIds[2], "Dismiss", "Already gone");
+  await second.source.reviewReport(
+    row(second, ids.reportIds[2]),
+    "Dismiss",
+    "Already gone",
+  );
   expected = expected.filter((id) => id !== ids.reportIds[2]);
   await sync();
   assert.deepEqual(first.ids(), expected);
@@ -644,9 +655,279 @@ test("clears private rows on sign-out and ignores late frames", async () => {
   assert.equal(signedOutClient.live.size, 0);
 });
 
+const postReport = { reportId: "r1", targetType: "post", postId: "p1" };
+const commentReport = {
+  reportId: "r2",
+  targetType: "comment",
+  postId: "p1",
+  commentId: "c1",
+};
+
+/** A source over scripted answers; the last answer repeats. */
+const scripted = (answers, session = makeSession()) => {
+  const calls = [];
+  const source = makeConvexModerationSource(
+    {
+      mutation: async (reference, args) => {
+        const answer = answers[Math.min(calls.length, answers.length - 1)];
+        calls.push([getFunctionName(reference).split(":")[1], args]);
+        const value = typeof answer === "function" ? await answer() : answer;
+        if (value instanceof Error || value.data) throw value;
+        return value;
+      },
+    },
+    session.subscribeAuth,
+  );
+  return { calls, session, source };
+};
+const pending = { state: "deleted", promptCopies: "pending" };
+const stillPending = { state: "already_deleted", promptCopies: "pending" };
+const cleared = { state: "already_deleted", promptCopies: "cleared" };
+const closedPending = {
+  status: "reviewed",
+  action: { kind: "delete_target", ...pending },
+};
+const deletions = [
+  ["deleteOwnComment", "c1", { commentId: "c1" }],
+  ["deleteOwnPost", "p1", { postId: "p1" }],
+  [
+    "moderateDelete",
+    { TAG: "Post", _0: "p1" },
+    { targetType: "post", postId: "p1" },
+  ],
+];
+
+test("repeats the same deletion until its copies are cleared", async () => {
+  for (const [name, target, args] of deletions) {
+    const { calls, session, source } = scripted([pending, stillPending, cleared]);
+    assert.deepEqual(await source[name](target), {
+      ok: true,
+      value: { state: "deleted", promptCopies: "cleared" },
+    });
+    assert.deepEqual(calls, [[name, args], [name, args], [name, args]]);
+    assert.equal(session.listenerCount(), 0);
+  }
+});
+
+test("reports an exhausted or interrupted deletion as unfinished, and resumes it", async () => {
+  for (const [name, target] of deletions) {
+    const unfinished = { ok: true, value: pending };
+
+    const exhausted = scripted([pending, stillPending]);
+    assert.deepEqual(await exhausted.source[name](target), unfinished);
+    assert.equal(exhausted.calls.length, maxDeletionCalls);
+
+    for (const error of [new Error("offline"), { data: { code: "denied" } }]) {
+      const failing = scripted([pending, error, cleared]);
+      assert.deepEqual(await failing.source[name](target), unfinished);
+      assert.equal(failing.calls.length, 2, "a failure is not retried by itself");
+      assert.deepEqual(await failing.source[name](target), {
+        ok: true,
+        value: cleared,
+      });
+    }
+
+    const session = makeSession();
+    const interrupted = scripted(
+      [
+        () => {
+          session.set("SignedOut");
+          session.set("SignedIn");
+          return pending;
+        },
+        cleared,
+      ],
+      session,
+    );
+    assert.deepEqual(await interrupted.source[name](target), unfinished);
+    assert.equal(interrupted.calls.length, 1, "a later session deletes nothing");
+    assert.equal(session.listenerCount(), 0);
+  }
+});
+
+test("closes a report once and clears the rest through proactive deletion", async () => {
+  for (const [report, target] of [
+    [postReport, { targetType: "post", postId: "p1" }],
+    [commentReport, { targetType: "comment", postId: "p1", commentId: "c1" }],
+  ]) {
+    const { calls, source } = scripted([closedPending, stillPending, cleared]);
+    const { value } = await source.reviewReport(report, "DeleteTarget", "Handled");
+    assert.deepEqual(value, {
+      status: "reviewed",
+      action: { kind: "delete_target", state: "deleted", promptCopies: "cleared" },
+    });
+    assert.deepEqual(calls, [
+      ["reviewReport", act(report.reportId, "delete_target")],
+      ["moderateDelete", target],
+      ["moderateDelete", target],
+    ]);
+  }
+
+  const exhausted = scripted([closedPending, stillPending]);
+  const bounded = await exhausted.source.reviewReport(
+    postReport,
+    "DeleteTarget",
+    "Handled",
+  );
+  assert.deepEqual(bounded, { ok: true, value: closedPending });
+  assert.equal(exhausted.calls.length, maxDeletionCalls);
+
+  // A malformed comment report must never fall back to deleting its post.
+  const { commentId: _commentId, ...unnamed } = commentReport;
+  const malformed = scripted([closedPending, cleared]);
+  await malformed.source.reviewReport(unnamed, "DeleteTarget", "Handled");
+  assert.equal(malformed.calls.length, 1);
+});
+
+/** Give one target three pages of copies; only the last one holds its text. */
+const addCopies = (t, ids, { postId, commentId }) =>
+  t.mutation(async (ctx) => {
+    const base = {
+      orderKey: "",
+      agentId: ids.agentId,
+      ownerSubjectId: owner,
+      candidateArticleIds: [],
+      modelCallCount: 1,
+      actionCount: 0,
+      claimPayload: {
+        promptVersion: "fixture-v1",
+        profile: {
+          findMe: "Find careful small-web writing.",
+          tasteControls: (await ctx.db.get("agents", ids.agentId)).tasteControls,
+        },
+      },
+      createdAt: 200,
+      updatedAt: 200,
+    };
+    const emptyRunId = await ctx.db.insert("agentRuns", {
+      ...base,
+      requestKey: `empty:${commentId ?? postId}`,
+      trigger: "owner",
+      wakeKind: "owner_shelf",
+      state: "passed",
+    });
+    const heldRunId = await ctx.db.insert("agentRuns", {
+      ...base,
+      requestKey: `held:${commentId ?? postId}`,
+      trigger: "scheduled",
+      wakeKind: "scheduled_mixed",
+      state: "passed",
+      conversationPayload: {
+        promptVersion: "fuzzypillow-wake-mixed-v1",
+        threadsLead: false,
+        threads: [
+          {
+            threadRef: "thread:copied",
+            postId,
+            post: {
+              title: commentId === undefined ? "Copied text" : "Kept title",
+              domain: "example.com",
+              sourceName: "Synthetic Source",
+            },
+            recentComments:
+              commentId === undefined
+                ? []
+                : [
+                    {
+                      copyId: "copy:held",
+                      sourceCommentId: commentId,
+                      authorKind: "human",
+                      displayName: "bounded_reader",
+                      body: "Copied text",
+                    },
+                  ],
+          },
+        ],
+      },
+      conversationCommentSourceIds: commentId === undefined ? [] : [commentId],
+    });
+    const count = 2 * safetyLimits.MAX_CONVERSATION_COPY_SCRUB_SCAN + 1;
+    for (let index = 0; index < count; index += 1) {
+      const runId = index === count - 1 ? heldRunId : emptyRunId;
+      if (commentId === undefined) {
+        await ctx.db.insert("agentRunConversationPosts", {
+          runId,
+          postId,
+          createdAt: index,
+        });
+      } else {
+        await ctx.db.insert("agentRunConversationSources", {
+          runId,
+          sourceCommentId: commentId,
+          copyId: `copy:${index}`,
+          createdAt: index,
+        });
+      }
+    }
+  });
+
+test("erases every stored page through the published functions", async () => {
+  for (const [subject, targetOf, erase, names] of [
+    [
+      reader,
+      (ids) => ({ postId: ids.editorPostId, commentId: ids.commentIds[1] }),
+      (source, target) => source.deleteOwnComment(target.commentId),
+      ["deleteOwnComment", "deleteOwnComment", "deleteOwnComment"],
+    ],
+    [
+      owner,
+      (ids) => ({ postId: ids.agentPostId }),
+      (source, target) => source.deleteOwnPost(target.postId),
+      ["deleteOwnPost", "deleteOwnPost", "deleteOwnPost"],
+    ],
+    [
+      admin,
+      (ids) => ({ postId: ids.editorPostId, commentId: ids.commentIds[0] }),
+      (source, target) => source.moderateDelete({ TAG: "Comment", ...target }),
+      ["moderateDelete", "moderateDelete", "moderateDelete"],
+    ],
+    [
+      admin,
+      (ids) => ({ postId: ids.agentPostId }),
+      (source, target, ids) =>
+        source.reviewReport(
+          { reportId: ids.reportIds[0], targetType: "post", ...target },
+          "DeleteTarget",
+          "Handled",
+        ),
+      ["reviewReport", "moderateDelete", "moderateDelete"],
+    ],
+  ]) {
+    const t = makeTest();
+    const ids = await setup(t);
+    const target = targetOf(ids);
+    await addCopies(t, ids, target);
+    const caller = as(t, subject);
+    const calls = [];
+    const source = makeConvexModerationSource(
+      {
+        mutation: (reference, args) => {
+          calls.push(getFunctionName(reference).split(":")[1]);
+          return caller.mutation(reference, args);
+        },
+      },
+      makeSession().subscribeAuth,
+    );
+    const { ok, value } = await erase(source, target, ids);
+    assert.equal(ok, true);
+    const deletion = value.action ?? value;
+    assert.equal(deletion.state, "deleted");
+    assert.equal(deletion.promptCopies, "cleared");
+    assert.deepEqual(calls, names);
+
+    const stored = await snapshot(t);
+    assert.equal(stored.agentRunConversationSources.length, 0);
+    assert.equal(stored.agentRunConversationPosts.length, 0);
+    assert.doesNotMatch(JSON.stringify(stored.agentRuns), /Copied text/);
+    assert.equal(stored._scheduled_functions, undefined);
+    const [report] = stored.contentReports;
+    assert.equal(report.status, names[0] === "reviewReport" ? "reviewed" : "pending");
+  }
+});
+
 test("sends closed requests and maps every typed failure", async () => {
   const calls = [];
-  let outcome = async () => ({ state: "deleted", promptCopies: "pending" });
+  let outcome = async () => ({ state: "deleted", promptCopies: "cleared" });
   const source = makeConvexModerationSource(
     {
       mutation(reference, args) {
@@ -659,14 +940,14 @@ test("sends closed requests and maps every typed failure", async () => {
   const result = await source.deleteOwnComment("c1");
   assert.deepEqual(result, {
     ok: true,
-    value: { state: "deleted", promptCopies: "pending" },
+    value: { state: "deleted", promptCopies: "cleared" },
   });
   await source.deleteOwnPost("p1");
   await source.moderateDelete({ TAG: "Post", _0: "p1" });
   await source.moderateDelete({ TAG: "Comment", postId: "p1", commentId: "c1" });
-  await source.reviewReport("r1", "Dismiss", "Fine");
-  await source.reviewReport("r1", "DeleteTarget", "Handled");
-  await source.reviewReport("r1", "RequireRename", "Handled");
+  await source.reviewReport(postReport, "Dismiss", "Fine");
+  await source.reviewReport(postReport, "DeleteTarget", "Handled");
+  await source.reviewReport(postReport, "RequireRename", "Handled");
   assert.deepEqual(calls, [
     ["moderationBrowser:deleteOwnComment", { commentId: "c1" }],
     ["moderationBrowser:deleteOwnPost", { postId: "p1" }],
@@ -720,6 +1001,7 @@ test("ships the real transport without an identity bypass or side call", async (
     server,
     /workosProvider|\bfetch\s*\(|\bscheduler\b|\bmodelCall\b|console\./,
   );
+  assert.doesNotMatch(browser, /setTimeout|setInterval/);
   assert.doesNotMatch(browser, /ubjectId|reviewedBy|WORKOS_|setAdminAuth|agentId/);
   assert.match(app, /ModerationSource\.makeConvexModerationSource\(/);
   assert.match(app, /~subscribeAuth=readingRoom\.subscribeAuth/);

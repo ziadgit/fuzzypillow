@@ -28,7 +28,10 @@ type reportItem = {
 
 type reportPage = ReadingRoomDomain.page<reportItem>
 
-/** `already_deleted` is a confirmed no-op; `pending` copies need a repeat. */
+/**
+ * `already_deleted` is a confirmed no-op. `pending` means stored copies remain,
+ * and repeating the deletion continues erasing them.
+ */
 type deletionResult = {state: string, promptCopies: string}
 
 /** The supplied thread targets the signed-in reader may delete as their own. */
@@ -87,7 +90,7 @@ type moderationSource = {
     (ownContent => unit),
     (moderationFailure => unit),
   ) => unsubscribe,
-  reviewReport: (string, disposition, string) => promise<moderationResult<reviewResult>>,
+  reviewReport: (reportItem, disposition, string) => promise<moderationResult<reviewResult>>,
   deleteOwnComment: string => promise<moderationResult<deletionResult>>,
   deleteOwnPost: string => promise<moderationResult<deletionResult>>,
   moderateDelete: moderationTarget => promise<moderationResult<deletionResult>>,
@@ -206,6 +209,52 @@ let settle = (request: promise<'value>): promise<moderationResult<'value>> =>
     error => Promise.resolve({ok: false, failure: failureFromConvexError(error)}),
   )
 
+/** One call erases one bounded page of copies, so this bounds one deletion. */
+let maxDeletionCalls = 40
+
+/** What a report is about, or `None` when a comment report names no comment. */
+let reportTarget = (report: reportItem): option<moderationTarget> =>
+  switch report {
+  | {targetType: "post", postId} => Some(Post(postId))
+  | {targetType: "comment", postId, commentId} => Some(Comment({postId, commentId}))
+  | _ => None
+  }
+
+/** Run one request, telling it when the session that started it has ended. */
+let withSession = async (
+  ~subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,
+  request: ref<bool> => promise<'value>,
+): 'value => {
+  let sameSession = ref(true)
+  let stopAuth = subscribeAuth(status =>
+    if status != WorkOsSession.SignedIn {
+      sameSession := false
+    }
+  )
+  let value = await request(sameSession)
+  stopAuth()
+  value
+}
+
+/**
+ * Repeat one deletion until no stored copies remain. A failure, the call bound,
+ * or a changed session stops it with the copies still `pending`.
+ */
+let rec eraseRemaining = async (
+  erase: unit => promise<moderationResult<deletionResult>>,
+  ~sameSession: ref<bool>,
+  ~callsLeft: int,
+): string =>
+  if callsLeft <= 0 || !sameSession.contents {
+    "pending"
+  } else {
+    switch await erase() {
+    | {ok: true, value: {promptCopies: "cleared"}} => "cleared"
+    | {ok: true} => await eraseRemaining(erase, ~sameSession, ~callsLeft=callsLeft - 1)
+    | _ => "pending"
+    }
+  }
+
 let subscribePrivate = (~subscribeAuth, ~openQuery, ~empty, onFrame, onError) =>
   PrivateSubscription.make(
     ~subscribeAuth,
@@ -225,7 +274,8 @@ let subscribePrivate = (~subscribeAuth, ~openQuery, ~empty, onFrame, onError) =>
 /**
  * Browser transport for report review and content deletion. Requests carry no
  * identity, role, or agent field. The queue and the own-content read are live
- * only while signed in.
+ * only while signed in. Deletions repeat, within a bound, until their stored
+ * copies are erased; a report is only ever closed once.
  */
 let makeConvexModerationSource = (
   client: convexClient,
@@ -237,6 +287,34 @@ let makeConvexModerationSource = (
   let deleteCommentReference = makeFunctionReference("moderationBrowser:deleteOwnComment")
   let deletePostReference = makeFunctionReference("moderationBrowser:deleteOwnPost")
   let moderateReference = makeFunctionReference("moderationBrowser:moderateDelete")
+
+  let moderateOnce = (target: moderationTarget) =>
+    settle(
+      convexModerateDelete(
+        client,
+        moderateReference,
+        switch target {
+        | Post(postId) => {targetType: "post", postId}
+        | Comment({postId, commentId}) => {targetType: "comment", postId, commentId}
+        },
+      ),
+    )
+
+  // The first answer says whether this request deleted the target.
+  let deleteFully = (erase: unit => promise<moderationResult<deletionResult>>) =>
+    withSession(~subscribeAuth, async sameSession =>
+      switch await erase() {
+      | {ok: true, value: {promptCopies: "pending"} as first} =>
+        let promptCopies = await eraseRemaining(
+          erase,
+          ~sameSession,
+          ~callsLeft=maxDeletionCalls - 1,
+        )
+        {ok: true, value: {...first, promptCopies}}
+      | result => result
+      }
+    )
+
   {
     subscribeReportQueue: (cursor, onPage, onError) =>
       subscribePrivate(
@@ -268,42 +346,54 @@ let makeConvexModerationSource = (
         onContent,
         onError,
       ),
-    reviewReport: (reportId, disposition, resolutionNote) =>
-      settle(
-        convexReviewReport(
-          client,
-          reviewReference,
-          switch disposition {
-          | Dismiss => {reportId, disposition: "dismiss", resolutionNote}
-          | DeleteTarget => {
-              reportId,
-              disposition: "act",
-              resolutionNote,
-              action: {kind: "delete_target"},
-            }
-          | RequireRename => {
-              reportId,
-              disposition: "act",
-              resolutionNote,
-              action: {kind: "require_rename"},
-            }
-          },
-        ),
-      ),
+    reviewReport: (report, disposition, resolutionNote) =>
+      withSession(~subscribeAuth, async sameSession => {
+        let {reportId} = report
+        let reviewed = await settle(
+          convexReviewReport(
+            client,
+            reviewReference,
+            switch disposition {
+            | Dismiss => {reportId, disposition: "dismiss", resolutionNote}
+            | DeleteTarget => {
+                reportId,
+                disposition: "act",
+                resolutionNote,
+                action: {kind: "delete_target"},
+              }
+            | RequireRename => {
+                reportId,
+                disposition: "act",
+                resolutionNote,
+                action: {kind: "require_rename"},
+              }
+            },
+          ),
+        )
+        // The closed report cannot be reviewed again, so the rest of the copies
+        // are erased through the proactive deletion of the same target.
+        switch (reviewed, reportTarget(report)) {
+        | (
+            {ok: true, value: {status, action: {promptCopies: "pending"} as action}},
+            Some(target),
+          ) =>
+          let promptCopies = await eraseRemaining(
+            () => moderateOnce(target),
+            ~sameSession,
+            ~callsLeft=maxDeletionCalls - 1,
+          )
+          {ok: true, value: {status, action: {...action, promptCopies}}}
+        | _ => reviewed
+        }
+      }),
     deleteOwnComment: commentId =>
-      settle(convexDeleteOwnComment(client, deleteCommentReference, {commentId: commentId})),
-    deleteOwnPost: postId =>
-      settle(convexDeleteOwnPost(client, deletePostReference, {postId: postId})),
-    moderateDelete: target =>
-      settle(
-        convexModerateDelete(
-          client,
-          moderateReference,
-          switch target {
-          | Post(postId) => {targetType: "post", postId}
-          | Comment({postId, commentId}) => {targetType: "comment", postId, commentId}
-          },
-        ),
+      deleteFully(() =>
+        settle(convexDeleteOwnComment(client, deleteCommentReference, {commentId: commentId}))
       ),
+    deleteOwnPost: postId =>
+      deleteFully(() =>
+        settle(convexDeleteOwnPost(client, deletePostReference, {postId: postId}))
+      ),
+    moderateDelete: target => deleteFully(() => moderateOnce(target)),
   }
 }

@@ -107,7 +107,7 @@ let closedMessage = (
     `Report closed. The ${noun} had already been deleted.`
   | (DeleteTarget, Some({promptCopies: "cleared"})) => `Report closed. The ${noun} was deleted.`
   | (DeleteTarget, _) =>
-    `Report closed. The ${noun} is no longer shown, but erasing its stored copies is not finished.`
+    `Report closed. The ${noun} is no longer shown, but erasing its stored copies is not finished. Choose “${ErasureResume.buttonLabel}” to continue.`
   | (RequireRename, Some({state: "already_held"})) =>
     "Report closed. The agent was already required to change its name."
   | (RequireRename, _) => "Report closed. The agent is now required to change its name."
@@ -155,6 +155,11 @@ let mountReportReview = (
   let queueStatus = makeStatus("report-queue-status")
   let outcome = makeStatus("report-outcome")
   outcome->setAttribute("class", "report-outcome")
+  let unfinished = ErasureResume.make(
+    ~role="report-resume",
+    ~status=outcome,
+    ~fallbackFocus=heading,
+  )
   let error = makeChild("p", "Reports could not be loaded. Try again.")
   error->setAttribute("role", "alert")
   setHidden(error, true)
@@ -168,7 +173,7 @@ let mountReportReview = (
   more->setAttribute("type", "button")
   more->setAttribute("data-role", "report-load-more")
   setHidden(more, true)
-  [heading, queueStatus, outcome, error, retry, list, more]->Array.forEach(child =>
+  [heading, queueStatus, outcome, unfinished.button, error, retry, list, more]->Array.forEach(child =>
     section->appendChild(child)
   )
   root->appendChild(section)
@@ -220,6 +225,7 @@ let mountReportReview = (
     generation := generation.contents + 1
     closed := []
     outcome->setText("")
+    unfinished.clear()
     showRows([])
   }
 
@@ -296,7 +302,7 @@ let mountReportReview = (
     let started = generation.contents
     row->setWorking(true)
     outcome->setText("Saving the decision…")
-    let result = await source.reviewReport(row.report.reportId, decision, note)
+    let result = await source.reviewReport(row.report, decision, note)
     if started == generation.contents {
       row->setWorking(false)
       let isClosed = switch result {
@@ -305,6 +311,11 @@ let mountReportReview = (
       }
       if isClosed {
         closed := Array.concat(closed.contents, [row.report.reportId])
+      }
+      switch (result, ModerationSource.reportTarget(row.report)) {
+      | ({ok: true, value: {action: {promptCopies: "pending"}}}, Some(target)) =>
+        unfinished.add(row.report.reportId, () => source.moderateDelete(target))
+      | _ => ()
       }
       outcome->setText(
         if result.ok {

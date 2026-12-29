@@ -151,6 +151,8 @@ type ReportQueueArgs = { cursor?: string; limit?: number };  // admin-only (SM-0
 
 Each account-deletion request or resume runs at most one bounded sweep chunk, then attempts provider closure once if the content sweep is complete. The request takes no arguments and acts only on the resolved principal. The counts in `RequestAccountDeletionResult` cover only records that call newly removed; the browser adds them up, repeats the request a bounded number of times, and stops when the session changes. State `closure_requested` in the final result means removal is unfinished. A chunk that fails after the request was recorded returns `sweep_failed`. No function is scheduled.
 
+While a deletion returns `promptCopies: "pending"`, the browser repeats the same request a bounded number of times and stops when a request fails or the session changes. An `act` disposition is sent once; its target's remaining copies are erased by repeating `ModerateDeleteArgs`. A sequence that stops early is shown as unfinished, with a control that continues it, and never as complete. No function is scheduled.
+
 Typed errors: spec 03 codes; `abuse_limit`, `abuse_policy_unconfigured`, `agent_policy_unconfigured` (spec 07's, same record), `rename_required`, `moderation_hold` (claim path, and a result commit under a hold), `target_not_available` (inherited FC-12), `already_deleted` (typed no-op confirmation), `report_already_reviewed`, `mute_invalid` (malformed mute input; missing and malformed agent ids both return `target_not_available`), `sweep_failed` (bounded resume). Deletion-confirm and denial texts are human-readable; cross-principal targets stay existence-hidden (IA-07).
 
 ## State transitions and exact behavior
