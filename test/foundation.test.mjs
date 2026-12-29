@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
@@ -78,6 +78,10 @@ test("verifies the foundation outside a git work tree", async () => {
     new URL("scripts/verify-foundation.mjs", root),
     path.join(workspace, "scripts/verify-foundation.mjs"),
   );
+  await copyFile(
+    new URL("scripts/sentry-dsn.mjs", root),
+    path.join(workspace, "scripts/sentry-dsn.mjs"),
+  );
   await mkdir(path.join(workspace, "src"), { recursive: true });
   for (const file of [
     "package.json",
@@ -99,6 +103,8 @@ test("verifies the foundation outside a git work tree", async () => {
     path.join(workspace, "dist/assets/index-test.js"),
     browserBundle,
   );
+  await mkdir(path.join(workspace, "build/sourcemaps/assets"), { recursive: true });
+  await writeFile(path.join(workspace, "build/sourcemaps/assets/index-test.js.map"), "{}");
   await writeFile(
     path.join(workspace, "dist/assets/index-test.css"),
     "[data-fuzzypillow-theme] :focus-visible { outline: 2px solid var(--b-focus); outline-offset: 2px; } @media (prefers-reduced-motion: reduce) { [data-fuzzypillow-theme] * { transition-duration: 0.01ms !important; } }\n",
@@ -253,6 +259,30 @@ test("verifies the foundation outside a git work tree", async () => {
     path.join(workspace, "src/Rescript/BadBrowser.res"),
     "let safeBrowserSource = true\n",
   );
+
+  const verify = () =>
+    spawnSync("node", ["scripts/verify-foundation.mjs"], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: workspace },
+    });
+  const sentrySource = await read("src/sentry.js");
+  const sentryFixtures = [
+    ["src/sentry.js", sentrySource.replace("userInfo: false", "userInfo: true"), sentrySource, /must turn off userInfo/],
+    ["notes.md", `https://${"0a".repeat(16)}@o1.ingest.us.sentry.io/42\n`, "", /DSN must come from the environment, not notes\.md/],
+  ];
+  for (const [file, bad, good, expected] of sentryFixtures) {
+    await writeFile(path.join(workspace, file), bad);
+    const rejected = verify();
+    assert.notEqual(rejected.status, 0, file);
+    assert.match(rejected.stderr, expected);
+    await writeFile(path.join(workspace, file), good);
+  }
+  const mapPath = path.join(workspace, "build/sourcemaps/assets/index-test.js.map");
+  await rm(mapPath);
+  assert.match(verify().stderr, /must keep a source map for Sentry/);
+  await writeFile(mapPath, "{}");
+  assert.equal(verify().status, 0);
 
   const forbiddenArtifacts = [
     {

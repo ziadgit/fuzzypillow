@@ -2,6 +2,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { findSentryDsn } from "./sentry-dsn.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (relativePath) => readFile(path.join(root, relativePath), "utf8");
@@ -114,6 +115,11 @@ assert(
   distFiles.every((file) => !file.endsWith(".map")),
   "the production artifact must not contain source maps",
 );
+for (const file of distFiles.filter((name) => name.endsWith(".js"))) {
+  const map = path.join("build/sourcemaps", `${path.relative(path.join(root, "dist"), file)}.map`);
+  const contents = await readFile(path.join(root, map), "utf8").catch(() => null);
+  assert(contents !== null, `the build must keep a source map for Sentry: ${map}`);
+}
 // The application's own bundle and the vendor monitoring chunk are checked
 // separately. The application bundle must be free of remote assets and of
 // dynamic CSS construction; a vendor SDK may ship optional code for features
@@ -269,6 +275,13 @@ assert(
   ),
   "the Sentry initialization must not enable a remote-loading feature (feedback widget or session replay) or default personal information",
 );
+// SDK v11 collects by default and ignores `sendDefaultPii`.
+for (const setting of ["userInfo", "cookies", "httpHeaders", "urlQueryParams"]) {
+  assert(
+    new RegExp(`\\b${setting}: false\\b`).test(sentryInitialization),
+    `the Sentry initialization must turn off ${setting} collection`,
+  );
+}
 assert(
   browserBundle.includes("data-fuzzypillow-theme") &&
     browserBundle.includes("--b-background") &&
@@ -400,6 +413,10 @@ for (const relativePath of repositoryFiles) {
   );
   const contents = await readFile(path.join(root, relativePath));
   if (contents.includes(0)) continue;
+  assert(
+    !findSentryDsn(contents.toString("utf8")),
+    `a Sentry DSN must come from the environment, not ${relativePath}`,
+  );
   for (const pattern of forbiddenArtifacts.slice(0, 5)) {
     assert(
       !pattern.test(contents.toString("utf8")),

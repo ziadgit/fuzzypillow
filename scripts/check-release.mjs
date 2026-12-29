@@ -149,7 +149,7 @@ export const readReleaseGates = async (root, runChecks = runLocalChecks) => {
   if (noRoutes.length > 0) add("privacy_terms", "fail", noRoutes.map((route) => `missing: the ${route} page`));
   else add("privacy_terms", "unknown", "the builder's approval of the copy and contact route is not checked yet (FP-045)");
 
-  add("partner_wiring", "unknown", "the added partner's production setup is not checked yet (FP-044)");
+  add("partner_wiring", "unknown", "only the builder can confirm that the production host sets the Sentry DSN, environment, and release");
   if (await isFile(readinessPath)) add("readiness_record", "unknown", `${readinessPath} is not validated yet (FP-046)`);
   else add("readiness_record", "fail", `missing: ${readinessPath} (FP-046)`);
   add("deployment_authorization", "unknown", "only the builder can authorize this commit (FP-046)");

@@ -8,17 +8,20 @@
 // provider/auth secrets never pass through here.
 //
 // Two deliberate privacy choices, matching the builder's instruction:
-//   - `sendDefaultPii: false` keeps IP addresses and user-agent data out of
-//     events.
+//   - No default personal information. SDK v11 ignores `sendDefaultPii` and
+//     collects by default, so `dataCollection` is what keeps IP addresses,
+//     user-agent data, and query strings (the sign-in callback carries a
+//     one-time code in one) out of events.
 //   - Session Replay is not installed at all, so no user session is ever
 //     recorded.
 import * as Sentry from "@sentry/browser";
 
 const dsn = import.meta.env.VITE_SENTRY_DSN;
-const environment = import.meta.env.VITE_SENTRY_ENVIRONMENT ?? "development";
-const release = import.meta.env.VITE_SENTRY_RELEASE;
+const environment = import.meta.env.VITE_SENTRY_ENVIRONMENT || import.meta.env.MODE;
+const release = import.meta.env.VITE_SENTRY_RELEASE || undefined;
 const tracesSampleRate = Number(
-  import.meta.env.VITE_SENTRY_TRACES_SAMPLE_RATE ?? "1.0",
+  import.meta.env.VITE_SENTRY_TRACES_SAMPLE_RATE ||
+    (environment === "production" ? "0.1" : "1.0"),
 );
 
 if (dsn) {
@@ -28,6 +31,14 @@ if (dsn) {
     release,
     tracesSampleRate,
     sendDefaultPii: false,
+    dataCollection: {
+      userInfo: false,
+      cookies: false,
+      httpHeaders: false,
+      httpBodies: [],
+      urlQueryParams: false,
+      stackFrameVariables: false,
+    },
   });
   // Exposed so the ReScript application can report a handled error without
   // duplicating the SDK's configuration.

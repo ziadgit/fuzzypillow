@@ -207,6 +207,23 @@ The builder-approved `D-END` harness rehearses **Wake once** in a browser with n
 
 The automated tests cover the endpoint and the staged functions with `convex-test`. Steps 2 to 4 have not been run against a real local Convex backend yet; that happens in FP-042.
 
+## Error monitoring
+
+`src/sentry.js` starts Sentry in the browser before the application loads. It reports to the `fuzzypillow-web` project in the `fuzzypillow` organization. The build reads these values from its environment, and none of them belongs in a checked-in file:
+
+| Variable | Production value | When empty |
+| --- | --- | --- |
+| `VITE_SENTRY_DSN` | the project's DSN | Sentry does not start |
+| `VITE_SENTRY_ENVIRONMENT` | `production` | the Vite mode: `development` for `npm run dev`, `production` for a build |
+| `VITE_SENTRY_RELEASE` | leave empty on Vercel | the commit Vercel builds, from `VERCEL_GIT_COMMIT_SHA` |
+| `VITE_SENTRY_TRACES_SAMPLE_RATE` | `0.1` | `0.1` in production, `1.0` elsewhere |
+
+Reports carry the error, the page address without its query string, and recent technical steps such as clicks and requests. The SDK is told not to collect IP addresses, request headers (including the user agent), cookies, request bodies, or query strings, and Session Replay is not installed. SDK v11 ignores the older `sendDefaultPii` setting, so `dataCollection` in `src/sentry.js` is what enforces this; check it again before a major SDK upgrade.
+
+If Sentry is unreachable or refuses a report, the report is dropped and the app keeps working. Nothing in the app reads data from Sentry. `SENTRY_DSN` is reserved for server-side reporting, which no Convex code uses yet.
+
+`npm run build` keeps the source maps in `build/sourcemaps/`, outside the published `dist/`. Uploading them to Sentry is a separate step for the builder.
+
 ## Configuration and safety
 
 The foundation needs no `.env` file, provider secret, Convex URL, article source, account, or production configuration. Environment and credential files remain ignored. The production browser artifact is checked for credential markers and known provider endpoints, and package scripts are checked for deployment/publication side effects.

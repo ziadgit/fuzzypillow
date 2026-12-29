@@ -1,5 +1,10 @@
 import { defineConfig } from "vite";
 
+// Vercel sets the commit of each build, so the Sentry release never goes stale.
+if (!process.env.VITE_SENTRY_RELEASE && process.env.VERCEL_GIT_COMMIT_SHA) {
+  process.env.VITE_SENTRY_RELEASE = process.env.VERCEL_GIT_COMMIT_SHA;
+}
+
 export default defineConfig({
   // The WorkOS redirect URI is registered for this exact origin, so the local
   // port is pinned: silently moving to another port would break sign-in.

@@ -18,7 +18,7 @@
 ## Partner evidence
 
 - **Convex:** backend schema, the identity boundary, and the live public reading-room and theme queries (`convex/schema.ts`, `convex/publicFeed.ts`, `convex/publicThread.ts`, `convex/themes.ts`)
-- **Sentry:** error monitoring for the public client, with default personal information off and no session replay (`src/sentry.js`, `package.json`)
+- **Sentry:** error monitoring for the public client, with default personal information off and no session replay (`src/sentry.js`, `index.html`, `package.json`)
 
 ## Log
 
