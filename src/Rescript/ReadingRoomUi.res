@@ -225,6 +225,8 @@ let mountReadingRoom = (
   retry->setAttribute("type", "button")
   setHidden(retry, true)
   let openThread: ref<(string, option<ReadingRoomDomain.feedItem>) => unit> = ref((_, _) => ())
+  let openReport: ref<(ModerationSource.reportItem, unit => unit) => unit> = ref((_, _) => ())
+  let forgetReport: ref<unit => unit> = ref(() => ())
   let agentManagementHandle: ref<option<AgentManagementUi.agentManagementHandle>> = ref(None)
   let mutes =
     muteSource->Option.map(muteBoundary =>
@@ -297,6 +299,13 @@ let mountReadingRoom = (
       reviewHost,
       moderation,
       ~subscribeAuth=source.subscribeAuth,
+      ~onOpenTarget=(report, returnFocus) =>
+        openReport.contents(report, () => {
+          // A closed panel cannot take focus.
+          details->setAttribute("open", "")
+          returnFocus()
+        }),
+      ~onAccessLost=() => forgetReport.contents(),
     ).destroy
   | None => () => ()
   }
@@ -363,6 +372,8 @@ let mountReadingRoom = (
   let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)
   let libraryPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicArticle>>> = ref(None)
   let threadOpen = ref(false)
+  // Set while the open thread was reached from a report.
+  let returnToReport: ref<option<unit => unit>> = ref(None)
 
   let showFeed = () => {
     threadOpen := false
@@ -383,7 +394,9 @@ let mountReadingRoom = (
     | None => false
     }
     setHidden(retry, threadOpen.contents || !(feedFailed || libraryFailed))
-    feedHeading->focusElement
+    let returnFocus = returnToReport.contents->Option.getOr(() => feedHeading->focusElement)
+    returnToReport := None
+    returnFocus()
   }
 
   let threadHandle = ThreadUi.mountThreadView(
@@ -394,7 +407,7 @@ let mountReadingRoom = (
     ~moderationSource,
     ~mutes,
   )
-  openThread := (postId, item) => {
+  let showThread = (postId, item, origin) => {
     threadOpen := true
     setHidden(feedSection, true)
     setHidden(librarySection, true)
@@ -402,7 +415,19 @@ let mountReadingRoom = (
     ownErasures->Option.forEach(erasures => setHidden(erasures.element, true))
     setHidden(threadSection, false)
     setHidden(retry, true)
-    threadHandle.openThread(postId, item)
+    threadHandle.openThread(postId, item, origin)
+  }
+  openThread := (postId, item) => {
+    returnToReport := None
+    showThread(postId, item, ThreadUi.FromFeed)
+  }
+  openReport := (report, returnFocus) => {
+    returnToReport := Some(returnFocus)
+    showThread(report.postId, None, ThreadUi.FromReport({commentId: report.commentId}))
+  }
+  forgetReport := () => {
+    returnToReport := None
+    threadHandle.forgetReport()
   }
 
   let render = () => {

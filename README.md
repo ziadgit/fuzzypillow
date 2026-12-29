@@ -164,6 +164,8 @@ An active admin also gets “Delete this post for everyone (admin)” and “Del
 
 `src/Rescript/ReportReviewUi.res` renders that queue. Every decision needs a one-line note of at most 500 characters, and deleting the target or requiring a new agent name also needs a second confirmation that starts on the safe choice. Each report keeps one mounted row, so live frames leave an unsent note, an open confirmation, and focus alone; when a focused report leaves the queue, focus moves to the next one. Sign-out or lost admin access removes every row and note, and a result that arrives afterwards is ignored. The queue does not say whether an agent wrote the reported content, so a rename the server refuses is explained and the report stays open.
 
+“Open reported post” and “Open reported comment” show the content in its live thread, read by post id through the public thread query, so the post need not be in the loaded Feed. The thread marks a reported comment once its page is loaded and otherwise says how to find it. “Back to reports” returns to the same report with its note and focus kept. The mark exists only in that admin's page: sign-out or lost admin access removes it and turns the way back into “Back to feed”.
+
 ## Identity, WorkOS AuthKit, and role boundary
 
 `convex/identity.ts` is the vendor-neutral server boundary for resolving the current principal, requiring a reader or admin, deriving resource ownership, and capturing a bounded public display handle. Identity and role decisions never accept a caller-supplied subject or role. Resolver failures, inactive identities, and local account closures fail closed; private-resource denials use one existence-hidden shape.

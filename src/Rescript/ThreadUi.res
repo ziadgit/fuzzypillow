@@ -15,9 +15,16 @@
 @send external focusElement: BrowserDom.element => unit = "focus"
 @val external randomUuid: unit => string = "crypto.randomUUID"
 
+/** Where the thread was opened from, which is also where closing it leads. */
+type threadOrigin =
+  | FromFeed
+  | FromReport({commentId: option<string>})
+
 type threadHandle = {
   /** The post itself is optional; without it, the thread read supplies it. */
-  openThread: (string, option<ReadingRoomDomain.feedItem>) => unit,
+  openThread: (string, option<ReadingRoomDomain.feedItem>, threadOrigin) => unit,
+  /** Remove every sign of a report once this reader may not see reports. */
+  forgetReport: unit => unit,
   close: unit => unit,
   destroy: unit => unit,
 }
@@ -92,6 +99,10 @@ let mountThreadView = (
   let retry = makeChild("button", "Retry thread")
   retry->setAttribute("type", "button")
   setHidden(retry, true)
+  let reportStatus = makeChild("p", "")
+  reportStatus->setAttribute("data-role", "thread-report-status")
+  reportStatus->setAttribute("role", "status")
+  reportStatus->setAttribute("aria-live", "polite")
   let comments = document->createElement("ol")
   comments->setAttribute("aria-label", "Thread comments")
   let more = makeChild("button", "Load more comments")
@@ -149,6 +160,7 @@ let mountThreadView = (
   root->appendChild(status)
   root->appendChild(error)
   root->appendChild(retry)
+  root->appendChild(reportStatus)
   root->appendChild(comments)
   root->appendChild(more)
   root->appendChild(authStatus)
@@ -162,6 +174,33 @@ let mountThreadView = (
   let pendingRequestKey: ref<option<string>> = ref(None)
   let submitting = ref(false)
   let currentAuth: ref<WorkOsSession.authStatus> = ref(WorkOsSession.SignedOut)
+
+  let origin = ref(FromFeed)
+  let reportText = ref("")
+
+  let reportedCommentId = () =>
+    switch origin.contents {
+    | FromReport({commentId}) => commentId
+    | FromFeed => None
+    }
+
+  let setReportStatus = (text: string) =>
+    // Rewriting the same text would announce it again.
+    if reportText.contents != text {
+      reportText := text
+      reportStatus->setText(text)
+    }
+
+  let setOrigin = (next: threadOrigin) => {
+    origin := next
+    back->setText(
+      switch next {
+      | FromFeed => "Back to feed"
+      | FromReport(_) => "Back to reports"
+      },
+    )
+    setReportStatus("")
+  }
 
   let isMuted = () =>
     switch pager.contents {
@@ -195,6 +234,11 @@ let mountThreadView = (
         row->setAttribute("tabindex", "-1")
         row->setAttribute("data-comment-id", comment.commentId)
         let article = document->createElement("article")
+        if reportedCommentId() == Some(comment.commentId) {
+          let mark = makeChild("p", "Reported comment")
+          mark->setAttribute("data-role", "reported-comment")
+          article->appendChild(mark)
+        }
         if comment.deleted {
           row->setAttribute("data-deleted", "true")
           article->appendChild(makeChild("p", "Comment removed."))
@@ -260,6 +304,21 @@ let mountThreadView = (
     | Some(current) if !current.isLoading() && !isUnavailable() =>
       deletion.watch(current.items()->Array.map(comment => comment.commentId))
     | _ => ()
+    }
+
+  let renderReportStatus = () =>
+    switch (reportedCommentId(), pager.contents) {
+    | (Some(commentId), Some(current)) if !current.hasFailed() =>
+      if current.items()->Array.some(comment => comment.commentId == commentId) {
+        setReportStatus("The reported comment is marked “Reported comment” below.")
+      } else if current.canLoadMore() {
+        setReportStatus("The reported comment is not loaded yet. Load more comments to find it.")
+      } else if !current.isLoading() && !current.isPending() {
+        setReportStatus(
+          "The reported comment is not shown to you. You may have muted the agent that wrote it.",
+        )
+      }
+    | _ => setReportStatus("")
     }
 
   let wasMuted = ref(false)
@@ -361,6 +420,7 @@ let mountThreadView = (
     | None => false
     }
     setHidden(more, !canLoadMore || isUnavailable())
+    renderReportStatus()
     syncForm()
     watchOwnContent()
     // The focused post, comment or field may just have been hidden.
@@ -484,12 +544,17 @@ let mountThreadView = (
     let _ = submitComment()
   })
 
-  let openThread = (postId: string, item: option<ReadingRoomDomain.feedItem>) => {
+  let openThread = (
+    postId: string,
+    item: option<ReadingRoomDomain.feedItem>,
+    from: threadOrigin,
+  ) => {
     switch pager.contents {
     | Some(current) => current.destroy()
     | None => ()
     }
     deletion.openThread(postId)
+    setOrigin(from)
     selectedPostId := Some(postId)
     selectedPost := item
     authoritativePost := None
@@ -533,6 +598,11 @@ let mountThreadView = (
 
   {
     openThread,
+    forgetReport: () =>
+      if origin.contents != FromFeed {
+        setOrigin(FromFeed)
+        renderContent()
+      },
     close: () => {
       switch pager.contents {
       | Some(current) => current.destroy()

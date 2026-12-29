@@ -19,6 +19,10 @@
   overflow-wrap: anywhere;
 }
 
+[data-role="reported-comment"] {
+  font-weight: 700;
+}
+
 .run-queue-results,
 .report-outcome,
 .mute-status,

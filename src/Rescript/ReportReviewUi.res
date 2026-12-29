@@ -132,11 +132,17 @@ let failureMessage = (
   | _ => "The decision could not be saved. Please try again."
   }
 
-/** Mount the admin queue of pending reports. The server authorizes every read. */
+/**
+ * Mount the admin queue of pending reports. The server authorizes every read.
+ * `onOpenTarget` also receives the action that returns focus to the report, and
+ * `onAccessLost` runs whenever this reader may no longer see any report.
+ */
 let mountReportReview = (
   root: BrowserDom.element,
   source: ModerationSource.moderationSource,
   ~subscribeAuth: (WorkOsSession.authStatus => unit) => ReadingRoomDomain.unsubscribe,
+  ~onOpenTarget: (ModerationSource.reportItem, unit => unit) => unit,
+  ~onAccessLost: unit => unit,
 ): reportReviewHandle => {
   root->setText("")
   let section = document->createElement("section")
@@ -228,6 +234,7 @@ let mountReportReview = (
     outcome->setText("")
     unfinished.clear()
     showRows([])
+    onAccessLost()
   }
 
   let rec render = () => {
@@ -468,6 +475,13 @@ let mountReportReview = (
       )
     )
 
+    let _ = addButton(element, `Open reported ${noun}`, "report-view", viewButton =>
+      onOpenTarget(report, () => {
+        // The report may have been closed while its content was open.
+        let destination = rows.contents->Array.includes(row) ? viewButton : heading
+        destination->focusElement({preventScroll: false})
+      })
+    )
     let openReview = addButton(element, "Review this report", "report-open", openButton => {
       row.reviewing = true
       setHidden(openButton, true)

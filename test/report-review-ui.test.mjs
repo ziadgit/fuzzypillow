@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test, { afterEach, beforeEach } from "node:test";
-import { getFunctionName } from "convex/server";
+import { getFunctionName, makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
@@ -9,6 +9,7 @@ import { revokeAdminRole } from "../.artifacts/convex/identity.mjs";
 import * as moderationBrowser from "../.artifacts/convex/moderationBrowser.mjs";
 import * as publicFeed from "../.artifacts/convex/publicFeed.mjs";
 import { insertOrderedContentReport } from "../.artifacts/convex/publicOrder.mjs";
+import * as publicThread from "../.artifacts/convex/publicThread.mjs";
 import {
   insertOrderedCandidateArticle,
   insertOrderedComment,
@@ -21,6 +22,7 @@ const modules = {
   "_generated/api.js": async () => ({}),
   "moderationBrowser.js": async () => moderationBrowser,
   "publicFeed.js": async () => publicFeed,
+  "publicThread.js": async () => publicThread,
 };
 
 const clientId = "client_recorded_vector";
@@ -30,6 +32,7 @@ const secondAdmin = "user_01recordedsecond";
 const reader = "user_01recordedreader";
 const owner = "user_01recordedowner";
 const queueName = "moderationBrowser:reportQueue";
+const moderationApi = makeFunctionReference("moderationBrowser:moderateDelete");
 
 /** Like a browser, a detached or hidden element can neither take nor keep focus. */
 class FakeElement {
@@ -359,6 +362,20 @@ const makeRoom = (t) => {
         client.press(reportId, "report-open");
         client.control(reportId, "report-note").value = note;
       },
+      thread: () =>
+        findAll(
+          document.body,
+          (element) => element.attributes["aria-labelledby"] === "thread-heading",
+        )[0],
+      /** One visible button inside the open thread. */
+      threadButton: (label) =>
+        findAll(
+          client.thread(),
+          (element) =>
+            element.tagName === "button" &&
+            element.isVisible &&
+            element.textContent === label,
+        )[0],
       queueStatus: () => all("report-queue-status")[0].textContent,
       outcome: () => all("report-outcome")[0].textContent,
       focused: () => document.activeElement,
@@ -963,4 +980,230 @@ test("keeps the surface accessible and free of identity or styling bypasses", as
   const rules = css.match(/[^{}]*report-[^{}]*{[^}]*}/g);
   assert.ok(rules.length >= 5);
   assert.doesNotMatch(rules.join("\n"), /transition|animation|outline/);
+});
+
+const openTarget = async (client, reportId) => {
+  client.press(reportId, "report-view");
+  await client.sync();
+};
+
+const removeAdmin = (t) =>
+  t.mutation((ctx) =>
+    revokeAdminRole(
+      ctx,
+      async () => ({ subjectId: secondAdmin, accountState: "active" }),
+      admin,
+      1_000,
+    ),
+  );
+
+test("opens reported content in its thread and returns to the unsent note", async () => {
+  const { ids, room } = await setup();
+  const [postReport, commentReport, otherReport] = ids.reports;
+  const client = await room.open(admin);
+  await client.sync();
+  const view = client.control(commentReport, "report-view");
+  assert.equal(client.control(postReport, "report-view").textContent, "Open reported post");
+  assert.equal(view.textContent, "Open reported comment");
+  assert.equal(view.tagName, "button");
+  assert.equal(view.attributes["aria-describedby"], `report-title-${commentReport}`);
+
+  client.review(otherReport, "Half a thought");
+  client.press(otherReport, "report-delete");
+  client.review(commentReport, "Needs context");
+  await openTarget(client, commentReport);
+  assert.equal(client.thread().isVisible, true);
+  assert.equal(client.focused().id, "thread-heading");
+  assert.match(client.thread().textContent, /An agent reason/);
+  assert.match(client.thread().textContent, /Reported remark 0/);
+  const marks = client.all("reported-comment");
+  assert.equal(marks.length, 1);
+  assert.equal(marks[0].textContent, "Reported comment");
+  assert.ok(
+    client.document.getElementById(`comment-${ids.commentIds[0]}`).contains(marks[0]),
+  );
+  const [status] = client.all("thread-report-status");
+  assert.equal(status.attributes.role, "status");
+  assert.equal(status.attributes["aria-live"], "polite");
+  assert.match(status.textContent, /is marked/);
+
+  client.click(client.threadButton("Back to reports"));
+  assert.equal(client.thread().isVisible, false);
+  assert.equal(client.focused(), view);
+  assert.equal(client.control(commentReport, "report-note").value, "Needs context");
+  assert.equal(client.control(otherReport, "report-note").value, "Half a thought");
+  assert.equal(client.control(otherReport, "report-confirm").isVisible, true);
+  const entry = findAll(
+    client.document.body,
+    (element) => element.attributes["data-report-review-entry"] === "true",
+  )[0];
+  assert.equal(entry.attributes.open, "");
+
+  await openTarget(client, postReport);
+  assert.match(client.thread().textContent, /An agent reason/);
+  assert.equal(client.all("reported-comment").length, 0);
+  assert.equal(client.all("thread-report-status")[0].textContent, "");
+  client.click(client.threadButton("Back to reports"));
+
+  client.click(client.document.getElementById(`thread-button-${ids.sharePostId}`));
+  await client.sync();
+  assert.equal(client.all("reported-comment").length, 0);
+  client.click(client.threadButton("Back to feed"));
+  assert.equal(client.focused().id, "feed-heading");
+  assert.deepEqual(client.mutations, []);
+});
+
+test("finds a post outside the loaded Feed and a comment on a later page", async () => {
+  const { t, ids, room } = await setup();
+  const { MAX_FEED_PAGE_ITEMS, MAX_THREAD_PAGE_ITEMS } = publicFeed.surfaceLimits;
+  const lateReport = await t.mutation(async (ctx) => {
+    const post = await ctx.db.get("posts", ids.sharePostId);
+    for (let index = 0; index < MAX_FEED_PAGE_ITEMS; index += 1) {
+      await insertOrderedPost(ctx, {
+        articleId: post.articleId,
+        kind: "agent_share",
+        authorSubjectId: owner,
+        agentId: ids.agentId,
+        reason: `Newer reason ${index}`,
+        label: "AI",
+        createdAt: 1_000 + index,
+        updatedAt: 1_000 + index,
+      });
+    }
+    let commentId;
+    for (let index = 0; index < MAX_THREAD_PAGE_ITEMS; index += 1) {
+      commentId = await insertOrderedComment(ctx, {
+        postId: ids.sharePostId,
+        authorKind: "human",
+        authorSubjectId: reader,
+        authorDisplayHandle: "quiet_reader",
+        body: `Later remark ${index}`,
+        createdAt: 200 + index,
+      });
+    }
+    return insertOrderedContentReport(ctx, {
+      targetType: "comment",
+      postId: ids.sharePostId,
+      commentId,
+      reporterSubjectId: reader,
+      reason: "spam",
+      status: "pending",
+      createdAt: 5_000,
+    });
+  });
+  const client = await room.open(admin);
+  await client.sync();
+  assert.equal(client.document.getElementById(`thread-button-${ids.sharePostId}`), null);
+
+  await openTarget(client, lateReport);
+  assert.match(client.thread().textContent, /An agent reason/);
+  assert.equal(client.all("reported-comment").length, 0);
+  const [status] = client.all("thread-report-status");
+  assert.match(status.textContent, /not loaded yet\. Load more comments/);
+  client.click(client.threadButton("Load more comments"));
+  await client.sync();
+  assert.equal(client.all("reported-comment").length, 1);
+  assert.match(status.textContent, /is marked/);
+});
+
+test("shows deleted targets only as the thread already does", async () => {
+  const { t, ids, room } = await setup();
+  const [postReport, commentReport] = ids.reports;
+  const other = t.withIdentity({ issuer, subject: secondAdmin });
+  const remove = (args) => other.mutation(moderationApi, args);
+  const client = await room.open(admin);
+  await client.sync();
+
+  await remove({
+    targetType: "comment",
+    postId: ids.sharePostId,
+    commentId: ids.commentIds[0],
+  });
+  await openTarget(client, commentReport);
+  const row = client.document.getElementById(`comment-${ids.commentIds[0]}`);
+  assert.equal(row.textContent.trim().replace(/\s+/g, " "), "Reported comment Comment removed.");
+  assert.doesNotMatch(client.thread().textContent, /Reported remark 0/);
+
+  await remove({ targetType: "post", postId: ids.sharePostId });
+  await client.sync();
+  assert.match(client.thread().textContent, /This post is no longer available\./);
+  assert.doesNotMatch(client.thread().textContent, /An agent reason|Reported remark/);
+  assert.equal(client.all("reported-comment").length, 0);
+  assert.equal(client.all("thread-report-status")[0].textContent, "");
+  client.click(client.threadButton("Back to reports"));
+  await openTarget(client, postReport);
+  assert.match(client.thread().textContent, /This post is no longer available\./);
+});
+
+test("returns to the queue heading when the report was closed meanwhile", async () => {
+  const { ids, room } = await setup();
+  const [, commentReport] = ids.reports;
+  const client = await room.open(admin);
+  const other = await room.open(secondAdmin);
+  await client.sync();
+  await other.sync();
+  await openTarget(client, commentReport);
+  other.review(commentReport, "Handled");
+  other.press(commentReport, "report-dismiss");
+  await settle();
+  assert.equal(client.rowIds().includes(commentReport), false);
+  client.click(client.threadButton("Back to reports"));
+  assert.equal(client.focused().id, "report-review-heading");
+});
+
+test("drops every sign of the report on sign-out or revocation", async () => {
+  for (const lose of [
+    async (client) => client.setAuth("SignedOut"),
+    async (client, t) => {
+      await removeAdmin(t);
+      await client.sync();
+    },
+  ]) {
+    const { t, ids, room } = await setup();
+    const client = await room.open(admin);
+    await client.sync();
+    await openTarget(client, ids.reports[1]);
+    assert.equal(client.all("reported-comment").length, 1);
+    await lose(client, t);
+    assert.match(client.thread().textContent, /Reported remark 0/);
+    assert.equal(client.all("reported-comment").length, 0);
+    assert.equal(client.all("thread-report-status")[0].textContent, "");
+    assert.equal(client.threadButton("Back to reports"), undefined);
+    await client.sync();
+    assert.equal(client.all("reported-comment").length, 0);
+    client.click(client.threadButton("Back to feed"));
+    assert.equal(client.focused().id, "feed-heading");
+  }
+});
+
+test("adds no field to queue frames and no report to public frames", async () => {
+  const { t, ids } = await setup();
+  const asAdmin = t.withIdentity({ issuer, subject: admin });
+  const queue = await asAdmin.query(makeFunctionReference(queueName), {});
+  const allowed = [
+    "commentId",
+    "createdAt",
+    "note",
+    "postId",
+    "reason",
+    "reportId",
+    "reporterReference",
+    "targetType",
+  ];
+  assert.equal(queue.items.length, ids.reports.length);
+  for (const item of queue.items) {
+    assert.deepEqual(Object.keys(item).filter((key) => !allowed.includes(key)), []);
+  }
+  const threadQuery = makeFunctionReference("publicThread:publicThread");
+  const frames = [];
+  for (const caller of [t, asAdmin]) {
+    frames.push(await caller.query(threadQuery, { postId: ids.sharePostId }));
+  }
+  assert.deepEqual(frames[0], frames[1]);
+  assert.equal(frames[0].comments.length, 2);
+  for (const { body, ...comment } of frames[0].comments) {
+    assert.match(body, /^Reported remark/);
+    assert.doesNotMatch(JSON.stringify(comment), /report/i);
+  }
+  assert.doesNotMatch(JSON.stringify(frames[0].post), /"report|misattributed|spam/);
 });
