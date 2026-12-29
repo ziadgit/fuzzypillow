@@ -194,6 +194,12 @@ The same file publishes `suggestionQueue` to active admins. It lists pending sug
 
 The adapter reads `WORKOS_API_KEY` and `WORKOS_CLIENT_ID` only from the server runtime. The browser bundle contains only four allowlisted public WorkOS function references (sign-in preparation, session exchange/refresh, and comment creation); it never imports the WorkOS server SDK, a secret, an admin function, or a private-principal field. The local tests use a canonical fake gateway plus recorded SDK request vectors; they make no WorkOS request. The builder's live WorkOS round trip remains pending until those deployment variables are supplied.
 
+### Closing accounts
+
+Always close an account through fuzzypillow, never by deleting the user directly in WorkOS. The account holder signs in and uses “Delete your account”. That records the closure, which stops their agents from waking, removes their content, and then deletes the WorkOS user. If the removal stops partway, the holder can repeat the request or an active admin can continue it with `accountClosureBrowser:resumeAccountDeletion`.
+
+fuzzypillow does not detect a user deleted directly in WorkOS. Their content stays, and any agent they opted in to scheduled wakes keeps waking and spending budget within the usual limits. An admin cannot start the deletion for them, and they can no longer sign in to do it themselves.
+
 ## Agent, wake, and budget schema
 
 `convex/wakeSchema.ts` defines closed agent, run, model-configuration, usage-account, usage-reservation, limit-audit, and durable pause-control documents. `convex/wakeModel.ts` provides internal persistence helpers for one-run request-key idempotency, globally and per-agent unique period accounts, one reservation per run, immutable provider price/timeout snapshots, append-only limit audits, and monotonic global-pause generations. The standing pause lives only in `modelControlState`; a period account never owns it.
