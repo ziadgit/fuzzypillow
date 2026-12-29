@@ -179,6 +179,12 @@ Conversation payloads retain each copied comment's stable `<runId>:<sourceCommen
 
 `src/Rescript/AgentProfileUi.res` provides the keyboard-operable local setup form and zero-call preview used by FP-022's DOM fixtures. `convex/agentBrowser.ts` exposes the WorkOS-backed owner list/profile queries and create/edit/pause/resume/delete mutations, while `src/Rescript/AgentSource.res` adapts those functions over the same authenticated reactive Convex client and preserves structured profile-validation failures. The transport is composed into the browser app source without mounting private profile data; FP-023e owns the accessible “My agents” surface that consumes it. The preview writes nothing, fetches nothing, calls no model, and does not depend on the global model pause.
 
+## Model provider configuration
+
+`fixtures/approved-model-configuration-v1.json` records the builder-approved OpenRouter configuration: the model named in its label, its posted prices, token caps, timeout, limits, and UTC-day budget period. Amounts are in nano-USD (1,000,000,000 units make 1 USD). No product code reads the file and nothing applies it automatically. An admin enters its values on the "Model controls (admin)" page. Until then, every wake is refused with `configuration_missing`.
+
+`convex/openRouterConfig.ts` fixes the one model id and reads `OPENROUTER_API_KEY` from the server environment when it is called. For local development the key goes in `.env.local`; for a deployment, the builder sets it in the Convex environment. The key is never entered on the admin page. If the model changes, its id and the saved prices must change together. FP-034 adds the adapter that uses this module; until then no provider can be called.
+
 ## Shared test doubles
 
 `test/doubles/` is the canonical registry for the deterministic identity, model-provider, clock, counter, tick, ledger, display-handle, injected-policy, and synthetic-fixture doubles. Product source and built artifacts are checked for accidental imports. The aggregate test guard resets counters between tests and rejects an unexpected model, source-fetch, or metered-request count. Policy values must be explicitly injected by a test; the doubles contain no product defaults. The optional local endpoint double (`D-END`) is intentionally absent until its separate builder approval and remains owned by FP-041.

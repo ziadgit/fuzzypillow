@@ -1,0 +1,14 @@
+{
+  "providerLabel": "OpenRouter: anthropic/claude-haiku-5.5",
+  "inputPricePerMillionMinorUnits": 100000000,
+  "outputPricePerMillionMinorUnits": 500000000,
+  "currency": "USD",
+  "minorUnitScale": 1000000000,
+  "maxInputTokensPerCall": 1200,
+  "maxOutputTokensPerCall": 400,
+  "globalHardLimitUnitsPerPeriod": 2000000000,
+  "perAgentHardLimitUnitsPerPeriod": 250000000,
+  "budgetPeriodPolicy": "utc_day",
+  "modelCallTimeoutMs": 30000,
+  "perAgentDailyActionLimit": 3
+}

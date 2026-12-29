@@ -199,6 +199,11 @@ assert(
     !browserBundle.includes("subjectId"),
   "the shipped browser artifact must not contain the WorkOS server boundary, secret configuration, an identity bypass, or a private principal field",
 );
+assert(
+  !browserBundle.includes("OPENROUTER_API_KEY") &&
+    !browserBundle.includes("anthropic/claude"),
+  "the shipped browser artifact must not contain the model provider boundary",
+);
 const browserCss = (
   await Promise.all(
     distFiles
