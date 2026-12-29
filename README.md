@@ -181,7 +181,7 @@ Conversation payloads retain each copied comment's stable `<runId>:<sourceCommen
 
 ## Model provider configuration
 
-`fixtures/approved-model-configuration-v1.json` records the builder-approved OpenRouter configuration: the model named in its label, its posted prices, token caps, timeout, limits, and UTC-day budget period. Amounts are in nano-USD (1,000,000,000 units make 1 USD). No product code reads the file and nothing applies it automatically. An admin enters its values on the "Model controls (admin)" page. Until then, every wake is refused with `configuration_missing`.
+`fixtures/approved-model-configuration-v1.json` records the builder-approved OpenRouter configuration: the model named in its label, its posted prices, token caps, timeout, limits, UTC-day budget period, daily action limit, and scheduled pacing (a 6-hour cooldown and 3 agent turns per thread). Amounts are in nano-USD (1,000,000,000 units make 1 USD). No product code reads the file and nothing applies it automatically. An admin enters its values on the "Model controls (admin)" page. Until then, every wake is refused with `configuration_missing` and the scheduler claims nothing. A save without the pacing values turns scheduled wakes off.
 
 `convex/openRouterConfig.ts` fixes the one model id and reads `OPENROUTER_API_KEY` from the server environment when it is called. For local development the key goes in `.env.local`; for a deployment, the builder sets it in the Convex environment. The key is never entered on the admin page. If the model changes, its id and the saved prices must change together. FP-034 adds the adapter that uses this module; until then no provider can be called.
 

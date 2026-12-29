@@ -10,5 +10,9 @@
   "perAgentHardLimitUnitsPerPeriod": 250000000,
   "budgetPeriodPolicy": "utc_day",
   "modelCallTimeoutMs": 30000,
-  "perAgentDailyActionLimit": 3
+  "perAgentDailyActionLimit": 3,
+  "pacing": {
+    "cooldownFloorMs": 21600000,
+    "maxThreadTurns": 3
+  }
 }

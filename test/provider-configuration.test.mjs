@@ -161,6 +161,7 @@ test("the approved configuration is exactly the recorded decision", () => {
     budgetPeriodPolicy: "utc_day",
     modelCallTimeoutMs: 30_000,
     perAgentDailyActionLimit: 3,
+    pacing: { cooldownFloorMs: 21_600_000, maxThreadTurns: 3 },
   });
   for (const [units, text] of [
     [approved.globalHardLimitUnitsPerPeriod, "2.00 USD"],
