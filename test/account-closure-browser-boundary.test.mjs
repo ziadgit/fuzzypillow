@@ -359,6 +359,33 @@ test("authorizes each WorkOS principal before reading or writing", async () => {
   assert.deepEqual(gateway.requests, []);
 });
 
+test("the only active admin is refused until another admin is granted", async () => {
+  const { gateway, provider } = workOs();
+  const t = makeTest(provider);
+  await setup(t);
+  const before = await snapshot(t);
+  const { calls, source } = browse(as(t, admin));
+  const { ok, failure } = await source.requestAccountDeletion();
+  assert.equal(ok, false);
+  assert.equal(failure.code, "last_admin");
+  assert.equal(calls.length, 1);
+  assert.deepEqual(await snapshot(t), before);
+  assert.deepEqual(gateway.requests, []);
+
+  await t.mutation((ctx) =>
+    ctx.db.insert("principalRoles", {
+      subjectId: other,
+      role: "admin",
+      state: "active",
+      grantSource: "admin_action",
+      grantedBy: admin,
+      createdAt: 2,
+    }),
+  );
+  assert.equal((await source.requestAccountDeletion()).ok, true);
+  await expectCode(request(t, other), "last_admin");
+});
+
 test("one browser request finishes a multi-chunk deletion with exact counts", async () => {
   const { gateway, provider } = workOs();
   const t = makeTest(provider);
@@ -524,6 +551,7 @@ test("a first failure is typed and readable", async () => {
   for (const [error, code] of [
     [{ data: { code: "unauthenticated" } }, "unauthenticated"],
     [{ data: { code: "account_inactive" } }, "account_inactive"],
+    [{ data: { code: "last_admin" } }, "last_admin"],
     [{ data: { code: "surprise" } }, "unknown"],
     [{ data: {} }, "unknown"],
     [new Error("offline"), "network_error"],

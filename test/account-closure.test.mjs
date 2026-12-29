@@ -6,6 +6,7 @@ import * as abusePolicy from "../.artifacts/convex/abusePolicy.mjs";
 import {
   requestAccountClosure,
   resumeAccountClosure,
+  sweepAccountClosure,
 } from "../.artifacts/convex/accountClosure.mjs";
 import * as agentMutations from "../.artifacts/convex/agentMutations.mjs";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
@@ -21,6 +22,7 @@ import {
 } from "../.artifacts/convex/agentScheduling.mjs";
 import { createHumanComment } from "../.artifacts/convex/comments.mjs";
 import * as deletion from "../.artifacts/convex/contentDeletion.mjs";
+import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import * as identity from "../.artifacts/convex/identity.mjs";
 import * as imports from "../.artifacts/convex/importModel.mjs";
 import { readAdminImportProgress } from "../.artifacts/convex/importProgress.mjs";
@@ -624,6 +626,124 @@ test("only the resolved active principal can be closed", async () => {
     accountClosures.map(({ subjectId, state }) => ({ subjectId, state })),
     [{ subjectId: "subject:other", state: "closure_requested" }],
   );
+});
+
+const grantAdmins = (t, ...subjectIds) =>
+  t.mutation(async (ctx) => {
+    for (const subjectId of subjectIds) {
+      await ctx.db.insert("principalRoles", {
+        subjectId,
+        role: "admin",
+        state: "active",
+        grantSource: "admin_action",
+        grantedBy: "subject:founder",
+        createdAt: 1,
+      });
+    }
+  });
+
+test("the only active admin is refused and nothing is written", async () => {
+  const t = makeTest();
+  await grantAdmins(t, leaver);
+  const before = await snapshot(t);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.deepEqual(await outcome(requestClosure(t, as(leaver))), {
+      code: "last_admin",
+    });
+    assert.deepEqual(await snapshot(t), before);
+  }
+  assert.equal(
+    (await t.run((ctx) => identity.requireAdmin(ctx, as(leaver)))).allowed,
+    true,
+  );
+
+  // A reader is unaffected, and a new admin lifts the refusal.
+  assert.equal((await requestClosure(t, other)).state, "closure_requested");
+  const granted = await t.mutation((ctx) =>
+    identity.grantAdminRole(ctx, as(leaver), "subject:admin", now),
+  );
+  assert.equal(granted.state, "inserted");
+  assert.equal(
+    (await requestClosure(t, as(leaver))).state,
+    "closure_requested",
+  );
+});
+
+test("a revoked admin neither counts nor is refused", async () => {
+  const t = makeTest();
+  await grantAdmins(t, leaver, "subject:admin");
+  await t.mutation((ctx) =>
+    identity.revokeAdminRole(ctx, admin, leaver, now),
+  );
+  assert.deepEqual(await outcome(requestClosure(t, admin)), {
+    code: "last_admin",
+  });
+  assert.equal(
+    (await requestClosure(t, as(leaver))).state,
+    "closure_requested",
+  );
+});
+
+test("two admins closing at once leave exactly one", async () => {
+  const t = makeTest();
+  await grantAdmins(t, leaver, "subject:admin");
+  const results = await Promise.all([
+    outcome(requestClosure(t, as(leaver))),
+    outcome(requestClosure(t, admin)),
+  ]);
+  assert.deepEqual(
+    results.map(({ code }) => code).sort(),
+    ["last_admin", undefined],
+  );
+  assert.equal((await snapshot(t)).accountClosures.length, 1);
+});
+
+test("a closed admin does not count, before or after the grant is revoked", async () => {
+  const t = makeTest();
+  await grantAdmins(t, leaver, "subject:admin");
+  const first = await requestClosure(t, as(leaver));
+  const roles = (await snapshot(t)).principalRoles;
+  assert.ok(roles.every(({ state }) => state === "active"));
+  assert.deepEqual(await outcome(requestClosure(t, admin)), {
+    code: "last_admin",
+  });
+  // The closed admin's own repeat still answers instead of being refused.
+  assert.deepEqual(await requestClosure(t, as(leaver), now + 1), first);
+
+  let state = "closure_requested";
+  for (let chunk = 0; chunk < 20 && state === "closure_requested"; chunk += 1) {
+    ({ state } = await t.mutation((ctx) =>
+      sweepAccountClosure(ctx, leaver, now + 2),
+    ));
+  }
+  assert.equal(state, "content_swept");
+  assert.deepEqual(await outcome(requestClosure(t, admin)), {
+    code: "last_admin",
+  });
+});
+
+test("an admin scan that reaches its bound refuses", async () => {
+  const t = makeTest();
+  const closedAdmins = Array.from(
+    { length: safetyLimits.MAX_ACTIVE_ADMIN_SCAN },
+    (_, index) => `subject:closed-${index}`,
+  );
+  await grantAdmins(t, ...closedAdmins, leaver, "subject:admin");
+  await t.mutation(async (ctx) => {
+    for (const subjectId of closedAdmins) {
+      await ctx.db.insert("accountClosures", {
+        subjectId,
+        state: "closure_requested",
+        identityClosure: "pending",
+        progress: { stage: "not_started", processed: 0 },
+        requestedAt: 1,
+        updatedAt: 1,
+      });
+    }
+  });
+  assert.deepEqual(await outcome(requestClosure(t, as(leaver))), {
+    code: "last_admin",
+  });
 });
 
 test("an inactive principal with a closure row still writes nothing", async () => {

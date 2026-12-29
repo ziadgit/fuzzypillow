@@ -289,6 +289,10 @@ test("a failure keeps the question open for a retry", async () => {
     [{ data: { code: "surprise" } }, /could not confirm.*safe to try again/],
     [{ data: { code: "unauthenticated" } }, /^Sign in again to delete your account\.$/],
     [{ data: { code: "account_inactive" } }, /^This account is not active/],
+    [
+      { data: { code: "last_admin" } },
+      /^Your account was not deleted because you are the only active admin\. Make someone else an admin first/,
+    ],
   ]) {
     await settle();
     respond = () => Promise.reject(error);

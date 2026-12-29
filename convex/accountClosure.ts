@@ -13,6 +13,7 @@ import {
 import {
   IDENTITY_DENIALS,
   findActiveAdminGrant,
+  hasClosure,
   identityLimits,
   requireAdmin,
   resolveIdentity,
@@ -32,6 +33,7 @@ export type AccountClosureRequestResult = Pick<
 export type AccountClosureErrorCode =
   | DenialCode
   | "closure_invalid"
+  | "last_admin"
   | "target_not_available"
   | "sweep_failed";
 
@@ -51,11 +53,37 @@ export class AccountClosureError extends ConvexError<{
 }
 
 /**
+ * Whether closing this principal would leave no active admin. A closed admin
+ * keeps an active grant until the sweep revokes it, so those do not count. A
+ * scan that reaches its bound without finding another admin counts as none.
+ */
+const isLastActiveAdmin = async (
+  ctx: CommunityMutationCtx,
+  subjectId: string,
+): Promise<boolean> => {
+  const grants = await ctx.db
+    .query("principalRoles")
+    .withIndex("by_state_and_createdAt", (query) => query.eq("state", "active"))
+    .take(safetyLimits.MAX_ACTIVE_ADMIN_SCAN);
+  for (const grant of grants) {
+    if (
+      grant.subjectId !== subjectId &&
+      !(await hasClosure(ctx, grant.subjectId))
+    ) {
+      return false;
+    }
+  }
+  return (await findActiveAdminGrant(ctx, subjectId)) !== null;
+};
+
+/**
  * Record that the resolved principal asked to close their account. The row
  * itself denies every later principal write; no content is removed here.
  *
  * This is the one principal write that skips the local-closure denial, so that
- * a repeated request returns the existing row instead of a generic denial.
+ * a repeated request returns the existing row instead of a generic denial. A
+ * first request from the last active admin is refused, because the one-time
+ * bootstrap could not restore an admin.
  */
 export const requestAccountClosure = async (
   ctx: CommunityMutationCtx,
@@ -68,6 +96,16 @@ export const requestAccountClosure = async (
   }
   if (identity.accountState === "inactive") {
     throw new AccountClosureError(IDENTITY_DENIALS.accountInactive.code);
+  }
+
+  if (
+    !(await hasClosure(ctx, identity.subjectId)) &&
+    (await isLastActiveAdmin(ctx, identity.subjectId))
+  ) {
+    throw new AccountClosureError(
+      "last_admin",
+      "another active admin is needed before this account can be closed",
+    );
   }
 
   const { closureId } = await ensureAccountClosureRecord(

@@ -52,6 +52,8 @@ let failureMessage = (failure: option<AccountDeletionSource.deletionFailure>): s
   | Some({kind: Unauthenticated}) => "Sign in again to delete your account."
   | Some({kind: AccountInactive}) =>
     "This account is not active, so it cannot make this request."
+  | Some({kind: LastAdmin}) =>
+    "Your account was not deleted because you are the only active admin. Make someone else an admin first, then try again."
   | _ => "We could not confirm that the deletion started. It is safe to try again."
   }
 

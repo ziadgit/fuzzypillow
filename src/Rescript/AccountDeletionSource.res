@@ -23,6 +23,7 @@ type convexError = {
 type deletionFailureCode =
   | Unauthenticated
   | AccountInactive
+  | LastAdmin
   | NetworkError
   | Unknown
 
@@ -71,6 +72,7 @@ let failureOf = (kind: deletionFailureCode): deletionFailure => {
   let (code, message) = switch kind {
   | Unauthenticated => ("unauthenticated", "Sign in to continue.")
   | AccountInactive => ("account_inactive", "You do not have access to do that.")
+  | LastAdmin => ("last_admin", "Another active admin is needed first.")
   | NetworkError => ("network_error", "The request could not be confirmed.")
   | Unknown => ("unknown", "The request could not be confirmed.")
   }
@@ -82,6 +84,7 @@ let failureFromConvexError = (error: convexError): deletionFailure =>
     switch error.data {
     | Some({code: "unauthenticated"}) => Unauthenticated
     | Some({code: "account_inactive"}) => AccountInactive
+    | Some({code: "last_admin"}) => LastAdmin
     | Some(_) => Unknown
     | None => NetworkError
     },
