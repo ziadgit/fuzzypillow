@@ -74,11 +74,19 @@ export const settleReservationHold = async (
       committedUnits,
     });
     // Only a WK-20 limit increase clears an earlier breach.
+    const accountOverspend = overspend && {
+      overspendUnits:
+        account.overspendUnits === undefined
+          ? overspend.overspendUnits
+          : account.overspendUnits + overspend.overspendUnits,
+    };
+    assertLedgerUnits({ ...accountOverspend });
     const breached = account.breached || committedUnits > hardLimitUnits;
     if (breached) breachedAccountIds.push(account._id);
     await ctx.db.patch("usageAccounts", account._id, {
       reservedUnits,
       settledUnits,
+      ...accountOverspend,
       breached,
       updatedAt: now,
     });

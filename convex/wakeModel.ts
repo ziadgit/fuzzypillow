@@ -54,6 +54,7 @@ export const wakeLimits = {
   /** Added to a call's own timeout before an admin may recover it. */
   STALE_CALL_GRACE_MS: 30_000,
   MAX_RUN_HISTORY_PAGE_ITEMS: 20,
+  MAX_BREACHED_ACCOUNTS: 50,
 } as const;
 
 export class WakeModelError extends Error {

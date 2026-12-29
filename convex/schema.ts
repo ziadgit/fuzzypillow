@@ -248,7 +248,8 @@ export default defineSchema({
     .index("by_state_and_updatedAt", ["state", "updatedAt"]),
   usageAccounts: defineTable(usageAccountDocument)
     .index("by_scope_and_periodKey", ["scope", "periodKey"])
-    .index("by_agentId_and_periodKey", ["agentId", "periodKey"]),
+    .index("by_agentId_and_periodKey", ["agentId", "periodKey"])
+    .index("by_breached", ["breached"]),
   usageReservations: defineTable(usageReservationDocument)
     .index("by_runId", ["runId"])
     .index("by_state_and_updatedAt", ["state", "updatedAt"]),

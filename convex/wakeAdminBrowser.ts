@@ -1,4 +1,4 @@
-import { mutationGeneric } from "convex/server";
+import { mutationGeneric, queryGeneric } from "convex/server";
 import { ConvexError, v } from "convex/values";
 import {
   configureModel as configureModelBoundary,
@@ -6,7 +6,15 @@ import {
   setUsageAccountLimit as setUsageAccountLimitBoundary,
   WakeConfigurationError,
 } from "./wakeConfiguration";
-import { WakeModelError, type WakeMutationCtx } from "./wakeModel";
+import {
+  adminWakeConfigurationReturnsValidator,
+  readAdminWakeConfiguration,
+} from "./wakeConfigurationView";
+import {
+  WakeModelError,
+  type WakeMutationCtx,
+  type WakeQueryCtx,
+} from "./wakeModel";
 import {
   markCallUsageUnknown as markCallUsageUnknownBoundary,
   reconcileUnknownUsage as reconcileUnknownUsageBoundary,
@@ -33,6 +41,20 @@ const withTransportErrors = async <Result>(
     throw error;
   }
 };
+
+/** Configuration, pause, and budget state for active admins. Every rerun reauthorizes. */
+export const currentModelConfiguration = queryGeneric({
+  args: v.object({}),
+  returns: adminWakeConfigurationReturnsValidator,
+  handler: async (ctx) =>
+    withTransportErrors(() =>
+      readAdminWakeConfiguration(
+        ctx as unknown as WakeQueryCtx,
+        workOsIdentityResolver,
+        Date.now(),
+      ),
+    ),
+});
 
 // Values stay `any` so that authorization runs before the domain helpers
 // validate them.

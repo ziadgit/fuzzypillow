@@ -239,6 +239,7 @@ Index:
 - `periodKey: string` — server-computed period identifier under a configured period policy.
 - `currency: string`, `minorUnitScale: number` — set by builder-selected provider/budget configuration, not guessed. `minorUnitScale` is the number of minor units in one major currency unit, a power of ten (`100` for cents, `1_000_000_000` for nano-USD); it is never a count of decimal digits.
 - `hardLimitUnits: number`, `reservedUnits: number`, `settledUnits: number` — non-negative safe integers in the declared unit/period.
+- `overspendUnits?: number` — running total of `overspendUnits` from every reservation settled on this account; absent until the first overspend, and never reduced by a limit increase.
 - `breached: boolean` — true only after an explicitly recorded provider overage makes `reservedUnits + settledUnits > hardLimitUnits`; breached accounts reject every new reservation until an authorized WK-20 limit increase covers committed units or a later period starts.
 - `hardLimitUpdatedAt: number`, `hardLimitUpdatedBy: string` — when the current-period limit was initialized or last explicitly adjusted.
 - `updatedAt: number`.
@@ -249,6 +250,7 @@ Indexes:
 
 - `by_scope_and_periodKey` on `(scope, periodKey)`; because optional agent identity complicates uniqueness, global and agent account identity MUST additionally be checked transactionally before insert/update.
 - `by_agentId_and_periodKey` on `(agentId, periodKey)`.
+- `by_breached` on `breached`, for the bounded admin view of breached accounts.
 
 `usageReservations` fields:
 

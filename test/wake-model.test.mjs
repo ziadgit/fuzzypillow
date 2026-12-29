@@ -200,6 +200,7 @@ test("defines the agent, run, budget, control, and copy-location tables", () => 
   assert.deepEqual(indexNames("usageAccounts"), [
     "by_scope_and_periodKey",
     "by_agentId_and_periodKey",
+    "by_breached",
   ]);
   assert.deepEqual(indexNames("usageReservations"), [
     "by_runId",

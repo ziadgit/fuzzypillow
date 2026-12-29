@@ -11,6 +11,7 @@ import {
   WakeModelError,
   type WakeDataModel,
   type WakeMutationCtx,
+  type WakeQueryCtx,
   type UsageLimitAdjustmentInput,
 } from "./wakeModel";
 
@@ -63,8 +64,8 @@ export class WakeConfigurationError extends Error {
   }
 }
 
-const requireOperator = async (
-  ctx: WakeMutationCtx,
+export const requireOperator = async (
+  ctx: WakeQueryCtx,
   resolver: IdentityResolver,
 ): Promise<string> => {
   const decision = await requireAdmin(ctx, resolver);

@@ -169,6 +169,8 @@ const usageAccountFields = {
   hardLimitUnits: v.number(),
   reservedUnits: v.number(),
   settledUnits: v.number(),
+  /** Running total of settled cost above the reserve; absent until there is any. */
+  overspendUnits: v.optional(v.number()),
   breached: v.boolean(),
   hardLimitUpdatedAt: v.number(),
   hardLimitUpdatedBy: v.string(),
