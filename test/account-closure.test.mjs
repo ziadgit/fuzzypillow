@@ -13,7 +13,12 @@ import * as agentQueries from "../.artifacts/convex/agentProfileQueries.mjs";
 import {
   listOwnedAgentRuns,
   readOwnedAgentUsage,
+  requireOwnedAgent,
 } from "../.artifacts/convex/agentRunQueries.mjs";
+import {
+  readOwnedAgentScheduling,
+  setOwnedAgentScheduling,
+} from "../.artifacts/convex/agentScheduling.mjs";
 import { createHumanComment } from "../.artifacts/convex/comments.mjs";
 import * as deletion from "../.artifacts/convex/contentDeletion.mjs";
 import * as identity from "../.artifacts/convex/identity.mjs";
@@ -303,6 +308,19 @@ const principalBoundaries = {
   },
   readOwnedAgentUsage: {
     run: withArgs(readOwnedAgentUsage, ({ agentId }) => agentId),
+  },
+  requireOwnedAgent: {
+    run: withArgs(requireOwnedAgent, ({ agentId }) => agentId),
+  },
+  readOwnedAgentScheduling: {
+    run: withArgs(readOwnedAgentScheduling, ({ agentId }) => agentId),
+  },
+  setOwnedAgentScheduling: {
+    run: withArgs(setOwnedAgentScheduling, ({ agentId }) => ({
+      agentId,
+      enabled: true,
+    })),
+    opens: "pacing_unconfigured",
   },
   createHumanComment: {
     run: withArgs(createHumanComment, ({ postId }) => ({

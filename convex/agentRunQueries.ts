@@ -13,6 +13,7 @@ import { periodKey } from "./wakeCost";
 import { wakeLimits } from "./wakeModel";
 import { agentRunFailureCode } from "./wakeSchema";
 
+type Agent = AgentQueryDataModel["agents"]["document"];
 type AgentRun = AgentQueryDataModel["agentRuns"]["document"];
 
 const OUTCOME_CLASSES = {
@@ -109,11 +110,11 @@ function fail(code: OwnedAgentQueryErrorCode, message: string): never {
 }
 
 /** Missing, malformed, and cross-owner targets deny identically (IA-07). */
-const requireOwnedAgent = async (
+export const requireOwnedAgent = async (
   ctx: AgentQueryCtx,
   resolver: IdentityResolver,
   rawAgentId: string,
-): Promise<AgentId> => {
+): Promise<Agent> => {
   const decision = await requireReader(ctx, resolver);
   if (!decision.allowed) {
     fail(decision.code, "agent access is not authorized");
@@ -126,7 +127,7 @@ const requireOwnedAgent = async (
   if (agent.status === "deleted") {
     fail("agent_deleted", "agent has been deleted");
   }
-  return agent._id;
+  return agent;
 };
 
 const cursorPrefix = (agentId: AgentId): string => `run-v1:${agentId}:`;
@@ -200,7 +201,7 @@ export const listOwnedAgentRuns = async (
   resolver: IdentityResolver,
   args: { agentId: string; cursor?: unknown; limit?: unknown },
 ): Promise<OwnedAgentRunsPage> => {
-  const agentId = await requireOwnedAgent(ctx, resolver, args.agentId);
+  const { _id: agentId } = await requireOwnedAgent(ctx, resolver, args.agentId);
   const limit = requireLimit(args.limit);
   const before =
     args.cursor === undefined
@@ -237,7 +238,7 @@ export const readOwnedAgentUsage = async (
   rawAgentId: string,
   now: number,
 ): Promise<OwnedAgentUsage> => {
-  const agentId = await requireOwnedAgent(ctx, resolver, rawAgentId);
+  const { _id: agentId } = await requireOwnedAgent(ctx, resolver, rawAgentId);
   const configuration = await readModelConfiguration(ctx);
   const key =
     configuration === null

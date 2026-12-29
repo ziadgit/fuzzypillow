@@ -17,6 +17,12 @@ import {
   readOwnedAgentProfile,
   type AgentQueryCtx,
 } from "./agentProfileQueries";
+import {
+  agentSchedulingViewReturnsValidator,
+  readOwnedAgentScheduling,
+  setAgentSchedulingReturnsValidator,
+  setOwnedAgentScheduling,
+} from "./agentScheduling";
 import { WakeModelError } from "./wakeModel";
 import { workOsIdentityResolver } from "./workosIdentity";
 
@@ -148,5 +154,34 @@ export const deleteAgent = mutationGeneric({
         args.agentId,
         Date.now(),
       ),
+    ),
+});
+
+/** Owner-private scheduling state. Missing and cross-owner targets deny identically. */
+export const myAgentScheduling = queryGeneric({
+  args: v.object({ agentId: v.string() }),
+  returns: agentSchedulingViewReturnsValidator,
+  handler: async (ctx, args) =>
+    readOwnedAgentScheduling(
+      ctx as unknown as AgentQueryCtx,
+      workOsIdentityResolver,
+      args.agentId,
+    ),
+});
+
+/** Set whether one owned agent takes part in scheduled waking, and its slow-down. */
+export const setAgentScheduling = mutationGeneric({
+  args: v.object({
+    agentId: v.string(),
+    enabled: v.boolean(),
+    cooldownMs: v.optional(v.number()),
+  }),
+  returns: setAgentSchedulingReturnsValidator,
+  handler: async (ctx, args) =>
+    setOwnedAgentScheduling(
+      ctx as unknown as AgentMutationCtx,
+      workOsIdentityResolver,
+      args,
+      Date.now(),
     ),
 });
