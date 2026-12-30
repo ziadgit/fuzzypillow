@@ -194,9 +194,9 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 2 | Aggregate counters | `test/doubles/counter-aggregate.test.mjs` | D-CNT | `npm test` | — |
 | 3 | Policy-number scan | `test/policy-scan.test.mjs`, `test/abuse-policy.test.mjs`, `test/wake-configuration.test.mjs`, `test/pacing-configuration.test.mjs`, `scripts/check-double-registry.mjs` | D-CNT, D-PROV, D-CLOCK | `npm test`, `npm run check:doubles` | — |
 | 4 | Demo script references | `test/check-docs.test.mjs`, `scripts/check-docs.mjs` | D-CNT | `npm test`, `npm run check:docs` | — |
-| 5 | Demo record template | — | — | — | FP-042 |
+| 5 | Demo record template | — | — | — | FP-042e |
 | 6 | Test-map coverage | `test/check-docs.test.mjs`, `scripts/check-docs.mjs` | D-CNT | `npm test`, `npm run check:docs` | — |
-| 7 | Rehearsal marking | — | — | — | FP-042 |
+| 7 | Rehearsal marking | — | — | — | FP-042e |
 
 ## `specs/12-build-break-and-release-gates.md`
 
