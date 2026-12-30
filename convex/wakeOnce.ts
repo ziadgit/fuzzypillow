@@ -32,7 +32,7 @@ import type { WakeResultCommit } from "./wakeResult";
 
 type AgentRunId = WakeDataModel["agentRuns"]["document"]["_id"];
 
-/** Undefined while no provider can be called, so wakes fail closed. */
+/** Undefined where no adapter exists, so wakes fail closed. */
 export type ReadModelProvider = () => ModelProvider | undefined;
 
 /** The token caps the reservation paid for, which the one call must keep to. */
@@ -255,7 +255,7 @@ export const createDriveWakeHandler =
     const provider = readProvider();
     const start = await ctx.runMutation(startReference, {
       ...drive,
-      providerReady: provider !== undefined,
+      providerReady: provider !== undefined && provider.isCallable?.() !== false,
     });
     if (provider === undefined || start.outcome !== "calling") return null;
     const outcome = await generateOnce(provider, start.request);

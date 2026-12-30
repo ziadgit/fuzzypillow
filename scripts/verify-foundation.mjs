@@ -227,6 +227,7 @@ assert(
 );
 assert(
   !browserBundle.includes("OPENROUTER_API_KEY") &&
+    !browserBundle.includes("openrouter.ai/api") &&
     !browserBundle.includes("anthropic/claude"),
   "the shipped browser artifact must not contain the model provider boundary",
 );

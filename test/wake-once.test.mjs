@@ -252,8 +252,8 @@ test("wakeOnce is the only public write, and it accepts no owner or capability f
   assert.equal(wakeBrowser.driveWakeInternal.isAction, true);
 });
 
-test("the published wake is denied with zero records while no provider exists", async () => {
-  const { t, agentId } = await setup();
+test("a wake is denied with zero records while no provider exists", async () => {
+  const { t, agentId } = await setup(() => undefined);
   const before = await snapshot(t);
   assert.deepEqual(await wake(t, agentId), {
     outcome: "blocked",

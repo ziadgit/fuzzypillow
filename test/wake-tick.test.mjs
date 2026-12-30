@@ -174,12 +174,15 @@ const setup = async (
     schema,
     modules: {
       "_generated/api.js": async () => ({}),
-      "wakeBrowser.js": async () => ({
-        ...wakeBrowser,
-        driveWakeInternal: internalActionGeneric({
-          handler: createDriveWakeHandler(() => provider),
-        }),
-      }),
+      "wakeBrowser.js": async () =>
+        live
+          ? wakeBrowser
+          : {
+              ...wakeBrowser,
+              driveWakeInternal: internalActionGeneric({
+                handler: createDriveWakeHandler(() => provider),
+              }),
+            },
       "wakeScheduler.js": async () =>
         live
           ? wakeScheduler
@@ -428,20 +431,26 @@ test("the execution id is the scheduled function's id, or else the request's", a
   assertCalls(2);
 });
 
-test("the published tick claims nothing while no live provider exists", async (context) => {
-  const { t, published } = await setup(context, { live: true });
-  const agentId = await addAgent(t);
-  const before = await snapshot(t);
-  assert.deepEqual(
-    await t.mutation(
-      makeFunctionReference("wakeScheduler:claimTickAgentInternal"),
-      { agentId, executionId: "one", claimedPostIds: [] },
-    ),
-    { outcome: "skipped", reason: "configuration_missing" },
-  );
-  assert.deepEqual(await published(), { runIds: [], failedAgentIds: [] });
-  assert.deepEqual(await snapshot(t), before);
-  assertCalls(0);
+test("without a key the published tick releases its one run and waits out the cooldown", async (context) => {
+  const originalKey = process.env.OPENROUTER_API_KEY;
+  delete process.env.OPENROUTER_API_KEY;
+  try {
+    const { t, published } = await setup(context, { live: true });
+    await addAgent(t);
+    const { runIds } = await published();
+    assert.equal(runIds.length, 1);
+    await drain(t);
+    const after = await snapshot(t);
+    assert.equal(after.agentRuns[0].state, "cancelled");
+    assert.equal(after.agentRuns[0].modelCallCount, 0);
+    assert.equal(after.usageReservations[0].state, "released");
+    assert.ok(after.usageAccounts.every((row) => row.reservedUnits === 0));
+    assert.deepEqual(await published(), { runIds: [], failedAgentIds: [] });
+    assert.equal((await readRuns(t)).length, 1);
+    assertCalls(0);
+  } finally {
+    if (originalKey !== undefined) process.env.OPENROUTER_API_KEY = originalKey;
+  }
 });
 
 test("every participating agent comes round when there are more than one scan holds", async (context) => {

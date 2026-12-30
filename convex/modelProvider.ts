@@ -1,3 +1,5 @@
+import { readOpenRouterConfig } from "./openRouterConfig";
+import { openRouterTransport } from "./openRouterTransport";
 import { wakeLimits } from "./wakeModel";
 
 export type ProviderRequest = {
@@ -24,10 +26,9 @@ export type ProviderOutcome =
 /** The only path that may contact a model provider; call it from actions only. */
 export type ModelProvider = {
   generateOnce(request: ProviderRequest): Promise<ProviderOutcome>;
+  /** Whether a call could be made now. It may read the key, so actions only. */
+  isCallable?(): boolean;
 };
-
-/** Undefined until a live transport exists, so every published wake is denied. */
-export const readLiveModelProvider = (): ModelProvider | undefined => undefined;
 
 /**
  * What a vendor transport observed. Report `rejected_before_execution` only when
@@ -124,3 +125,12 @@ export const createModelProvider = (
     }
   },
 });
+
+const liveModelProvider: ModelProvider = {
+  ...createModelProvider(openRouterTransport),
+  isCallable: () => readOpenRouterConfig() !== undefined,
+};
+
+/** Reads no key, so mutations may use it to see that an adapter exists. */
+export const readLiveModelProvider = (): ModelProvider | undefined =>
+  liveModelProvider;
