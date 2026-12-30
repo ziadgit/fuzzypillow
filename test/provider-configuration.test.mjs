@@ -36,7 +36,7 @@ const issuer = "https://api.workos.com/";
 const admin = "user_01provideradmin";
 const owner = "user_01providerowner";
 const SECRET = "sk-" + "or-fixture-000";
-const WORST = 320_000;
+const WORST = 600_000;
 const PRICE_VERSION = "price:USD:1000000000:100000000:500000000";
 const configureReference = makeFunctionReference(
   "wakeAdminBrowser:configureModel",
@@ -154,7 +154,7 @@ test("the approved configuration is exactly the recorded decision", () => {
     outputPricePerMillionMinorUnits: 500_000_000,
     currency: "USD",
     minorUnitScale: 1_000_000_000,
-    maxInputTokensPerCall: 1_200,
+    maxInputTokensPerCall: 4_000,
     maxOutputTokensPerCall: 400,
     globalHardLimitUnitsPerPeriod: 2_000_000_000,
     perAgentHardLimitUnitsPerPeriod: 250_000_000,
@@ -166,7 +166,7 @@ test("the approved configuration is exactly the recorded decision", () => {
   for (const [units, text] of [
     [approved.globalHardLimitUnitsPerPeriod, "2.00 USD"],
     [approved.perAgentHardLimitUnitsPerPeriod, "0.25 USD"],
-    [WORST, "0.00032 USD"],
+    [WORST, "0.0006 USD"],
   ]) {
     assert.equal(amountText(units, "USD", approved.minorUnitScale), text);
   }
@@ -213,7 +213,7 @@ test("nothing applies until an admin saves it, and no secret reaches a record or
 
 test("one call at the exact caps reserves and settles the worst case", async () => {
   expectCounterCounts({ modelCalls: 1 });
-  const { t, agentId, requests } = await setup([passAt(1_200, 400)]);
+  const { t, agentId, requests } = await setup([passAt(4_000, 400)]);
   await configure(t);
   const before = Date.now();
   assert.equal((await wake(t, agentId, "first")).outcome, "reserved");

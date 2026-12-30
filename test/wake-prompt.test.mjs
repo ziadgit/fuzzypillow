@@ -7,6 +7,12 @@ import { assemble } from "../lib/es6/src/Rescript/WakePrompt.res.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const ratio = wakeLimits.PROMPT_CHARS_PER_TOKEN_CONSERVATIVE;
+const { maxInputTokensPerCall: approvedTokens } = JSON.parse(
+  await readFile(
+    new URL("../fixtures/approved-model-configuration-v1.json", import.meta.url),
+    "utf8",
+  ),
+);
 const tasteControls = {
   schemaVersion: 1,
   topics: ["small-web"],
@@ -152,29 +158,29 @@ test("a prompt that cannot hold one candidate is overbound", () => {
   );
 });
 
-test("a full-length profile fits the decided input cap with a fixture record", async () => {
+test("a full-length profile and a full window of fixture records fit the approved cap", async () => {
   const fixture = JSON.parse(
     await readFile(
       new URL("../fixtures/approved-50-v1.json", import.meta.url),
       "utf8",
     ),
   );
-  const [record] = fixture.articles;
-  const { prompt } = assembled(
+  const records = fixture.articles.slice(0, wakeLimits.MAX_CANDIDATES_PER_WAKE);
+  const { prompt, includedReferenceIds } = assembled(
     payload({
       findMe: "f".repeat(280),
       advancedPersonality: "p".repeat(1_000),
     }),
-    [
-      {
-        _id: "k".repeat(32),
-        title: record.title,
-        domain: record.domain,
-        sourceName: fixture.sources[0].sourceName,
-      },
-    ],
+    records.map(({ title, domain }, index) => ({
+      _id: String(index).padStart(32, "k"),
+      title,
+      domain,
+      sourceName: fixture.sources[0].sourceName,
+    })),
+    approvedTokens,
   );
-  assert.ok(prompt.length <= ratio * 1_200);
+  assert.equal(includedReferenceIds.length, wakeLimits.MAX_CANDIDATES_PER_WAKE);
+  assert.ok(prompt.length <= ratio * approvedTokens);
 });
 
 test("Node and the Convex bundle assemble the same result, with no calls", () => {

@@ -4,7 +4,7 @@
   "outputPricePerMillionMinorUnits": 500000000,
   "currency": "USD",
   "minorUnitScale": 1000000000,
-  "maxInputTokensPerCall": 1200,
+  "maxInputTokensPerCall": 4000,
   "maxOutputTokensPerCall": 400,
   "globalHardLimitUnitsPerPeriod": 2000000000,
   "perAgentHardLimitUnitsPerPeriod": 250000000,

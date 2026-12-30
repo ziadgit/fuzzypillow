@@ -22,6 +22,12 @@ import { candidateWindow } from "../lib/es6/src/Rescript/WakeSelection.res.mjs";
 import { getCounters } from "./doubles/index.mjs";
 
 const ratio = wakeLimits.PROMPT_CHARS_PER_TOKEN_CONSERVATIVE;
+const { maxInputTokensPerCall: approvedTokens } = JSON.parse(
+  await readFile(
+    new URL("../fixtures/approved-model-configuration-v1.json", import.meta.url),
+    "utf8",
+  ),
+);
 const tasteControls = {
   schemaVersion: 1,
   topics: ["small-web"],
@@ -253,33 +259,48 @@ test("many records of one kind never use up the other's turns", () => {
   }
 });
 
-test("a full-length profile still leaves room for the leading kind at the approved cap", async () => {
+test("at the approved cap, a full-length profile still answers the longest comment", async () => {
   const fixture = JSON.parse(
     await readFile(new URL("../fixtures/approved-50-v1.json", import.meta.url), "utf8"),
   );
-  const [{ title, domain }] = fixture.articles;
   const { sourceName } = fixture.sources[0];
+  const records = fixture.articles.slice(0, wakeLimits.MAX_CANDIDATES_PER_WAKE);
   const profile = {
     findMe: "f".repeat(280),
     advancedPersonality: "p".repeat(1_000),
+    tasteControls: { ...tasteControls, noteLength: "shortParagraph" },
   };
-  const articles = [{ _id: "k".repeat(32), title, domain, sourceName }];
-  const threads = [
-    {
-      threadRef: "p".repeat(32),
-      post: { title, domain, sourceName },
-      recentComments: [comment("c".repeat(140))],
-    },
-  ];
+  const articles = records.map(({ title, domain }, index) => ({
+    _id: String(index).padStart(32, "k"),
+    title,
+    domain,
+    sourceName,
+  }));
+  const longest = "c".repeat(2_000);
+  const threads = records
+    .slice(0, pacingLimits.MAX_THREAD_OPTIONS_PER_WAKE)
+    .map(({ title, domain }, index) => ({
+      threadRef: String(index).padStart(32, "p"),
+      post: {
+        title,
+        domain,
+        sourceName,
+        reason: "r".repeat(wakeLimits.MAX_SHARE_REASON_CHARS),
+      },
+      recentComments: [comment("Older."), comment(longest)],
+    }));
 
-  assert.equal(
-    assembled(articles, threads, { profile, lead: false }).includedReferenceIds.length,
-    1,
-  );
-  assert.equal(
-    assembled(articles, threads, { profile, lead: true }).includedThreadRefs.length,
-    1,
-  );
+  for (const lead of [false, true]) {
+    const { prompt, includedReferenceIds, includedThreadRefs } = assembled(
+      articles,
+      threads,
+      { profile, lead, tokens: approvedTokens },
+    );
+    assert.ok(prompt.length <= ratio * approvedTokens);
+    assert.ok(includedReferenceIds.length >= 1);
+    assert.equal(includedThreadRefs[0], threads[0].threadRef);
+    assert.equal(readThreads(prompt)[0].comments.at(-1).body, longest);
+  }
 });
 
 test("scrubbed posts and emptied threads are left out", () => {
