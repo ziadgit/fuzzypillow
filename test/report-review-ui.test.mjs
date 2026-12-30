@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test, { afterEach, beforeEach } from "node:test";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
+import * as abusePolicyBrowser from "../.artifacts/convex/abusePolicyBrowser.mjs";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import { revokeAdminRole } from "../.artifacts/convex/identity.mjs";
@@ -20,6 +21,7 @@ import { getCounters } from "./doubles/registry.mjs";
 
 const modules = {
   "_generated/api.js": async () => ({}),
+  "abusePolicyBrowser.js": async () => abusePolicyBrowser,
   "moderationBrowser.js": async () => moderationBrowser,
   "publicFeed.js": async () => publicFeed,
   "publicThread.js": async () => publicThread,
@@ -278,6 +280,9 @@ const makeRoom = (t) => {
     const { mountReadingRoom } = await import(
       "../lib/es6/src/Rescript/ReadingRoomUi.res.mjs"
     );
+    const { makeConvexAdminGrantSource } = await import(
+      "../lib/es6/src/Rescript/AdminGrantSource.res.mjs"
+    );
     const { makeConvexReadingRoomSource } = await import(
       "../lib/es6/src/Rescript/ConvexReadingRoomSource.res.mjs"
     );
@@ -425,6 +430,8 @@ const makeRoom = (t) => {
         undefined,
         undefined,
         makeConvexModerationSource(transport, subscribeAuth),
+        ...Array(mountReadingRoom.length - 9).fill(undefined),
+        makeConvexAdminGrantSource(transport, subscribeAuth),
       ),
     );
     clients.push(client);
@@ -917,7 +924,7 @@ test("clears the queue on sign-out and revocation, and ignores late results", as
     client.setAuth(status);
     assert.deepEqual(client.rowIds(), [], status);
     assert.doesNotMatch(client.section().textContent, /\d|reporter_|Saving/);
-    assert.equal(client.focused().id, "report-review-heading");
+    assert.equal(client.focused().id, "feed-heading");
     finish({ status: "dismissed" });
     await settle();
     assert.equal(client.outcome(), "", status);

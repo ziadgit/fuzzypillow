@@ -388,7 +388,7 @@ grantTest("only an active admin ever sees the control", async () => {
   ]) {
     const room = await openRoom(t, subject, auth);
     assert.equal(room.section().isShown, false, `${subject} ${auth}`);
-    assert.equal(room.live.size, auth === "SignedIn" ? 1 : 0);
+    assert.equal(room.live.size > 0, auth === "SignedIn");
   }
 });
 

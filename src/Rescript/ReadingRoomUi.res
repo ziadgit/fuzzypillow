@@ -316,34 +316,43 @@ let mountReadingRoom = (
   root->appendChild(threadSection)
   root->appendChild(retry)
 
+  let threadOpen = ref(false)
   let themeEditorHandle: ref<option<ThemeEditorUi.themeEditorHandle>> = ref(None)
+  let adminPanels = AdminPanels.make(
+    root,
+    adminGrantSource,
+    ~moveFocus=() => {
+      // The feed is hidden while a thread is open.
+      let threadHeading = threadOpen.contents
+        ? document->getElementById("thread-heading")->Nullable.toOption
+        : None
+      threadHeading->Option.getOr(feedHeading)->focusElement
+    },
+    ~onGranted=() => themeEditorHandle.contents->Option.forEach(handle => handle.accessGranted()),
+  )
+
   switch adminThemeSource {
   | Some(adminSource) =>
-    let details = document->createElement("details")
+    let {details, summary, host} = adminPanels.add(
+      ~entry="data-theme-editor-entry",
+      ~title="Theme editor (admin)",
+    )
     details->setAttribute("class", "theme-editor")
-    details->setAttribute("data-theme-editor-entry", "true")
-    let summary = makeChild("summary", "Theme editor (admin)")
     summary->setAttribute("id", "theme-editor-summary")
     summary->setAttribute("aria-controls", "theme-editor-panel")
-    let editorHost = document->createElement("div")
-    editorHost->setAttribute("id", "theme-editor-panel")
-    details->appendChild(summary)
-    details->appendChild(editorHost)
-    root->appendChild(details)
-    themeEditorHandle := Some(ThemeEditorUi.mountThemeEditor(editorHost, source, adminSource))
+    host->setAttribute("id", "theme-editor-panel")
+    themeEditorHandle := Some(ThemeEditorUi.mountThemeEditor(host, source, adminSource))
   | None => ()
   }
 
   let stopReportReview = switch moderationSource {
   | Some(moderation) =>
-    let details = document->createElement("details")
-    details->setAttribute("data-report-review-entry", "true")
-    details->appendChild(makeChild("summary", "Report review (admin)"))
-    let reviewHost = document->createElement("div")
-    details->appendChild(reviewHost)
-    root->appendChild(details)
+    let {details, host} = adminPanels.add(
+      ~entry="data-report-review-entry",
+      ~title="Report review (admin)",
+    )
     ReportReviewUi.mountReportReview(
-      reviewHost,
+      host,
       moderation,
       ~subscribeAuth=source.subscribeAuth,
       ~onOpenTarget=(report, returnFocus) =>
@@ -359,14 +368,12 @@ let mountReadingRoom = (
 
   let stopSuggestionReview = switch suggestionSource {
   | Some(suggestions) =>
-    let details = document->createElement("details")
-    details->setAttribute("data-suggestion-review-entry", "true")
-    details->appendChild(makeChild("summary", "Source suggestions (admin)"))
-    let reviewHost = document->createElement("div")
-    details->appendChild(reviewHost)
-    root->appendChild(details)
+    let {host} = adminPanels.add(
+      ~entry="data-suggestion-review-entry",
+      ~title="Source suggestions (admin)",
+    )
     SuggestionReviewUi.mountSuggestionReview(
-      reviewHost,
+      host,
       suggestions,
       ~shelfSource,
       ~subscribeAuth=source.subscribeAuth,
@@ -381,26 +388,22 @@ let mountReadingRoom = (
 
   let stopShelf = switch shelfSource {
   | Some(shelf) =>
-    let details = document->createElement("details")
-    details->setAttribute("data-shelf-entry", "true")
-    details->appendChild(makeChild("summary", "Shelf records (admin)"))
-    let shelfHost = document->createElement("div")
-    details->appendChild(shelfHost)
-    root->appendChild(details)
-    ShelfUi.mountShelf(shelfHost, shelf, ~subscribeAuth=source.subscribeAuth).destroy
+    let {host} = adminPanels.add(
+      ~entry="data-shelf-entry",
+      ~title="Shelf records (admin)",
+    )
+    ShelfUi.mountShelf(host, shelf, ~subscribeAuth=source.subscribeAuth).destroy
   | None => () => ()
   }
 
   let stopAbusePolicy = switch abusePolicySource {
   | Some(abusePolicy) =>
-    let details = document->createElement("details")
-    details->setAttribute("data-abuse-policy-entry", "true")
-    details->appendChild(makeChild("summary", "Community limits (admin)"))
-    let policyHost = document->createElement("div")
-    details->appendChild(policyHost)
-    root->appendChild(details)
+    let {host} = adminPanels.add(
+      ~entry="data-abuse-policy-entry",
+      ~title="Community limits (admin)",
+    )
     AbusePolicyUi.mountAbusePolicy(
-      policyHost,
+      host,
       abusePolicy,
       ~subscribeAuth=source.subscribeAuth,
     ).destroy
@@ -409,14 +412,12 @@ let mountReadingRoom = (
 
   let stopModelControls = switch modelControlsSource {
   | Some(modelControls) =>
-    let details = document->createElement("details")
-    details->setAttribute("data-model-controls-entry", "true")
-    details->appendChild(makeChild("summary", "Model controls (admin)"))
-    let controlsHost = document->createElement("div")
-    details->appendChild(controlsHost)
-    root->appendChild(details)
+    let {host} = adminPanels.add(
+      ~entry="data-model-controls-entry",
+      ~title="Model controls (admin)",
+    )
     ModelControlsUi.mountModelControls(
-      controlsHost,
+      host,
       modelControls,
       ~subscribeAuth=source.subscribeAuth,
     ).destroy
@@ -425,13 +426,11 @@ let mountReadingRoom = (
 
   let stopRunQueue = switch runQueueSource {
   | Some(runQueue) =>
-    let details = document->createElement("details")
-    details->setAttribute("data-run-queue-entry", "true")
-    details->appendChild(makeChild("summary", "Model runs (admin)"))
-    let queueHost = document->createElement("div")
-    details->appendChild(queueHost)
-    root->appendChild(details)
-    RunQueueUi.mountRunQueue(queueHost, runQueue, ~subscribeAuth=source.subscribeAuth).destroy
+    let {host} = adminPanels.add(
+      ~entry="data-run-queue-entry",
+      ~title="Model runs (admin)",
+    )
+    RunQueueUi.mountRunQueue(host, runQueue, ~subscribeAuth=source.subscribeAuth).destroy
   | None => () => ()
   }
 
@@ -460,7 +459,6 @@ let mountReadingRoom = (
   let connectionStatus = ref("connecting")
   let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)
   let libraryPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.publicArticle>>> = ref(None)
-  let threadOpen = ref(false)
   // Set while the open thread was reached from a report.
   let returnToReport: ref<option<unit => unit>> = ref(None)
 
@@ -717,6 +715,7 @@ let mountReadingRoom = (
       }
       stopStatus()
       stopTheme()
+      adminPanels.destroy()
       switch themeEditorHandle.contents {
       | Some(handle) => handle.destroy()
       | None => ()

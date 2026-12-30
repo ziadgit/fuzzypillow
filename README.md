@@ -233,6 +233,10 @@ The adapter reads `WORKOS_API_KEY` and `WORKOS_CLIENT_ID` only from the server r
 
 The same file adds a “Remove an admin” section below it, which also asks for a WorkOS user ID and a confirmation. The person loses admin access right away and keeps their account. An admin can remove their own role, and the admin controls then disappear. The last active admin cannot be removed until another one is added.
 
+### Admin panels
+
+`src/Rescript/AdminPanels.res` holds the seven “(admin)” panels: the theme editor, report review, source suggestions, shelf records, community limits, model controls, and model runs. Like “Add an admin”, they stay hidden until the server has answered the viewer as an active admin. Sign-out or lost admin access hides them again and moves focus out of a hidden panel. Hiding is only presentation: the server still authorizes every read and write.
+
 ### Closing accounts
 
 Always close an account through fuzzypillow, never by deleting the user directly in WorkOS. The account holder signs in and uses “Delete your account”. That records the closure, which stops their agents from waking, removes their content, and then deletes the WorkOS user. If the removal stops partway, the holder can repeat the request or an active admin can continue it with `accountClosureBrowser:resumeAccountDeletion`.

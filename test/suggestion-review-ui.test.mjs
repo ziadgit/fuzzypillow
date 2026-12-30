@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test, { afterEach, beforeEach } from "node:test";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
+import * as abusePolicyBrowser from "../.artifacts/convex/abusePolicyBrowser.mjs";
 import { revokeAdminRole } from "../.artifacts/convex/identity.mjs";
 import * as publicFeed from "../.artifacts/convex/publicFeed.mjs";
 import {
@@ -19,6 +20,7 @@ import { getCounters } from "./doubles/registry.mjs";
 
 const modules = {
   "_generated/api.js": async () => ({}),
+  "abusePolicyBrowser.js": async () => abusePolicyBrowser,
   "publicFeed.js": async () => publicFeed,
   "publicThread.js": async () => publicThread,
   "shelfBrowser.js": async () => shelfBrowser,
@@ -246,6 +248,9 @@ const settle = async () => {
 
 const open = async (t, subject) => {
   const { mountReadingRoom } = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+  const { makeConvexAdminGrantSource } = await import(
+    "../lib/es6/src/Rescript/AdminGrantSource.res.mjs"
+  );
   const { makeConvexReadingRoomSource } = await import(
     "../lib/es6/src/Rescript/ConvexReadingRoomSource.res.mjs"
   );
@@ -366,8 +371,8 @@ const open = async (t, subject) => {
     return () => authListeners.delete(listener);
   };
   const root = document.body.appendChild(document.createElement("main"));
-  // The shelf and suggestion sources come just before the last optional source.
-  const omitted = Array(mountReadingRoom.length - 5).fill(undefined);
+  // The admin, shelf, and suggestion sources come just before the last optional source.
+  const omitted = Array(mountReadingRoom.length - 6).fill(undefined);
   const handle = within(() =>
     mountReadingRoom(
       root,
@@ -377,6 +382,7 @@ const open = async (t, subject) => {
         subscribePublishedTheme: () => () => {},
       },
       ...omitted,
+      makeConvexAdminGrantSource(transport, subscribeAuth),
       makeConvexShelfSource(transport, subscribeAuth),
       makeConvexSuggestionSource(transport, subscribeAuth),
     ),
@@ -763,7 +769,7 @@ test("clears the panel and ignores late results when access ends", async () => {
   await revoked.sync();
   assert.equal(revoked.status(), "Only administrators can review suggestions.");
   assert.deepEqual(revoked.rowIds(), []);
-  assert.equal(revoked.focusedId(), "suggestion-review-heading");
+  assert.equal(revoked.focusedId(), "feed-heading");
   assert.equal(revoked.shelfReads(), 0);
 
   const client = await open(t, admin);

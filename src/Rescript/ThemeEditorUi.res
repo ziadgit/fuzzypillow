@@ -14,7 +14,11 @@
 @send external preventDefault: BrowserDom.event => unit = "preventDefault"
 @send external focusElement: BrowserDom.element => unit = "focus"
 
-type themeEditorHandle = {destroy: unit => unit}
+type themeEditorHandle = {
+  destroy: unit => unit,
+  /** Load the editor again if it was denied before this viewer became an admin. */
+  accessGranted: unit => unit,
+}
 
 type tokenControlSpec = {
   id: string,
@@ -1111,5 +1115,9 @@ let mountThemeEditor = (
       stopAdminReads()
       stopAuth()
     },
+    accessGranted: () =>
+      if adminAccessDenied.contents {
+        recoverAdminAccess()
+      },
   }
 }

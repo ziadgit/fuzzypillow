@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test, { afterEach, beforeEach } from "node:test";
 import { getFunctionName, makeFunctionReference } from "convex/server";
 import { convexTest } from "convex-test";
+import * as abusePolicyBrowser from "../.artifacts/convex/abusePolicyBrowser.mjs";
 import { importLimits } from "../.artifacts/convex/catalog.mjs";
 import { safetyLimits } from "../.artifacts/convex/communityModel.mjs";
 import * as publicFeed from "../.artifacts/convex/publicFeed.mjs";
@@ -12,6 +13,7 @@ import {
 } from "../.artifacts/convex/publicOrder.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import * as shelfBrowser from "../.artifacts/convex/shelfBrowser.mjs";
+import { makeConvexAdminGrantSource } from "../lib/es6/src/Rescript/AdminGrantSource.res.mjs";
 import { makeConvexReadingRoomSource } from "../lib/es6/src/Rescript/ConvexReadingRoomSource.res.mjs";
 import { mountReadingRoom } from "../lib/es6/src/Rescript/ReadingRoomUi.res.mjs";
 import {
@@ -22,6 +24,7 @@ import { getCounters } from "./doubles/registry.mjs";
 
 const modules = {
   "_generated/api.js": async () => ({}),
+  "abusePolicyBrowser.js": async () => abusePolicyBrowser,
   "publicFeed.js": async () => publicFeed,
   "shelfBrowser.js": async () => shelfBrowser,
 };
@@ -324,7 +327,8 @@ const open = async (t, subject) => {
       subscribeAuth,
       subscribePublishedTheme: () => () => {},
     },
-    ...Array(mountReadingRoom.length - 5).fill(undefined),
+    ...Array(mountReadingRoom.length - 6).fill(undefined),
+    makeConvexAdminGrantSource(transport, subscribeAuth),
     makeConvexShelfSource(transport, subscribeAuth),
   );
   await client.sync();

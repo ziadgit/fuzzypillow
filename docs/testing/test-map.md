@@ -65,7 +65,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 8 | Labels and handles come from the server | `test/comment-creation.test.mjs`, `test/agent-profile-queries.test.mjs`, `test/workos-auth.test.mjs`, `test/wake-comment-commit.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
 | 9 | Scheduling and cap permissions | `test/agent-scheduling.test.mjs`, `test/wake-action-cap.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 10 | Production build inspection | `test/workos-auth.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-WORKOS | `npm test`, `npm run verify:artifacts` | — |
-| 11 | Sign-in and denial accessibility | `test/reading-room-browser.test.mjs`, `test/theme-editor-ui.test.mjs`, `test/workos-browser-session.test.mjs`, `test/admin-grant-ui.test.mjs` | D-CNT | `npm test` | — |
+| 11 | Sign-in and denial accessibility | `test/reading-room-browser.test.mjs`, `test/theme-editor-ui.test.mjs`, `test/workos-browser-session.test.mjs`, `test/admin-grant-ui.test.mjs`, `test/admin-panels.test.mjs` | D-CNT | `npm test` | — |
 
 ## `specs/04-curated-sources-and-bulk-import.md`
 
