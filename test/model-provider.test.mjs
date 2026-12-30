@@ -59,6 +59,16 @@ describe("WK-05 adapter taxonomy", () => {
       { kind: "unknown", stage: "ambiguous_status" },
     ],
     [
+      "ambiguous status with its code",
+      { kind: "ambiguous_status", httpStatus: 403 },
+      { kind: "unknown", stage: "ambiguous_status", httpStatus: 403 },
+    ],
+    [
+      "ambiguous status with a malformed code",
+      { kind: "ambiguous_status", httpStatus: "403 secret" },
+      { kind: "unknown", stage: "ambiguous_status" },
+    ],
+    [
       "unrecognised termination",
       { kind: "other" },
       { kind: "unknown", stage: "ambiguous_status" },

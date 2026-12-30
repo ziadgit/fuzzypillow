@@ -152,7 +152,7 @@ describe("OpenRouter transport", () => {
       assert.deepEqual(
         await generate(),
         refused[status] === undefined
-          ? unknown("ambiguous_status")
+          ? { ...unknown("ambiguous_status"), httpStatus: status }
           : { kind: "definitive_failure", evidenceClass: refused[status] },
         String(status),
       );
@@ -336,17 +336,19 @@ describe("OpenRouter transport", () => {
 
     it("keeps, releases, or settles the hold and stores no vendor text", async () => {
       const cases = [
-        [reply(PRIVATE, 500), "usage_unknown", "unknown", [4_400, 0]],
-        [reply(PRIVATE, 401), "failed", "released", [0, 0]],
+        [reply(PRIVATE, 500), "usage_unknown", "unknown", [4_400, 0], "ambiguous_status_500"],
+        [reply(PRIVATE, 403), "usage_unknown", "unknown", [4_400, 0], "ambiguous_status_403"],
+        [reply(PRIVATE, 401), "failed", "released", [0, 0], "authentication"],
         [reply(completion(PRIVATE)), "failed", "settled", [0, 1_020]],
       ];
       expectCounterCounts({ modelCalls: cases.length });
-      for (const [scripted, runState, holdState, balance] of cases) {
+      for (const [scripted, runState, holdState, balance, note] of cases) {
         answer = scripted;
         const { run, hold, balances } = await wakeOnce();
         assert.equal(run.state, runState);
         assert.equal(hold.state, holdState);
         assert.deepEqual(balances, [balance, balance]);
+        if (note !== undefined) assert.equal(run.resolutionNote, note);
       }
     });
 

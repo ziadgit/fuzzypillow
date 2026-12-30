@@ -1,5 +1,9 @@
 import { hasClosure } from "./identity";
-import { isEvidenceClass, type ProviderOutcome } from "./modelProvider";
+import {
+  isEvidenceClass,
+  isHttpStatus,
+  type ProviderOutcome,
+} from "./modelProvider";
 import {
   insertOrderedComment,
   insertOrderedPost,
@@ -229,18 +233,23 @@ export const commitWakeResult = async (
 
   const holdUnknown = async (
     stage: Extract<ProviderOutcome, { kind: "unknown" }>["stage"],
+    httpStatus?: number,
   ): Promise<WakeResultCommit> => {
     await markWakeUsageUnknown(ctx, reservation._id, now);
     await ctx.db.patch("agentRuns", run._id, {
       state: "usage_unknown",
       resultSummary: WAKE_RESULT_SUMMARIES.usage_unknown,
-      resolutionNote: stage,
+      resolutionNote: isHttpStatus(httpStatus)
+        ? `${stage}_${httpStatus}`
+        : stage,
       updatedAt: now,
     });
     return { outcome: "usage_unknown" };
   };
 
-  if (outcome.kind === "unknown") return holdUnknown(outcome.stage);
+  if (outcome.kind === "unknown") {
+    return holdUnknown(outcome.stage, outcome.httpStatus);
+  }
   if (outcome.kind === "definitive_failure") {
     // Evidence outside the closed shape proves nothing and may hold raw text.
     if (!isEvidenceClass(outcome.evidenceClass)) {

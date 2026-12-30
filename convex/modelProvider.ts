@@ -21,6 +21,8 @@ export type ProviderOutcome =
         | "ambiguous_status"
         | "adapter_error"
         | "missing_usage";
+      /** The HTTP status behind an `ambiguous_status`, when there was one. */
+      httpStatus?: number;
     };
 
 /** The only path that may contact a model provider; call it from actions only. */
@@ -38,7 +40,7 @@ export type ProviderTermination =
   | { kind: "completed"; rawOutput: unknown; usage: unknown }
   | { kind: "rejected_before_execution"; evidenceClass: string }
   | { kind: "connection_lost" }
-  | { kind: "ambiguous_status" };
+  | { kind: "ambiguous_status"; httpStatus?: number };
 
 export type ProviderTransport = (
   request: ProviderRequest,
@@ -55,6 +57,13 @@ const unknown = (stage: UnknownStage): ProviderOutcome => ({
 // A closed shape keeps provider messages, and any secret in them, out of records.
 export const isEvidenceClass = (value: string): boolean =>
   /^[a-z_]{1,64}$/.test(value);
+
+/** Only a real status code may reach a record. */
+export const isHttpStatus = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= 100 &&
+  value <= 599;
 
 const isCount = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -85,6 +94,14 @@ const classify = (termination: ProviderTermination): ProviderOutcome => {
         : unknown("adapter_error");
     case "connection_lost":
       return unknown("connection");
+    case "ambiguous_status":
+      return isHttpStatus(termination.httpStatus)
+        ? {
+            kind: "unknown",
+            stage: "ambiguous_status",
+            httpStatus: termination.httpStatus,
+          }
+        : unknown("ambiguous_status");
     default:
       return unknown("ambiguous_status");
   }

@@ -85,7 +85,7 @@ export const openRouterTransport: ProviderTransport = async (
     if (response.status === 200) return readCompletion(await response.text());
     const evidenceClass = refusals.get(response.status);
     return evidenceClass === undefined
-      ? { kind: "ambiguous_status" }
+      ? { kind: "ambiguous_status", httpStatus: response.status }
       : { kind: "rejected_before_execution", evidenceClass };
   } catch {
     return { kind: "connection_lost" };

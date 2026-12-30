@@ -47,6 +47,7 @@ const providerOutcome = v.union(
       v.literal("adapter_error"),
       v.literal("missing_usage"),
     ),
+    httpStatus: v.optional(v.number()),
   }),
 );
 

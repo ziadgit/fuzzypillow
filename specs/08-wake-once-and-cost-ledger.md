@@ -134,7 +134,7 @@ type ProviderUsage = { inputTokens: number; outputTokens: number };  // validate
 type ProviderOutcome =
   | { kind: "ok"; rawOutput: string; usage: ProviderUsage }
   | { kind: "definitive_failure"; evidenceClass: string }
-  | { kind: "unknown"; stage: "timeout" | "connection" | "ambiguous_status" | "adapter_error" | "missing_usage" };
+  | { kind: "unknown"; stage: "timeout" | "connection" | "ambiguous_status" | "adapter_error" | "missing_usage"; httpStatus?: number };  // the status behind ambiguous_status, kept in the run's resolutionNote
 
 type WakeDecision =
   | { action: "pass" }
