@@ -20,14 +20,19 @@ const allowedBrowserWorkOsFunctions = new Set([
   "createHumanComment",
   "createWorkOsSignInAction",
   "exchangeWorkOsSessionAction",
+  "grantWorkOsAdmin",
   "refreshWorkOsSessionAction",
 ]);
+// An admin names the person to make an admin, so that one request argument is
+// the only principal field a browser may send.
+const adminGrantSourceFile = "AdminGrantSource.res";
+const countPrincipalFields = (text) => text.split("subjectId").length - 1;
 for (const sourceFile of sourceFiles) {
   const source = await read(path.join("src/Rescript", sourceFile));
   assert(
     !source.includes("setAdminAuth") &&
       !source.includes("authorSubjectId") &&
-      !source.includes("subjectId"),
+      countPrincipalFields(source) <= (sourceFile === adminGrantSourceFile ? 1 : 0),
     `browser source must not contain an identity bypass or private principal field: ${sourceFile}`,
   );
   const workOsReferences = [
@@ -209,10 +214,15 @@ assert(
   !browserBundle.includes("importOperator"),
   "the shipped browser artifact must not reference the operator's import functions",
 );
+assert(
+  browserBundle.includes("workosAuth:grantWorkOsAdmin"),
+  "the shipped browser artifact must contain the real admin-grant transport",
+);
 const allowedWorkOsReferences = new Set([
   "workosAuth:createHumanComment",
   "workosAuth:createWorkOsSignInAction",
   "workosAuth:exchangeWorkOsSessionAction",
+  "workosAuth:grantWorkOsAdmin",
   "workosAuth:refreshWorkOsSessionAction",
 ]);
 for (const reference of browserBundle.match(/workosAuth:[A-Za-z0-9_]+/g) ?? []) {
@@ -226,7 +236,7 @@ assert(
     !browserBundle.includes("WORKOS_CLIENT_ID") &&
     !browserBundle.includes("@workos-inc/node") &&
     !browserBundle.includes("authorSubjectId") &&
-    !browserBundle.includes("subjectId"),
+    countPrincipalFields(browserBundle) <= 1,
   "the shipped browser artifact must not contain the WorkOS server boundary, secret configuration, an identity bypass, or a private principal field",
 );
 assert(

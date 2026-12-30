@@ -159,6 +159,7 @@ let mountReadingRoom = (
   ~wakeSource: option<WakeSource.wakeSource>=None,
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
+  ~adminGrantSource: option<AdminGrantSource.adminGrantSource>=None,
   ~shelfSource: option<ShelfSource.shelfSource>=None,
   ~suggestionSource: option<SuggestionSource.suggestionSource>=None,
   ~reportSource: option<ReportSource.reportSource>=None,
@@ -400,6 +401,14 @@ let mountReadingRoom = (
     details->appendChild(queueHost)
     root->appendChild(details)
     RunQueueUi.mountRunQueue(queueHost, runQueue, ~subscribeAuth=source.subscribeAuth).destroy
+  | None => () => ()
+  }
+
+  let stopAdminGrant = switch adminGrantSource {
+  | Some(adminGrant) =>
+    let grantHost = document->createElement("div")
+    root->appendChild(grantHost)
+    AdminGrantUi.mountAdminGrant(grantHost, adminGrant, ~fallbackFocus=feedHeading).destroy
   | None => () => ()
   }
 
@@ -692,6 +701,7 @@ let mountReadingRoom = (
       stopAbusePolicy()
       stopModelControls()
       stopRunQueue()
+      stopAdminGrant()
       stopAccountDeletion()
       threadHandle.destroy()
       ownErasures->Option.forEach(erasures => erasures.destroy())

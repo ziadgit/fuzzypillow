@@ -10,6 +10,7 @@ type appSource = {
   suggestions: SuggestionSource.suggestionSource,
   accountDeletion: AccountDeletionSource.accountDeletionSource,
   abusePolicy: AbusePolicySource.abusePolicySource,
+  adminGrant: AdminGrantSource.adminGrantSource,
   modelControls: ModelControlsSource.modelControlsSource,
   runQueue: RunQueueSource.runQueueSource,
   wakes: WakeSource.wakeSource,
@@ -57,6 +58,10 @@ let makeConvexAppSource = (
     client,
     ~subscribeAuth=readingRoom.subscribeAuth,
   )
+  let adminGrant = AdminGrantSource.makeConvexAdminGrantSource(
+    client,
+    ~subscribeAuth=readingRoom.subscribeAuth,
+  )
   let modelControls = ModelControlsSource.makeConvexModelControlsSource(
     client,
     ~subscribeAuth=readingRoom.subscribeAuth,
@@ -85,6 +90,7 @@ let makeConvexAppSource = (
     suggestions,
     accountDeletion,
     abusePolicy,
+    adminGrant,
     modelControls,
     runQueue,
     wakes,

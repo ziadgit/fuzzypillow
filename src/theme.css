@@ -43,6 +43,7 @@
 [data-role^="model-controls-"][type="button"],
 [data-role^="run-queue-"][type="button"],
 [data-role^="account-deletion-"][type="button"],
+[data-role^="admin-grant-"][type="button"],
 [data-role^="report-"][type="button"],
 [data-role^="shelf-"][type="button"],
 [data-role^="suggestion-"][type="button"],
@@ -63,6 +64,7 @@
 [data-role^="model-controls-"][aria-disabled="true"],
 [data-role^="run-queue-"][aria-disabled="true"],
 [data-role^="account-deletion-"][aria-disabled="true"],
+[data-role^="admin-grant-"][aria-disabled="true"],
 [data-role^="report-"][aria-disabled="true"],
 [data-role^="shelf-"][aria-disabled="true"],
 [data-role^="suggestion-"][aria-disabled="true"],
@@ -76,6 +78,7 @@
 }
 
 .account-deletion-confirm,
+.admin-grant-confirm,
 .report-confirm,
 .run-queue-confirm,
 .shelf-confirm,
@@ -85,6 +88,7 @@
 }
 
 .abuse-policy h2,
+.admin-grant h2,
 .model-controls h2,
 .model-controls h3,
 .run-queue h2,
@@ -108,6 +112,7 @@
 }
 
 .abuse-policy label,
+.admin-grant label,
 .model-controls label,
 .run-queue label,
 .report-review label,
@@ -119,6 +124,7 @@
 
 .abuse-policy input,
 .abuse-policy select,
+.admin-grant input,
 .model-controls input,
 .model-controls select,
 .run-queue input,

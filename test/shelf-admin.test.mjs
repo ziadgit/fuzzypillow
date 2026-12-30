@@ -324,7 +324,7 @@ const open = async (t, subject) => {
       subscribeAuth,
       subscribePublishedTheme: () => () => {},
     },
-    ...Array(11).fill(undefined),
+    ...Array(mountReadingRoom.length - 5).fill(undefined),
     makeConvexShelfSource(transport, subscribeAuth),
   );
   await client.sync();

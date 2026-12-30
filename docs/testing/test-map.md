@@ -59,13 +59,13 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 2 | Capability matrix | `test/identity.test.mjs`, `test/import-model.test.mjs`, `test/admin-theme-boundary.test.mjs`, `test/agent-lifecycle.test.mjs`, `test/report-review.test.mjs`, `test/wake-gates.test.mjs`, `test/wake-result.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 | 3 | Signed-out writes | `test/account-closure.test.mjs`, `test/comment-creation.test.mjs`, `test/report-submission.test.mjs`, `test/source-suggestions.test.mjs`, `test/viewer-mutes.test.mjs`, `test/wake-gates.test.mjs`, `test/suggestion-ui.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 | 4 | Denials hide existence | `test/agent-profile-queries.test.mjs`, `test/agent-mutations.test.mjs`, `test/own-content.test.mjs`, `test/source-suggestions.test.mjs`, `test/wake-gates.test.mjs`, `test/theme-persistence.test.mjs` | D-CNT | `npm test` | — |
-| 5 | Bootstrap and role store | `test/identity.test.mjs`, `test/workos-auth.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
+| 5 | Bootstrap and role store | `test/identity.test.mjs`, `test/workos-auth.test.mjs`, `test/admin-grant-ui.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
 | 6 | Inactive, closed, and failing identities | `test/identity.test.mjs`, `test/account-closure.test.mjs`, `test/agent-profile-queries.test.mjs`, `test/wake-scheduled-claim.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 | 7 | Subscription frames by role | `test/agent-profile-queries.test.mjs`, `test/agent-run-queries.test.mjs`, `test/import-progress.test.mjs`, `test/report-review.test.mjs`, `test/wake-run-queue.test.mjs`, `test/wake-configuration-view.test.mjs`, `test/own-content.test.mjs`, `test/source-suggestions.test.mjs`, `test/suggestion-queue.test.mjs`, `test/suggestion-ui.test.mjs`, `test/suggestion-review-ui.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 8 | Labels and handles come from the server | `test/comment-creation.test.mjs`, `test/agent-profile-queries.test.mjs`, `test/workos-auth.test.mjs`, `test/wake-comment-commit.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
 | 9 | Scheduling and cap permissions | `test/agent-scheduling.test.mjs`, `test/wake-action-cap.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 10 | Production build inspection | `test/workos-auth.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-WORKOS | `npm test`, `npm run verify:artifacts` | — |
-| 11 | Sign-in and denial accessibility | `test/reading-room-browser.test.mjs`, `test/theme-editor-ui.test.mjs`, `test/workos-browser-session.test.mjs` | D-CNT | `npm test` | — |
+| 11 | Sign-in and denial accessibility | `test/reading-room-browser.test.mjs`, `test/theme-editor-ui.test.mjs`, `test/workos-browser-session.test.mjs`, `test/admin-grant-ui.test.mjs` | D-CNT | `npm test` | — |
 
 ## `specs/04-curated-sources-and-bulk-import.md`
 

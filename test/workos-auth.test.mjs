@@ -646,6 +646,7 @@ test("keeps WorkOS secrets and server modules out of the browser boundary", asyn
     "workosAuth:createHumanComment",
     "workosAuth:createWorkOsSignInAction",
     "workosAuth:exchangeWorkOsSessionAction",
+    "workosAuth:grantWorkOsAdmin",
     "workosAuth:refreshWorkOsSessionAction",
   ]);
   const referenced = new Set(browserBundle.match(/workosAuth:[A-Za-z0-9_]+/g) ?? []);

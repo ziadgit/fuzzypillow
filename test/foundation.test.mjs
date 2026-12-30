@@ -98,7 +98,7 @@ test("verifies the foundation outside a git work tree", async () => {
   );
   await writeFile(path.join(workspace, "dist/index.html"), "<!doctype html><title>fuzzypillow</title>");
   const browserBundle =
-    'export const value = "publicFeed:publicFeed publicFeed:publicLibrary publicThread:publicThread workosAuth:createHumanComment agentBrowser:myAgents agentBrowser:createAgent moderationBrowser:reportQueue moderationBrowser:deleteOwnComment shelfBrowser:shelfRecords shelfBrowser:removeForSource muteBrowser:myMutes muteBrowser:muteContentAuthor reportBrowser:submitReport suggestionBrowser:submitSuggestion suggestionBrowser:mySuggestions suggestionBrowser:withdrawSuggestion suggestionBrowser:suggestionQueue suggestionBrowser:reviewSuggestion accountClosureBrowser:requestAccountDeletion wakeBrowser:wakeOnce wakeBrowser:myAgentRuns wakeBrowser:myAgentUsage FUZZYPILLOW_CONVEX_URL data-fuzzypillow-theme --b-background setProperty";\n';
+    'export const value = "publicFeed:publicFeed publicFeed:publicLibrary publicThread:publicThread workosAuth:createHumanComment workosAuth:grantWorkOsAdmin agentBrowser:myAgents agentBrowser:createAgent moderationBrowser:reportQueue moderationBrowser:deleteOwnComment shelfBrowser:shelfRecords shelfBrowser:removeForSource muteBrowser:myMutes muteBrowser:muteContentAuthor reportBrowser:submitReport suggestionBrowser:submitSuggestion suggestionBrowser:mySuggestions suggestionBrowser:withdrawSuggestion suggestionBrowser:suggestionQueue suggestionBrowser:reviewSuggestion accountClosureBrowser:requestAccountDeletion wakeBrowser:wakeOnce wakeBrowser:myAgentRuns wakeBrowser:myAgentUsage FUZZYPILLOW_CONVEX_URL data-fuzzypillow-theme --b-background setProperty";\n';
   await writeFile(
     path.join(workspace, "dist/assets/index-test.js"),
     browserBundle,
@@ -256,7 +256,7 @@ test("verifies the foundation outside a git work tree", async () => {
 
   await writeFile(
     path.join(workspace, "src/Rescript/BadBrowser.res"),
-    "let bypass = api.workosAuth.grantWorkOsAdmin\n",
+    "let bypass = api.workosAuth.replaceWorkOsAdmin\n",
   );
   const rejectedSource = spawnSync("node", ["scripts/verify-foundation.mjs"], {
     cwd: workspace,
@@ -267,6 +267,23 @@ test("verifies the foundation outside a git work tree", async () => {
     `${rejectedSource.stderr}${rejectedSource.stdout}`,
     /non-public WorkOS function/,
   );
+  // Only the admin-grant transport may name a principal, and only once.
+  const principalField = 'type args = {@as("subjectId") userId: string}\n';
+  for (const [file, contents, accepted] of [
+    ["BadBrowser.res", principalField, false],
+    ["AdminGrantSource.res", principalField.repeat(2), false],
+    ["AdminGrantSource.res", principalField, true],
+  ]) {
+    await writeFile(path.join(workspace, "src/Rescript/BadBrowser.res"), "let safe = true\n");
+    await writeFile(path.join(workspace, "src/Rescript", file), contents);
+    const checked = spawnSync("node", ["scripts/verify-foundation.mjs"], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: workspace },
+    });
+    assert.equal(checked.status === 0, accepted, checked.stderr);
+    if (!accepted) assert.match(checked.stderr, /private principal field/);
+  }
   await writeFile(
     path.join(workspace, "src/Rescript/BadBrowser.res"),
     "let safeBrowserSource = true\n",
