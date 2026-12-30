@@ -1,5 +1,8 @@
 import type { ProviderTermination, ProviderTransport } from "./modelProvider";
-import { readStandardComputeConfig } from "./standardComputeConfig";
+import {
+  isApprovedModelName,
+  readStandardComputeConfig,
+} from "./standardComputeConfig";
 
 const STANDARD_COMPUTE_CHAT_URL = "https://api.stdcmpt.com/v1/chat/completions";
 
@@ -39,10 +42,7 @@ const readUsage = (body: ChatCompletion): unknown => {
     : { inputTokens, outputTokens };
 };
 
-const readCompletion = (
-  text: string,
-  modelId: string,
-): ProviderTermination => {
+const readCompletion = (text: string): ProviderTermination => {
   let body: ChatCompletion;
   try {
     body = JSON.parse(text) as ChatCompletion;
@@ -50,8 +50,8 @@ const readCompletion = (
     return { kind: "completed", rawOutput: undefined, usage: undefined };
   }
   // Another model has another price, so its usage cannot settle this hold.
-  if (body?.model !== undefined && body.model !== modelId) {
-    return { kind: "ambiguous_status" };
+  if (body?.model !== undefined && !isApprovedModelName(body.model)) {
+    return { kind: "ambiguous_status", httpStatus: 200 };
   }
   return {
     kind: "completed",
@@ -89,9 +89,7 @@ export const standardComputeTransport: ProviderTransport = async (
       redirect: "error",
       signal,
     });
-    if (response.status === 200) {
-      return readCompletion(await response.text(), config.modelId);
-    }
+    if (response.status === 200) return readCompletion(await response.text());
     const evidenceClass = refusals.get(response.status);
     return evidenceClass === undefined
       ? { kind: "ambiguous_status", httpStatus: response.status }

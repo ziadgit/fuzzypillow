@@ -132,20 +132,39 @@ describe("Standard Compute transport", () => {
     assert.equal(sent.length, cases.length);
   });
 
-  it("keeps the hold when the answer names another model, and accepts one that names none", async () => {
+  it("keeps the hold when the answer names another model, and accepts the approved one's spellings", async () => {
     const { model, ...unnamed } = completion(PASS);
     const others = [
       "standardcompute",
-      "anthropic/claude-haiku-5.5",
+      "anthropic/claude-haiku-5",
+      "anthropic/claude-haiku-5.6",
+      "anthropic/claude-opus-5.5",
+      "other/claude-haiku-5.5",
+      `${model}:us`,
       `${model}-preview`,
+      `${model} ${PRIVATE}`,
       "",
       null,
       5,
     ];
-    expectCounterCounts({ modelCalls: others.length + 1 });
+    const spellings = [
+      model,
+      "anthropic/claude-haiku-5.5",
+      "claude-haiku-5-5",
+      "claude-haiku-5-5-20261001",
+    ];
+    expectCounterCounts({ modelCalls: others.length + spellings.length + 1 });
     for (const other of others) {
       answer = reply({ ...unnamed, model: other });
-      assert.deepEqual(await generate(), unknown("ambiguous_status"), String(other));
+      assert.deepEqual(
+        await generate(),
+        { ...unknown("ambiguous_status"), httpStatus: 200 },
+        String(other),
+      );
+    }
+    for (const spelling of spellings) {
+      answer = reply({ ...unnamed, model: spelling });
+      assert.equal((await generate()).kind, "ok", spelling);
     }
     answer = reply(unnamed);
     assert.equal((await generate()).kind, "ok");
@@ -360,7 +379,7 @@ describe("Standard Compute transport", () => {
           "usage_unknown",
           "unknown",
           [4_400, 0],
-          "ambiguous_status",
+          "ambiguous_status_200",
         ],
         [reply(PRIVATE, 401), "failed", "released", [0, 0], "authentication"],
         [reply(completion(PRIVATE)), "failed", "settled", [0, 1_020]],
