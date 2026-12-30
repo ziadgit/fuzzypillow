@@ -9,6 +9,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outputPath = "logs/ralph/story-packet.md";
 const recentProgressLines = 5;
+// The build journal grows forever, and one story's entry can be over a thousand
+// characters. The packet carries only what a story needs: its own dependency's
+// entries and the newest ones, each trimmed to a readable length.
+const progressEntryLimit = 600;
+const dependencyEntryLimit = 3;
 
 // These stories touch the ledger, scheduling, or account erasure, where a rule
 // missing from the packet costs more than reading the whole spec. Stories split
@@ -239,7 +244,18 @@ export const buildPacket = ({ backlog, progress, specs, storyId }) => {
   const recent = new Set(entries.slice(-recentProgressLines));
   const dependencyEntry = (line) =>
     story.depends.some((id) => new RegExp(`^\\S+ — ${id}\\b`).test(line));
-  const history = entries.filter((line) => recent.has(line) || dependencyEntry(line));
+  const trim = (line, limit) =>
+    line.length <= limit ? line : `${line.slice(0, limit)}… (${line.length - limit} more characters)`;
+  // A dependency's newest entries come first, so a story sees the outcome that
+  // matters rather than the first attempt.
+  const dependencyLines = entries
+    .filter((line) => dependencyEntry(line))
+    .slice(-dependencyEntryLimit)
+    .map((line) => trim(line, progressEntryLimit));
+  const history = [
+    ...dependencyLines,
+    ...entries.filter((line) => recent.has(line)).map((line) => trim(line, progressEntryLimit)),
+  ];
 
   const text = [
     `# Story packet: ${story.id}`,
