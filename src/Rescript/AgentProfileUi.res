@@ -164,6 +164,7 @@ let mountAgentProfileEditor = (
   let heading = makeChild(headingLevel, headingText)
   heading->setAttribute("id", "agent-profile-preview-heading")
   heading->setAttribute("data-role", "agent-profile-heading")
+  heading->setAttribute("tabindex", "-1")
   let introduction = makeChild(
     "p",
     "Adjust a local sample to see the taste summary and attribution. The preview is local and never sends anything to a model.",

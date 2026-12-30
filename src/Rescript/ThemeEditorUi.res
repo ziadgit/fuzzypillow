@@ -12,6 +12,7 @@
 @get external elementValue: BrowserDom.element => string = "value"
 @set external setValue: (BrowserDom.element, string) => unit = "value"
 @send external preventDefault: BrowserDom.event => unit = "preventDefault"
+@send external focusElement: BrowserDom.element => unit = "focus"
 
 type themeEditorHandle = {destroy: unit => unit}
 
@@ -32,6 +33,7 @@ type boundTokenControl = {
 
 type revertControl = {
   element: BrowserDom.element,
+  versionNumber: float,
   isCurrent: bool,
 }
 
@@ -40,13 +42,6 @@ let makeChild = (tag: string, value: string): BrowserDom.element => {
   child->setText(value)
   child
 }
-
-let setDisabled = (element: BrowserDom.element, disabled: bool) =>
-  if disabled {
-    element->setAttribute("disabled", "")
-  } else {
-    element->removeAttribute("disabled")
-  }
 
 let ratioText = (ratio: float) => `${Float.toString(ratio)}:1`
 
@@ -463,6 +458,7 @@ let mountThemeEditor = (
   let preview = makePreview()
   let historyHeading = makeChild("h3", "Published history")
   historyHeading->setAttribute("id", "theme-history-heading")
+  historyHeading->setAttribute("tabindex", "-1")
   let historyList = document->createElement("ol")
   historyList->setAttribute("data-role", "theme-history")
   historyList->setAttribute("aria-labelledby", "theme-history-heading")
@@ -591,29 +587,23 @@ let mountThemeEditor = (
     preview->setAttribute("data-geometry", working.contents.accents.geometry)
   }
 
+  let canAct = () =>
+    !pending.contents && isAdminSignedIn() && !adminAccessDenied.contents
+  let canDiscard = () => canAct() && savedDraft.contents != None
+  let canPublish = () => canDiscard() && !dirty.contents
+
   let renderActions = () => {
-    let hasSavedDraft = savedDraft.contents != None
-    let canAdminister = isAdminSignedIn() && !adminAccessDenied.contents
     if adminAccessDenied.contents {
       retryAccessButton->removeAttribute("hidden")
     } else {
       retryAccessButton->setAttribute("hidden", "")
     }
-    setDisabled(saveButton, pending.contents || !canAdminister)
-    setDisabled(
-      publishButton,
-      pending.contents || dirty.contents || !hasSavedDraft || !canAdminister,
-    )
-    setDisabled(discardButton, pending.contents || !hasSavedDraft || !canAdminister)
-    setDisabled(
-      moreHistory,
-      pending.contents || nextHistoryCursor.contents == None || !canAdminister,
-    )
+    ButtonState.setDisabled(saveButton, !canAct())
+    ButtonState.setDisabled(publishButton, !canPublish())
+    ButtonState.setDisabled(discardButton, !canDiscard())
+    ButtonState.setDisabled(moreHistory, !canAct() || nextHistoryCursor.contents == None)
     revertControls.contents->Array.forEach(control =>
-      setDisabled(
-        control.element,
-        pending.contents || control.isCurrent || !canAdminister,
-      )
+      ButtonState.setDisabled(control.element, !canAct() || control.isCurrent)
     )
   }
 
@@ -622,6 +612,10 @@ let mountThemeEditor = (
   )
 
   let renderHistory = () => {
+    let focusedVersion =
+      revertControls.contents
+      ->Array.find(control => ButtonState.isFocused(control.element))
+      ->Option.map(control => control.versionNumber)
     historyList->setText("")
     revertControls := []
     history.contents->Array.forEach(item => {
@@ -640,15 +634,24 @@ let mountThemeEditor = (
       )
       revert->setAttribute("type", "button")
       revert->setAttribute("data-role", "revert-theme-version")
-      setDisabled(revert, item.isCurrent || pending.contents)
-      revert->addEventListener("click", _ => requestRevertAction.contents(item))
+      revert->addEventListener("click", _ =>
+        if canAct() && !item.isCurrent {
+          requestRevertAction.contents(item)
+        }
+      )
       revertControls := Array.concat(revertControls.contents, [
-        {element: revert, isCurrent: item.isCurrent},
+        {element: revert, versionNumber: item.versionNumber, isCurrent: item.isCurrent},
       ])
       row->appendChild(revert)
       historyList->appendChild(row)
     })
     renderActions()
+    focusedVersion->Option.forEach(versionNumber =>
+      revertControls.contents
+      ->Array.find(control => control.versionNumber == versionNumber && !control.isCurrent)
+      ->Option.mapOr(historyHeading, control => control.element)
+      ->focusElement
+    )
   }
 
   let announce = (message: string) => announcement->setText(message)
@@ -903,13 +906,19 @@ let mountThemeEditor = (
   )
 
   saveButton->addEventListener("click", _ => {
-    let _ = saveDraft()
+    if canAct() {
+      let _ = saveDraft()
+    }
   })
   publishButton->addEventListener("click", _ => {
-    let _ = publishDraft()
+    if canPublish() {
+      let _ = publishDraft()
+    }
   })
   discardButton->addEventListener("click", _ => {
-    let _ = discardDraft()
+    if canDiscard() {
+      let _ = discardDraft()
+    }
   })
   moreHistory->addEventListener("click", _ => {
     switch nextHistoryCursor.contents {

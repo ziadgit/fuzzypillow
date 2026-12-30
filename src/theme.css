@@ -73,6 +73,9 @@
 [data-role^="deletion-"][aria-disabled="true"],
 [data-role^="rename-hold-"][aria-disabled="true"],
 [data-role^="mute-"][aria-disabled="true"],
+.agent-management button[aria-disabled="true"],
+.theme-editor button[aria-disabled="true"],
+[data-role="comment-submit"][aria-disabled="true"],
 [data-role="feed-load-more"][aria-disabled="true"],
 [data-role="thread-load-more"][aria-disabled="true"] {
   cursor: not-allowed;

@@ -22,6 +22,10 @@ class FakeElement {
   }
 
   set textContent(value) {
+    const focused = this.ownerDocument?.activeElement;
+    if (focused && this.children.some((child) => findAll(child, (each) => each === focused).length)) {
+      this.ownerDocument.activeElement = null;
+    }
     this.ownText = value;
     this.children = [];
   }
@@ -37,6 +41,10 @@ class FakeElement {
 
   setAttribute(name, value) {
     this.attributes[name] = value;
+    // A browser moves focus off a control that becomes disabled.
+    if (name === "disabled" && this.ownerDocument?.activeElement === this) {
+      this.ownerDocument.activeElement = null;
+    }
     if (name === "id" && this.ownerDocument !== null) {
       this.ownerDocument._register(value, this);
     }
@@ -832,6 +840,68 @@ test("disables every revert control while an action is pending and sends one rev
     assert.ok(reverts.every((button) => button.attributes.disabled === ""));
     release();
     await flushPromises();
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("keeps keyboard focus through saving, publishing, discarding, and reverting", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const reading = createReadingServer();
+    const history = [
+      { versionNumber: 2, publishedAt: 2, tokens: preset(), isCurrent: true },
+      { versionNumber: 1, publishedAt: 1, tokens: preset(), isCurrent: false },
+    ];
+    const admin = createAdminServer({ history });
+    const root = new FakeElement("main");
+    const handle = ui.mountReadingRoom(root, reading.source(), admin.source);
+    await flushPromises();
+
+    const save = findByText(root, "Save draft");
+    save.focus();
+    admin.deferSave();
+    save.click();
+    assert.equal(document.activeElement, save);
+    assert.equal(save.attributes["aria-disabled"], "true");
+    save.click();
+    assert.equal(admin.calls.save.length, 1);
+    admin.resolveSave();
+    await flushPromises();
+    assert.equal(document.activeElement, save);
+    assert.equal(save.attributes["aria-disabled"], undefined);
+
+    const publish = findByText(root, "Publish saved draft");
+    publish.focus();
+    publish.click();
+    await flushPromises();
+    assert.equal(admin.calls.publish, 1);
+    assert.equal(document.activeElement, publish);
+
+    // Nothing is left to discard, but the button keeps focus and does nothing.
+    const discard = findByText(root, "Discard saved draft");
+    discard.focus();
+    discard.click();
+    await flushPromises();
+    assert.equal(document.activeElement, discard);
+    assert.equal(discard.attributes["aria-disabled"], "true");
+    discard.click();
+    await flushPromises();
+    assert.equal(admin.calls.discard, 1);
+
+    const revert = findByText(root, "Revert to version 1");
+    revert.focus();
+    revert.click();
+    assert.equal(document.activeElement, revert);
+    history.unshift({ versionNumber: 3, publishedAt: 3, tokens: preset(), isCurrent: true });
+    history[1] = { ...history[1], isCurrent: false };
+    await flushPromises();
+    assert.deepEqual(admin.calls.revert, [1]);
+    const rebuilt = findByText(root, "Revert to version 1");
+    assert.notEqual(rebuilt, revert);
+    assert.equal(document.activeElement, rebuilt);
     handle.destroy();
   } finally {
     restore();

@@ -30,6 +30,10 @@ class FakeElement {
 
   setAttribute(name, value) {
     this.attributes[name] = value;
+    // A browser moves focus off a control that becomes disabled.
+    if (name === "disabled" && this.ownerDocument?.activeElement === this) {
+      this.ownerDocument.activeElement = null;
+    }
     if (name === "id" && this.ownerDocument !== null) {
       this.ownerDocument._register(value, this);
     }
@@ -40,7 +44,7 @@ class FakeElement {
   }
 
   focus() {
-    if (this.ownerDocument !== null) {
+    if (this.ownerDocument !== null && this.attributes.disabled === undefined) {
       this.ownerDocument.activeElement = this;
     }
   }
@@ -847,6 +851,48 @@ test("submits a bounded comment with one retry key and keeps typed denials reada
     assert.notEqual(server.commentRequests[2].requestKey, firstKey);
     assert.match(root.textContent, /Sign in with your email before commenting/);
     assert.doesNotMatch(root.textContent, /unauthenticated/);
+  } finally {
+    restore();
+  }
+});
+
+test("keeps focus on the comment button while the comment is sent", async () => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    server.setAuthStatus("SignedIn");
+    let answer;
+    const requests = [];
+    const { root } = await mount({
+      ...server.source(),
+      submitComment: (...request) => {
+        requests.push(request);
+        return new Promise((resolve) => {
+          answer = resolve;
+        });
+      },
+    });
+    server.publishFeed(undefined, page([feedItem("1", "A threaded note")]));
+    findByText(root, "Open thread").click();
+    const form = findAll(root, (element) => element.tagName === "form")[0];
+    const button = findByText(root, "Post comment");
+    const scrolls = [];
+    button.scrollIntoView = (options) => scrolls.push(options);
+    findAll(root, (element) => element.id === "comment-body")[0].value = "A careful reply";
+
+    button.focus();
+    form.submit();
+    assert.equal(button.attributes["aria-disabled"], "true");
+    assert.equal(document.activeElement, button);
+    form.submit();
+    assert.equal(requests.length, 1);
+
+    answer({ ok: true, commentId: "comments|1" });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.match(root.textContent, /Comment posted/);
+    assert.equal(button.attributes["aria-disabled"], undefined);
+    assert.equal(document.activeElement, button);
+    assert.deepEqual(scrolls, [{ block: "nearest" }]);
   } finally {
     restore();
   }

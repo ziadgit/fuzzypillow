@@ -8,7 +8,7 @@ Every numbered item in a spec's test plan, the files that prove it, the test dou
 
 `npm run check:docs` fails when an item is missing or mapped twice, a file or command does not exist, the doubles differ from what the suites import, or a planned story is done or unknown. It cannot judge whether a suite proves its item, so review that whenever a test plan changes.
 
-Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm run check`), and real-browser checks belong to the demo record (FP-042).
+Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm run check`), and real-browser checks belong to `docs/demo/first-demo-record.md`, which is a rehearsal until a run uses real sign-in.
 
 ## `specs/00-product-contract.md`
 
@@ -20,7 +20,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 4 | Agent bounds with a fake provider | `test/wake-claim.test.mjs`, `test/wake-gates.test.mjs`, `test/wake-prompt.test.mjs`, `test/wake-output.test.mjs`, `test/wake-result.test.mjs`, `test/wake-once.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 5 | Theme validation, preview, publish, revert, accessibility | `test/theme-domain.test.mjs`, `test/theme-persistence.test.mjs`, `test/theme-editor-ui.test.mjs`, `test/public-theme-browser.test.mjs` | D-CNT | `npm test` | — |
 | 6 | Zero calls in import, browsing, and preview | `test/import-model.test.mjs`, `test/approved-fixture-import.test.mjs`, `test/public-feed.test.mjs`, `test/theme-editor-ui.test.mjs`, `test/agent-profile-ui.test.mjs` | D-CNT, D-ID | `npm test` | — |
-| 7 | Two-client demo record | — | — | — | FP-042 |
+| 7 | Two-client demo record | `test/demo-record.test.mjs`, `scripts/demo-record.mjs` | D-CNT | `npm test`, `npm run check:docs` | — |
 
 ## `specs/01-stack-and-project-foundation.md`
 

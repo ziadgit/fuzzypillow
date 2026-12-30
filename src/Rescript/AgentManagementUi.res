@@ -39,13 +39,6 @@ let setHidden = (element: BrowserDom.element, hidden: bool) =>
     element->removeAttribute("hidden")
   }
 
-let setDisabled = (element: BrowserDom.element, disabled: bool) =>
-  if disabled {
-    element->setAttribute("disabled", "")
-  } else {
-    element->removeAttribute("disabled")
-  }
-
 let profileFromAgent = (agent: AgentSource.agentProfile): AgentProfileDomain.normalizedProfile => ({
   displayName: agent.displayName,
   findMe: agent.findMe,
@@ -71,6 +64,7 @@ let mountAgentManagement = (
   section->setAttribute("aria-labelledby", "agent-management-heading")
   let heading = makeChild("h2", "My agents")
   heading->setAttribute("id", "agent-management-heading")
+  heading->setAttribute("tabindex", "-1")
   let introduction = makeChild(
     "p",
     "Create a small agent profile, then pause, resume, edit, or remove it. Previewing is local and never calls a model.",
@@ -150,6 +144,13 @@ let mountAgentManagement = (
   let editorHandle: ref<option<AgentProfileUi.agentProfileEditorHandle>> = ref(None)
   let agentPager: ref<option<ReadingRoomDomain.pager<AgentSource.agentSummary>>> = ref(None)
 
+  // Every list render rebuilds these buttons, so focus is kept by name. The
+  // name outlives a reload, which shows no agents for a moment.
+  let listButtons: ref<array<(string, BrowserDom.element)>> = ref([])
+  let focusName: ref<option<string>> = ref(None)
+  let listButton = name =>
+    listButtons.contents->Array.find(((other, _)) => other == name)->Option.map(((_, button)) => button)
+
   // Kept across list renders, which rebuild everything else in the list.
   let wakeControls: Map.t<string, array<WakeUi.agentControl>> = Map.make()
 
@@ -205,7 +206,21 @@ let mountAgentManagement = (
     setHidden(actionErrors, false)
   }
 
-  let rec renderList = () => {
+  let rec renderList = (~focusOn=?) => {
+      focusName :=
+        switch (
+          focusOn,
+          listButtons.contents->Array.find(((_, button)) => ButtonState.isFocused(button)),
+        ) {
+        | (Some(name), _) | (None, Some((name, _))) => Some(name)
+        | (None, None) => ButtonState.nothingFocused() ? focusName.contents : None
+        }
+      listButtons := []
+      let addListButton = (item, name, button, ~disabled) => {
+        ButtonState.setDisabled(~holdsFocus=focusName.contents == Some(name), button, disabled)
+        listButtons := Array.concat(listButtons.contents, [(name, button)])
+        item->appendChild(button)
+      }
       let focusedInWake =
         document
         ->activeElement
@@ -229,8 +244,8 @@ let mountAgentManagement = (
       setHidden(retryButton, true)
       setHidden(loadMoreButton, true)
       setHidden(createButton, !signedIn)
-      setDisabled(createButton, pending.contents || !signedIn)
-      setDisabled(cancelEditorButton, pending.contents)
+      ButtonState.setDisabled(createButton, pending.contents || !signedIn)
+      ButtonState.setDisabled(cancelEditorButton, pending.contents)
 
       items->Array.forEach(agent => {
         let item = document->createElement("li")
@@ -266,30 +281,27 @@ let mountAgentManagement = (
         editButton->setAttribute("type", "button")
         editButton->setAttribute("data-role", "agent-edit")
         editButton->setAttribute("data-agent-id", agent.agentId)
-        setDisabled(editButton, pending.contents || !signedIn)
         editButton->addEventListener("click", _ => {
           let _ = openEditor(Some(agent))
         })
-        item->appendChild(editButton)
+        item->addListButton(`edit ${agent.agentId}`, editButton, ~disabled=pending.contents)
 
         let active = agent.status == "active"
         let activityButton = makeChild("button", active ? "Pause" : "Resume")
         activityButton->setAttribute("type", "button")
         activityButton->setAttribute("data-role", active ? "agent-pause" : "agent-resume")
         activityButton->setAttribute("data-agent-id", agent.agentId)
-        setDisabled(activityButton, pending.contents || !signedIn)
         activityButton->addEventListener("click", _ => {
           let _ = setAgentActive(agent, !active)
         })
-        item->appendChild(activityButton)
+        item->addListButton(`activity ${agent.agentId}`, activityButton, ~disabled=pending.contents)
 
         let deleteButton = makeChild("button", `Delete ${agent.displayName}`)
         deleteButton->setAttribute("type", "button")
         deleteButton->setAttribute("data-role", "agent-delete")
         deleteButton->setAttribute("data-agent-id", agent.agentId)
-        setDisabled(deleteButton, pending.contents || !signedIn)
         deleteButton->addEventListener("click", _ => requestDelete(agent))
-        item->appendChild(deleteButton)
+        item->addListButton(`delete ${agent.agentId}`, deleteButton, ~disabled=pending.contents)
 
         switch deleteTarget.contents {
         | Some(targetId) if targetId == agent.agentId =>
@@ -303,7 +315,6 @@ let mountAgentManagement = (
           confirmButton->setAttribute("type", "button")
           confirmButton->setAttribute("data-role", "agent-delete-confirm")
           confirmButton->setAttribute("data-agent-id", agent.agentId)
-          setDisabled(confirmButton, pending.contents)
           confirmButton->addEventListener("click", _ => {
             let _ = deleteAgent(agent)
           })
@@ -311,10 +322,9 @@ let mountAgentManagement = (
           cancelButton->setAttribute("type", "button")
           cancelButton->setAttribute("data-role", "agent-delete-cancel")
           cancelButton->setAttribute("data-agent-id", agent.agentId)
-          cancelButton->addEventListener("click", _ => cancelDelete())
-          item->appendChild(confirmButton)
-          item->appendChild(cancelButton)
-          confirmButton->focusElement
+          cancelButton->addEventListener("click", _ => cancelDelete(agent))
+          item->addListButton(`confirm ${agent.agentId}`, confirmButton, ~disabled=pending.contents)
+          item->addListButton(`cancel ${agent.agentId}`, cancelButton, ~disabled=pending.contents)
         | _ => ()
         }
         agentList->appendChild(item)
@@ -356,8 +366,21 @@ let mountAgentManagement = (
       if !loading && !failed && !canLoadMore {
         dropWakeControls(agentId => !(items->Array.some(agent => agent.agentId == agentId)))
       }
+      if ButtonState.nothingFocused() {
+        switch focusName.contents->Option.map(listButton) {
+        | Some(Some(button)) =>
+          focusName := None
+          button->restoreFocus({preventScroll: true})
+        | Some(None) if signedIn && !loading =>
+          focusName := None
+          heading->focusElement
+        | _ => ()
+        }
+      }
     }
   and closeEditor = () => {
+      let cancelHadFocus = ButtonState.isFocused(cancelEditorButton)
+      let edited = editorTarget.contents->Option.flatMap(target => target.agentId)
       switch editorHandle.contents {
       | Some(handle) => handle.destroy()
       | None => ()
@@ -367,6 +390,12 @@ let mountAgentManagement = (
       setHidden(editorHost, true)
       setHidden(cancelEditorButton, true)
       renderList()
+      if cancelHadFocus || ButtonState.nothingFocused() {
+        edited
+        ->Option.flatMap(agentId => listButton(`edit ${agentId}`))
+        ->Option.getOr(createButton)
+        ->focusElement
+      }
     }
   and mountEditor = (
       profile: AgentProfileDomain.normalizedProfile,
@@ -397,6 +426,7 @@ let mountAgentManagement = (
     }
   and openEditor = async (summary: option<AgentSource.agentSummary>) => {
       switch summary {
+      | _ if pending.contents => ()
       | None =>
         mountEditor(
           AgentProfileDomain.defaultProfile(),
@@ -539,13 +569,17 @@ let mountAgentManagement = (
       }
     }
   and requestDelete = (agent: AgentSource.agentSummary) => {
-      deleteTarget := Some(agent.agentId)
-      clearActionErrors()
-      renderList()
+      if !pending.contents {
+        deleteTarget := Some(agent.agentId)
+        clearActionErrors()
+        renderList(~focusOn=`confirm ${agent.agentId}`)
+      }
     }
-  and cancelDelete = () => {
-      deleteTarget := None
-      renderList()
+  and cancelDelete = (agent: AgentSource.agentSummary) => {
+      if !pending.contents {
+        deleteTarget := None
+        renderList(~focusOn=`delete ${agent.agentId}`)
+      }
     }
   and deleteAgent = async (agent: AgentSource.agentSummary) => {
       if pending.contents {

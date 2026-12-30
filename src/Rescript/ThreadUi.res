@@ -29,6 +29,9 @@ type threadHandle = {
   destroy: unit => unit,
 }
 
+type scrollOptions = {block: string}
+@send external scrollIntoView: (BrowserDom.element, scrollOptions) => unit = "scrollIntoView"
+
 let makeChild = (tag: string, value: string): BrowserDom.element => {
   let child = document->createElement(tag)
   child->setText(value)
@@ -162,6 +165,7 @@ let mountThreadView = (
   textarea->setAttribute("aria-describedby", "comment-form-status")
   let submit = makeChild("button", "Post comment")
   submit->setAttribute("type", "submit")
+  submit->setAttribute("data-role", "comment-submit")
   let formStatus = makeChild("p", "")
   formStatus->setAttribute("id", "comment-form-status")
   formStatus->setAttribute("role", "status")
@@ -573,7 +577,8 @@ let mountThreadView = (
         | None => formStatus->setText("The comment could not be prepared.")
         | Some(requestKey) =>
           submitting := true
-          submit->setAttribute("disabled", "")
+          // `disabled` would drop keyboard focus while the comment is sent.
+          submit->setAttribute("aria-disabled", "true")
           let result = try {
             await source.submitComment(currentPostId, body, requestKey)
           } catch {
@@ -585,13 +590,18 @@ let mountThreadView = (
             failed
           }
           submitting := false
-          submit->removeAttribute("disabled")
+          submit->removeAttribute("aria-disabled")
           if result.ok {
             textarea->setValue("")
             pendingBody := None
             pendingPostId := None
             pendingRequestKey := None
             formStatus->setText("Comment posted.")
+            // The new comment is already above the form and may have pushed the
+            // focused button off the screen.
+            if ButtonState.isFocused(submit) {
+              submit->scrollIntoView({block: "nearest"})
+            }
           } else {
             formStatus->setText(commentErrorMessage(result.code))
           }

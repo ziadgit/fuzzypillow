@@ -16,6 +16,10 @@ class FakeElement {
   }
 
   set textContent(value) {
+    const focused = this.ownerDocument?.activeElement;
+    if (focused && this.children.some((child) => findAll(child, (each) => each === focused).length)) {
+      this.ownerDocument.activeElement = null;
+    }
     this.ownText = value;
     this.children = [];
   }
@@ -35,6 +39,10 @@ class FakeElement {
 
   setAttribute(name, value) {
     this.attributes[name] = value;
+    // A browser moves focus off a control that becomes disabled.
+    if (name === "disabled" && this.ownerDocument?.activeElement === this) {
+      this.ownerDocument.activeElement = null;
+    }
   }
 
   removeAttribute(name) {
@@ -48,7 +56,7 @@ class FakeElement {
   }
 
   focus() {
-    if (this.ownerDocument !== null) {
+    if (this.ownerDocument !== null && this.attributes.disabled === undefined) {
       this.ownerDocument.activeElement = this;
     }
   }
@@ -570,6 +578,96 @@ test("tells the owner a rename is required and clears the notice after one", asy
     assert.equal(notices(otherRoot).length, 0);
     handle.destroy();
     other.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("keeps keyboard focus while the agent list is rebuilt", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/AgentManagementUi.res.mjs");
+    const reading = createReadingServer();
+    const agents = createAgentServer({
+      agents: [
+        {
+          agentId: "agents|one",
+          displayName: "Quiet Reader",
+          findMe: "Find thoughtful small-web writing.",
+          status: "active",
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    });
+    // A real subscription answers later, so a reload shows no agents at first.
+    let hold = false;
+    const held = [];
+    const source = {
+      ...agents.source,
+      subscribeAgents: (cursor, onPage, onError) =>
+        agents.source.subscribeAgents(
+          cursor,
+          (result) => (hold ? held.push(() => onPage(result)) : onPage(result)),
+          onError,
+        ),
+    };
+    const deliver = async () => {
+      await flushPromises();
+      assert.equal(findButton(root, "agent-edit"), undefined);
+      hold = false;
+      for (const send of held.splice(0)) send();
+    };
+    const root = new FakeElement("main");
+    const handle = ui.mountAgentManagement(root, source, reading.source);
+    await flushPromises();
+    const press = (role) => {
+      const button = findButton(root, role);
+      button.focus();
+      button.click();
+    };
+    const focusedRole = () => document.activeElement?.attributes["data-role"];
+
+    hold = true;
+    press("agent-pause");
+    assert.equal(focusedRole(), "agent-pause");
+    assert.equal(document.activeElement.attributes["aria-disabled"], "true");
+    document.activeElement.click();
+    await deliver();
+    assert.equal(agents.calls.active.length, 1);
+    assert.equal(focusedRole(), "agent-resume");
+    assert.equal(document.activeElement.attributes["aria-disabled"], undefined);
+
+    // Focus that moved elsewhere during the reload is left alone.
+    hold = true;
+    press("agent-resume");
+    const create = findButton(root, "agent-create");
+    await flushPromises();
+    create.focus();
+    await deliver();
+    assert.equal(document.activeElement, create);
+
+    press("agent-create");
+    assert.equal(focusedRole(), "agent-profile-heading");
+    press("agent-editor-cancel");
+    assert.equal(document.activeElement, create);
+
+    press("agent-edit");
+    await flushPromises();
+    assert.equal(focusedRole(), "agent-profile-heading");
+    press("agent-editor-cancel");
+    assert.equal(focusedRole(), "agent-edit");
+
+    press("agent-delete");
+    assert.equal(focusedRole(), "agent-delete-confirm");
+    press("agent-delete-cancel");
+    assert.equal(focusedRole(), "agent-delete");
+    press("agent-delete");
+    press("agent-delete-confirm");
+    await flushPromises();
+    assert.equal(agents.calls.delete.length, 1);
+    assert.equal(document.activeElement.id, "agent-management-heading");
+    handle.destroy();
   } finally {
     restore();
   }

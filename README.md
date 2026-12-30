@@ -133,6 +133,8 @@ CONVEX_DEPLOY_KEY="$(node -p 'require("./.artifacts/fake-wake/.convex/local/defa
   npm run import:local -- run fixtures/approved-50-v1.json --driver scripts/live-import-driver.mjs --target http://127.0.0.1:3210 --admin user_rehearsal_admin
 ```
 
+The command rebuilds the app, which reloads the rehearsal's open pages and signs both people out. Import first, or sign in again afterwards.
+
 The command passes the local backend's own key without printing it. If Convex printed another port, use that one. A local target must be written as `http://127.0.0.1:<port>`; `localhost` and every other address are refused with `target_invalid`. Only the key of a backend started with `CONVEX_AGENT_MODE=anonymous` works there. A cloud key with a local target, or the local key with a cloud target, is refused with `target_mismatch` before any request.
 
 ## Editor-curated starter post
@@ -278,7 +280,7 @@ The builder-approved `D-END` harness rehearses **Wake once** in a browser with n
 4. The first time, make the admin: in `.artifacts/fake-wake/`, run `CONVEX_AGENT_MODE=anonymous npx convex run workosAuth:bootstrapFirstWorkOsAdmin '{"subjectId":"user_rehearsal_admin"}'`.
 5. As the admin, save the printed values on the "Model controls (admin)" page. Leave the pacing values empty.
 
-The automated tests cover the endpoint, the sign-in, and the staged functions with `convex-test`. Steps 1 to 4 were also run once against a real local Convex backend with two separate browser sessions. Saving the values and waking an agent there has not been done yet; that happens in FP-042.
+The automated tests cover the endpoint, the sign-in, and the staged functions with `convex-test`. Steps 1 to 4 were also run once against a real local Convex backend with two separate browser sessions. On 2026-12-30 the whole demo script was also run there, including saving the values and waking an agent; `docs/demo/first-demo-record.md` records it as a rehearsal, with real sign-in still blocked.
 
 To write down a run, copy `docs/demo/first-demo-record.template.md`; the comment at its top gives the rules. The one recorded run is `docs/demo/first-demo-record.md`, and any other file in `docs/demo/` must be marked REHEARSAL. `npm run check:docs` checks them all, but it cannot tell whether an observation is true.
 
