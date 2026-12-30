@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import {
-  readImportBatch,
+  readLatestImportBatch,
   type ImportBatchCounts,
   type ImportBatchProjection,
   type ImportQueryCtx,
@@ -67,9 +67,11 @@ export const projectImportProgress = (
   ...(batch.completedAt === undefined ? {} : { completedAt: batch.completedAt }),
 });
 
+/** The latest import, found without a batch key. Null before the first one. */
 export const readAdminImportProgress = async (
   ctx: ImportQueryCtx,
   resolver: IdentityResolver,
-  rawArgs: unknown,
-): Promise<ImportProgressProjection> =>
-  projectImportProgress(await readImportBatch(ctx, resolver, rawArgs));
+): Promise<ImportProgressProjection | null> => {
+  const latest = await readLatestImportBatch(ctx, resolver);
+  return latest === null ? null : projectImportProgress(latest);
+};

@@ -182,6 +182,10 @@ assert(
   "the shipped browser artifact must contain the real shelf transport and no stored withdrawal field",
 );
 assert(
+  browserBundle.includes("importBrowser:latestImport"),
+  "the shipped browser artifact must contain the real import-progress transport",
+);
+assert(
   browserBundle.includes("muteBrowser:myMutes") &&
     browserBundle.includes("muteBrowser:muteContentAuthor") &&
     !browserBundle.includes("viewerSubjectId"),

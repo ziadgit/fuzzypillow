@@ -213,7 +213,7 @@ Chunk-level (non-row) failures are typed errors, not batch states: `cursor_misma
 
 ## Realtime subscription and pagination
 
-- Import progress is an **admin-only** subscription over `importBatches` (IA-09): authorization verified at establishment and on every re-run; frames carry state, counters, cursor, error code/summary, manifest digest, and timestamps only. Revoked admins stop receiving frames.
+- Import progress is an **admin-only** subscription over `importBatches` (IA-09): authorization verified at establishment and on every re-run; frames carry state, counters, cursor, error code/summary, manifest digest, and timestamps only. Revoked admins stop receiving frames. It is published as `importBrowser:latestImport`, which takes no arguments and returns the batch with the newest `updatedAt`, or null before the first import.
 - Public readers have no import subscription; the shelf is observed through the public Library listing (spec 05), which uses the CS-13 projection and spec 02's keyset pagination. Import introduces no additional public pagination surface.
 - A reconnecting admin client converges to current batch state via the query; counters are monotonic within a batch, so no frame can regress.
 

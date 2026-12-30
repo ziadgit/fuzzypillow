@@ -104,7 +104,7 @@ npm run import:verify
 npm run import:local -- validate fixtures/approved-50-v1.json
 ```
 
-`convex/importProgress.ts` is the admin-only server projection. It reuses the existing admin authorization check and returns only state, committed counters, cursor, error code/summary, manifest digest, and timestamps; internal batch/article IDs, source-manifest notes, row outcomes, and article content never enter the frame. `src/Rescript/ImportProgress.res` provides the accessible live-region view and subscription adapter. It reads once and again on each invalidation, ignores stale asynchronous frames, and clears prior private data after denial, error, or unsubscribe. It remains unmounted in the global browser shell until a provider-bound admin route is connected; that route will call the server projection on every reactive re-run.
+`convex/importProgress.ts` is the admin-only server projection. It returns only state, committed counters, cursor, error code/summary, manifest digest, and timestamps; internal batch/article IDs, source-manifest notes, row outcomes, and article content never enter the frame. `latestImport` in `convex/importBrowser.ts` publishes it for the import that changed last, so an admin needs no batch key, and every rerun authorizes again. `src/Rescript/ImportProgress.res` shows it live as “Import progress (admin)”. That section stays hidden until the server has answered the viewer as an active admin, and sign-out or lost admin access clears and hides it. “Already on the shelf” counts both refreshed and unchanged records.
 
 Both runner and progress paths make zero source fetches and zero model calls.
 

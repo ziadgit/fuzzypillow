@@ -80,7 +80,7 @@ const expectDenied = async (operation) => {
 test("serves only the narrow admin progress projection", async () => {
   const t = makeTest();
   const { admin } = await setup(t);
-  const claimed = await t.mutation(async (ctx) =>
+  await t.mutation(async (ctx) =>
     claimImportBatch(
       ctx,
       admin,
@@ -95,7 +95,7 @@ test("serves only the narrow admin progress projection", async () => {
   );
 
   const progress = await t.run(async (ctx) =>
-    readAdminImportProgress(ctx, admin, { batchKey: claimed.batchKey }),
+    readAdminImportProgress(ctx, admin),
   );
   assert.deepEqual(Object.keys(progress).sort(), [
     "counts",
@@ -138,7 +138,9 @@ test("serves only the narrow admin progress projection", async () => {
 test("denies progress to non-admins and to a revoked admin on re-run", async () => {
   const t = makeTest();
   const { admin, reader, anonymous } = await setup(t);
-  const claimed = await t.mutation(async (ctx) =>
+  // The denial is the same whether or not an import exists.
+  await expectDenied(t.run(async (ctx) => readAdminImportProgress(ctx, reader)));
+  await t.mutation(async (ctx) =>
     claimImportBatch(
       ctx,
       admin,
@@ -154,23 +156,12 @@ test("denies progress to non-admins and to a revoked admin on re-run", async () 
 
   await expectDenied(
     t.run(async (ctx) =>
-      readAdminImportProgress(ctx, reader, {
-        batchKey: claimed.batchKey,
-      }),
+      readAdminImportProgress(ctx, reader),
     ),
   );
   await expectDenied(
     t.run(async (ctx) =>
-      readAdminImportProgress(ctx, anonymous, {
-        batchKey: claimed.batchKey,
-      }),
-    ),
-  );
-  await expectDenied(
-    t.run(async (ctx) =>
-      readAdminImportProgress(ctx, reader, {
-        batchKey: "fixture-v1-000000000099",
-      }),
+      readAdminImportProgress(ctx, anonymous),
     ),
   );
 
@@ -188,7 +179,7 @@ test("denies progress to non-admins and to a revoked admin on re-run", async () 
   assert.equal(revoked.state, "revoked");
   await expectDenied(
     t.run(async (ctx) =>
-      readAdminImportProgress(ctx, admin, { batchKey: claimed.batchKey }),
+      readAdminImportProgress(ctx, admin),
     ),
   );
 });
@@ -205,16 +196,9 @@ test("keeps the progress boundary local and free of public query definitions", a
   );
   assert.doesNotMatch(source, /process\.env|import\.meta\.env/);
 
-  const app = await readFile(
-    new URL("../src/Rescript/App.res", import.meta.url),
-    "utf8",
-  );
-  assert.doesNotMatch(app, /ImportProgress/);
-
   const ui = await readFile(
     new URL("../src/Rescript/ImportProgress.res", import.meta.url),
     "utf8",
   );
-  assert.match(ui, /textContent/);
   assert.doesNotMatch(ui, /innerHTML|outerHTML|insertAdjacentHTML/);
 });

@@ -345,6 +345,39 @@ export const readImportBatch = async (
   return projectBatch(batch);
 };
 
+const importStates = [
+  "pending",
+  "running",
+  "completed",
+  "failed",
+  "cancelled",
+] as const satisfies readonly ImportBatchProjection["state"][];
+
+/** The batch that changed last, or null before the first import. */
+export const readLatestImportBatch = async (
+  ctx: ImportQueryCtx,
+  resolver: IdentityResolver,
+): Promise<ImportBatchProjection | null> => {
+  await requireImportAdmin(ctx, resolver);
+  const newestByState = await Promise.all(
+    importStates.map((state) =>
+      ctx.db
+        .query("importBatches")
+        .withIndex("by_state_and_updatedAt", (query) => query.eq("state", state))
+        .order("desc")
+        .first(),
+    ),
+  );
+  const [latest] = newestByState
+    .filter((batch) => batch !== null)
+    .sort(
+      (left, right) =>
+        right.updatedAt - left.updatedAt ||
+        right._creationTime - left._creationTime,
+    );
+  return latest === undefined ? null : projectBatch(latest);
+};
+
 const rowMetadata = (
   row: Omit<ValidatedFixtureRow, "articlePublicId">,
 ): ImportDataModel["candidateArticles"]["document"]["metadata"] => ({

@@ -91,6 +91,7 @@
 
 .abuse-policy h2,
 .admin-grant h2,
+.import-progress h2,
 .model-controls h2,
 .model-controls h3,
 .run-queue h2,
@@ -102,6 +103,10 @@
 .source-suggestions h2,
 .source-suggestions h3 {
   font-family: var(--b-font-heading);
+}
+
+.import-progress p {
+  overflow-wrap: anywhere;
 }
 
 .report-review li,

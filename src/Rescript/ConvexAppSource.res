@@ -16,6 +16,7 @@ type appSource = {
   wakes: WakeSource.wakeSource,
   wakeHistory: WakeHistorySource.wakeHistorySource,
   scheduling: SchedulingSource.schedulingSource,
+  importProgress: ImportProgressSource.importProgressSource,
   shelf: ShelfSource.shelfSource,
 }
 
@@ -79,6 +80,10 @@ let makeConvexAppSource = (
     client,
     ~subscribeAuth=readingRoom.subscribeAuth,
   )
+  let importProgress = ImportProgressSource.makeConvexImportProgressSource(
+    client,
+    ~subscribeAuth=readingRoom.subscribeAuth,
+  )
   let shelf = ShelfSource.makeConvexShelfSource(client, ~subscribeAuth=readingRoom.subscribeAuth)
   {
     readingRoom,
@@ -96,6 +101,7 @@ let makeConvexAppSource = (
     wakes,
     wakeHistory,
     scheduling,
+    importProgress,
     shelf,
   }
 }

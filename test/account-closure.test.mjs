@@ -432,10 +432,8 @@ const principalBoundaries = {
     })),
   },
   listShelfRecords: { run: withArgs(listShelfRecords, {}) },
-  readAdminImportProgress: {
-    run: withArgs(readAdminImportProgress, {}),
-    opens: "invalid_input",
-  },
+  readLatestImportBatch: { run: imports.readLatestImportBatch },
+  readAdminImportProgress: { run: readAdminImportProgress },
   listPendingReports: { run: withArgs(reportReview.listPendingReports, {}) },
   reviewReport: {
     run: withArgs(reportReview.reviewReport, ({ reportId }) => ({

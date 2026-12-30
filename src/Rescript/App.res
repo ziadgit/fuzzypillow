@@ -26,6 +26,7 @@ let mount = () => {
         ~wakeSource=Some(source.wakes),
         ~wakeHistorySource=Some(source.wakeHistory),
         ~schedulingSource=Some(source.scheduling),
+        ~importProgressSource=Some(source.importProgress),
         ~adminGrantSource=Some(source.adminGrant),
         ~shelfSource=Some(source.shelf),
         ~suggestionSource=Some(source.suggestions),

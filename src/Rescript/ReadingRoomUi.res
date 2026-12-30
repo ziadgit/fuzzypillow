@@ -184,6 +184,7 @@ let mountReadingRoom = (
   ~wakeSource: option<WakeSource.wakeSource>=None,
   ~wakeHistorySource: option<WakeHistorySource.wakeHistorySource>=None,
   ~schedulingSource: option<SchedulingSource.schedulingSource>=None,
+  ~importProgressSource: option<ImportProgressSource.importProgressSource>=None,
   ~adminGrantSource: option<AdminGrantSource.adminGrantSource>=None,
   ~shelfSource: option<ShelfSource.shelfSource>=None,
   ~suggestionSource: option<SuggestionSource.suggestionSource>=None,
@@ -370,6 +371,11 @@ let mountReadingRoom = (
       ~shelfSource,
       ~subscribeAuth=source.subscribeAuth,
     ).destroy
+  | None => () => ()
+  }
+
+  let stopImportProgress = switch importProgressSource {
+  | Some(importProgress) => ImportProgress.mountImportProgress(root, importProgress).destroy
   | None => () => ()
   }
 
@@ -722,6 +728,7 @@ let mountReadingRoom = (
       stopReportReview()
       stopSuggestions()
       stopSuggestionReview()
+      stopImportProgress()
       stopShelf()
       stopAbusePolicy()
       stopModelControls()
