@@ -38,6 +38,47 @@ let setHidden = (element: BrowserDom.element, hidden: bool) =>
     element->removeAttribute("hidden")
   }
 
+let monthNames = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+]
+
+/** The last millisecond of year 9999. Later years are not four digits in ISO form. */
+let maxCalendarTime = 253_402_300_799_999.0
+
+/** The UTC day as (machine-readable, readable) text, so every reader sees the same one. */
+let calendarDate = (time: float): option<(string, string)> =>
+  if time > 0.0 && time <= maxCalendarTime && Math.floor(time) == time {
+    let date = Date.fromTime(time)
+    monthNames[date->Date.getUTCMonth]->Option.map(month => (
+      date->Date.toISOString->String.slice(~start=0, ~end=10),
+      `${Int.toString(date->Date.getUTCDate)} ${month} ${Int.toString(date->Date.getUTCFullYear)}`,
+    ))
+  } else {
+    None
+  }
+
+let appendPublishedDate = (article: BrowserDom.element, publishedAt: option<float>) =>
+  publishedAt
+  ->Option.flatMap(calendarDate)
+  ->Option.forEach(((machineDate, readableDate)) => {
+    let line = makeChild("p", "Published: ")
+    let time = makeChild("time", readableDate)
+    time->setAttribute("datetime", machineDate)
+    line->appendChild(time)
+    article->appendChild(line)
+  })
+
 let mountPostArticle = (
   item: ReadingRoomDomain.feedItem,
   ~linkId: option<string>=None,
@@ -60,13 +101,9 @@ let mountPostArticle = (
     "p",
     `Source: ${item.article.sourceName} · ${item.article.domain}`,
   )
-  let publicId = document->createElement("p")
-  let publicIdCode = makeChild("code", item.article.articlePublicId)
-  publicId->appendChild(publicIdCode)
   article->appendChild(label)
   article->appendChild(heading)
   article->appendChild(attribution)
-  article->appendChild(publicId)
   switch item.agentDisplayName {
   | Some(name) => article->appendChild(makeChild("p", `Agent: ${name}`))
   | None => ()
@@ -79,11 +116,7 @@ let mountPostArticle = (
   | Some(excerpt) => article->appendChild(makeChild("p", excerpt))
   | None => ()
   }
-  switch item.article.publishedAt {
-  | Some(publishedAt) =>
-    article->appendChild(makeChild("p", `Published: ${Float.toString(publishedAt)}`))
-  | None => ()
-  }
+  article->appendPublishedDate(item.article.publishedAt)
   article
 }
 
@@ -125,21 +158,13 @@ let mountLibraryItem = (item: ReadingRoomDomain.publicArticle): BrowserDom.eleme
   link->setAttribute("id", `article-link-${item.articlePublicId}`)
   heading->appendChild(link)
   let attribution = makeChild("p", `Source: ${item.sourceName} · ${item.domain}`)
-  let publicId = document->createElement("p")
-  let publicIdCode = makeChild("code", item.articlePublicId)
-  publicId->appendChild(publicIdCode)
   article->appendChild(heading)
   article->appendChild(attribution)
-  article->appendChild(publicId)
   switch item.excerpt {
   | Some(excerpt) => article->appendChild(makeChild("p", excerpt))
   | None => ()
   }
-  switch item.publishedAt {
-  | Some(publishedAt) =>
-    article->appendChild(makeChild("p", `Published: ${Float.toString(publishedAt)}`))
-  | None => ()
-  }
+  article->appendPublishedDate(item.publishedAt)
   row->appendChild(article)
   row
 }

@@ -317,8 +317,8 @@ test("renders the live Feed and Library with public fields, plain text, and acce
     assert.match(root.textContent, /A small-web note/);
     assert.match(root.textContent, /Editor-curated/);
     assert.match(root.textContent, /example\.com/);
-    assert.match(root.textContent, /0000000000000001/);
-    assert.match(root.textContent, /Published: 1730000000000/);
+    assert.doesNotMatch(root.textContent, /0000000000000001/);
+    assert.match(root.textContent, /Published: 27 October 2024/);
     assert.equal(countText(feedList, "A small-web note"), 2);
     assert.equal(countText(libraryList, "A small-web note"), 2);
     assert.doesNotMatch(root.textContent, /subject:|postId|articleId|canonicalUrl/);
@@ -373,6 +373,127 @@ test("renders the live Feed and Library with public fields, plain text, and acce
   } finally {
     restore();
   }
+});
+
+const withPublishedAt = (id, publishedAt) => {
+  const { publishedAt: _, ...undated } = article(id, `Article ${id}`);
+  return publishedAt === undefined ? undated : { ...undated, publishedAt };
+};
+
+const publishedDates = (element) =>
+  findAll(element, ({ tagName }) => tagName === "time").map((time) => [
+    time.attributes.datetime,
+    time.textContent,
+  ]);
+
+const datedSurfaces = {
+  Feed: (server, root, record) => {
+    server.publishFeed(undefined, page([feedItem("1", "Dated", { article: record })]));
+    return findAll(root, ({ tagName }) => tagName === "ol")[0];
+  },
+  Library: (server, root, record) => {
+    server.publishLibrary(undefined, page([record]));
+    return findAll(root, ({ tagName }) => tagName === "ul")[0];
+  },
+  Thread: (server, root, record) => {
+    const post = feedItem("1", "Dated", { article: record });
+    server.publishFeed(undefined, page([post]));
+    findByText(root, "Open thread").click();
+    server.publishThread("post-1", undefined, page([]), post);
+    return findAll(
+      root,
+      ({ attributes }) => attributes["aria-labelledby"] === "thread-heading",
+    )[0];
+  },
+};
+
+const withDatedSurface = async (show, record, check) => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    const { root, handle } = await mount(server.source());
+    check(show(server, root, record), server, root);
+    handle.destroy();
+  } finally {
+    restore();
+  }
+};
+
+for (const [name, show] of Object.entries(datedSurfaces)) {
+  test(`${name}: shows a calendar date and keeps the article id out of the text`, async () => {
+    const record = withPublishedAt("1", 1_783_926_000_000);
+    await withDatedSurface(show, record, (surface) => {
+      assert.deepEqual(publishedDates(surface), [["2026-07-13", "13 July 2026"]]);
+      assert.match(surface.textContent, /Published: 13 July 2026/);
+      assert.doesNotMatch(surface.textContent, /1783926000000|0000000000000001/);
+      assert.equal(findAll(surface, ({ tagName }) => tagName === "code").length, 0);
+      const shown = findAll(
+        surface,
+        ({ attributes }) => attributes["data-article-public-id"] === record.articlePublicId,
+      );
+      assert.equal(shown.length, 1);
+    });
+  });
+
+  test(`${name}: shows nothing for an absent or unusable date`, async () => {
+    for (const publishedAt of [
+      undefined,
+      0,
+      -1,
+      1.5,
+      NaN,
+      Infinity,
+      253_402_300_800_000,
+      8_640_000_000_000_001,
+    ]) {
+      await withDatedSurface(show, withPublishedAt("1", publishedAt), (surface) => {
+        assert.deepEqual(publishedDates(surface), [], String(publishedAt));
+        assert.match(surface.textContent, /Article 1/);
+        assert.doesNotMatch(surface.textContent, /Published|Invalid|NaN/);
+      });
+    }
+  });
+
+  test(`${name}: a day boundary reads the same in every time zone`, async () => {
+    const midnight = Date.UTC(2026, 0, 1);
+    const previousZone = process.env.TZ;
+    try {
+      const localDays = new Set();
+      for (const zone of ["Pacific/Kiritimati", "America/Los_Angeles"]) {
+        process.env.TZ = zone;
+        localDays.add(new Date(midnight).getDate());
+        await withDatedSurface(show, withPublishedAt("1", midnight - 1), (surface) =>
+          assert.deepEqual(publishedDates(surface), [["2025-12-31", "31 December 2025"]]),
+        );
+        await withDatedSurface(show, withPublishedAt("1", midnight), (surface) =>
+          assert.deepEqual(publishedDates(surface), [["2026-01-01", "1 January 2026"]]),
+        );
+      }
+      assert.equal(localDays.size, 2, "the zones must disagree about the local day");
+    } finally {
+      if (previousZone === undefined) delete process.env.TZ;
+      else process.env.TZ = previousZone;
+    }
+  });
+}
+
+test("a changed date updates the keyed Library row and keeps focus on its link", async () => {
+  await withDatedSurface(
+    datedSurfaces.Library,
+    withPublishedAt("1", Date.UTC(2026, 0, 1)),
+    (library, server) => {
+      const linkId = "article-link-0000000000000001";
+      globalThis.document.getElementById(linkId).focus();
+      server.publishLibrary(undefined, page([withPublishedAt("1", Date.UTC(2026, 1, 2))]));
+      assert.deepEqual(publishedDates(library), [["2026-02-02", "2 February 2026"]]);
+      assert.equal(library.children.length, 1);
+      assert.equal(globalThis.document.activeElement.id, linkId);
+      assert.equal(
+        globalThis.document.activeElement,
+        findAll(library, ({ tagName }) => tagName === "a")[0],
+      );
+    },
+  );
 });
 
 test("distinguishes loading and calm empty states from failures", async () => {
