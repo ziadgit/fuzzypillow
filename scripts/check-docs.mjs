@@ -20,6 +20,7 @@ const doubleExports = {
   "D-POL": "createInjectedPolicy",
   "D-FIX": "createSyntheticArticleFixture",
   "D-END": "createLocalFakeProviderEndpoint",
+  "D-SIGNIN": "createLocalSignInStandIn",
 };
 
 export const specTestItems = (text) =>

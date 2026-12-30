@@ -190,7 +190,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 
 | Item | Covers | Tests | Doubles | Command | Planned |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Test-double contracts | `test/doubles/contracts.test.mjs`, `test/doubles/counter-aggregate.test.mjs`, `test/fake-wake-endpoint.test.mjs`, `scripts/check-double-registry.mjs` | D-CNT, D-ID, D-WORKOS, D-PROV, D-CLOCK, D-TICK, D-LEDGER, D-HANDLE, D-POL, D-FIX, D-END | `npm test`, `npm run check:doubles` | — |
+| 1 | Test-double contracts | `test/doubles/contracts.test.mjs`, `test/doubles/counter-aggregate.test.mjs`, `test/fake-wake-endpoint.test.mjs`, `test/fake-sign-in.test.mjs`, `scripts/check-double-registry.mjs` | D-CNT, D-ID, D-WORKOS, D-PROV, D-CLOCK, D-TICK, D-LEDGER, D-HANDLE, D-POL, D-FIX, D-END, D-SIGNIN | `npm test`, `npm run check:doubles` | — |
 | 2 | Aggregate counters | `test/doubles/counter-aggregate.test.mjs` | D-CNT | `npm test` | — |
 | 3 | Policy-number scan | `test/policy-scan.test.mjs`, `test/abuse-policy.test.mjs`, `test/wake-configuration.test.mjs`, `test/pacing-configuration.test.mjs`, `scripts/check-double-registry.mjs` | D-CNT, D-PROV, D-CLOCK | `npm test`, `npm run check:doubles` | — |
 | 4 | Demo script references | `test/check-docs.test.mjs`, `scripts/check-docs.mjs` | D-CNT | `npm test`, `npm run check:docs` | — |

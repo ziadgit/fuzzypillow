@@ -34,6 +34,7 @@ const expectedExports = [
   "createInjectedPolicy",
   "createLedgerSpy",
   "createLocalFakeProviderEndpoint",
+  "createLocalSignInStandIn",
   "createScriptedModelProvider",
   "createSyntheticArticleFixture",
   "expectCounterCounts",
@@ -56,12 +57,17 @@ const bundleMarkers = [
   "createFakeIdentityResolver",
   "createScriptedModelProvider",
   "createLocalFakeProviderEndpoint",
+  "createLocalSignInStandIn",
   "fakeWakeAddress",
+  "fakeSignIn",
+  registry.fakeSignInClient.clientId,
 ];
 for (const file of productFiles) {
   const contents = await readFile(path.join(root, file), "utf8");
   if (forbiddenImport.test(contents)) fail(`product source imports a test double: ${file}`);
-  if (/fake-?wake/i.test(contents)) fail(`product source names the fake-wake harness: ${file}`);
+  if (/fake-?(?:wake|sign-?in)/i.test(contents)) {
+    fail(`product source names the rehearsal harness: ${file}`);
+  }
   // The builder's recorded decisions are an approval record, not configuration.
   if (contents.includes("fix_plan")) fail(`product source refers to the backlog: ${file}`);
 }

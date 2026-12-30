@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { createInjectedPolicy, recordModelCall } from "./registry.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const fixtures = path.join(root, "test/doubles/fixtures");
 const LOOPBACK = "127.0.0.1";
 const MAX_REQUEST_BYTES = 1024 * 1024;
 const REQUEST_FIELDS = ["maxOutputTokens", "prompt", "timeoutMs"];
@@ -127,11 +128,55 @@ const providerImport =
 const fakeProviderImport =
   'import { readLiveModelProvider } from "./fakeWakeProvider";';
 
+const gatewayImport =
+  /\n  createWorkOsGateway,(?=[^{}]*\} from "\.\/workosProvider";)/;
+
+/** `signIn` is what the D-SIGNIN stand-in's `listen` returned. */
+const stageSignIn = async (functions, signIn) => {
+  for (const [fixture, name] of [
+    ["fakeWakeSignIn.ts", "fakeWakeSignIn.ts"],
+    ["fakeWakeRuntime.ts", "workosRuntime.ts"],
+    ["fakeWakeAuthConfig.ts", "auth.config.ts"],
+  ]) {
+    await cp(path.join(fixtures, fixture), path.join(functions, name));
+  }
+  await writeFile(
+    path.join(functions, "fakeWakeSignInAddress.ts"),
+    `export const fakeSignIn = ${JSON.stringify(signIn, null, 2)};\n`,
+  );
+  // The product's version requires the real WorkOS settings.
+  await writeFile(
+    path.join(functions, "convex.config.ts"),
+    'import { defineApp } from "convex/server";\n\nexport default defineApp();\n',
+  );
+  const rewired = [];
+  for (const name of await readdir(functions)) {
+    if (["workosProvider.ts", "fakeWakeSignIn.ts"].includes(name)) continue;
+    if (!name.endsWith(".ts")) continue;
+    const file = path.join(functions, name);
+    const source = await readFile(file, "utf8");
+    if (!source.includes("createWorkOsGateway")) continue;
+    const staged = source.replace(gatewayImport, "");
+    if (staged === source) throw new Error(`cannot redirect the sign-in in ${name}`);
+    await writeFile(
+      file,
+      `import { createWorkOsGateway } from "./fakeWakeSignIn";\n${staged}`,
+    );
+    rewired.push(name);
+  }
+  if (rewired.length === 0) throw new Error("no sign-in to redirect");
+};
+
 /**
  * Copy the Convex functions into an ignored project whose wakes use the
- * endpoint. The product's own source and build never learn that it exists.
+ * endpoint, and whose sign-in uses the stand-in when `signIn` is given. The
+ * product's own source and build never learn that either exists.
  */
-export async function stageFakeWakeProject({ directory, port = FAKE_WAKE_PORT }) {
+export async function stageFakeWakeProject({
+  directory,
+  port = FAKE_WAKE_PORT,
+  signIn,
+}) {
   const target = path.resolve(directory);
   if (!target.startsWith(path.join(root, ".artifacts/fake-wake"))) {
     throw new Error("the fake-wake project must be staged under .artifacts/fake-wake");
@@ -165,17 +210,14 @@ export async function stageFakeWakeProject({ directory, port = FAKE_WAKE_PORT })
   }
   if (rewired.length === 0) throw new Error("no provider lookup to redirect");
 
-  await writeFile(
-    path.join(functions, "fakeWakeProvider.ts"),
-    await readFile(
-      path.join(root, "test/doubles/fixtures/fakeWakeProvider.ts"),
-      "utf8",
-    ),
-  );
+  for (const name of ["fakeWakeProvider.ts", "fakeWakeDeployment.ts"]) {
+    await cp(path.join(fixtures, name), path.join(functions, name));
+  }
   await writeFile(
     path.join(functions, "fakeWakeAddress.ts"),
     `export const fakeWakeAddress = "http://${LOOPBACK}:${port}/generate-once";\n`,
   );
+  if (signIn !== undefined) await stageSignIn(functions, signIn);
   const { dependencies } = JSON.parse(
     await readFile(path.join(root, "package.json"), "utf8"),
   );
