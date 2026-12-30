@@ -1,8 +1,10 @@
 // Doc lints: every spec test item is mapped to its tests (VE-15), and every REF
-// in the demo script names a requirement that exists (VE-07).
+// in the demo script names a requirement that exists (VE-07). The demo record has
+// its own rules in demo-record.mjs (VE-12).
 import { access, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { demoFolderProblems, loadDemoFolder, recordPath } from "./demo-record.mjs";
 import { loadInputs, parseBacklog, parseSections } from "./story-packet.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -220,7 +222,12 @@ export const loadDocs = async () => {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const docs = await loadDocs();
-  const problems = [...testMapProblems(docs), ...demoReferenceProblems(docs.specs)];
+  const demo = await loadDemoFolder(root);
+  const problems = [
+    ...testMapProblems(docs),
+    ...demoReferenceProblems(docs.specs),
+    ...demoFolderProblems(demo),
+  ];
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     process.exitCode = 1;
@@ -228,5 +235,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const rows = parseTestMap(docs.map);
     const planned = rows.filter((row) => row.planned.length > 0).length;
     console.log(`docs verified: ${rows.length} spec test items mapped, ${planned} with planned work`);
+    console.log(`demo record ${demo.files[recordPath] === undefined ? "not written yet" : "verified"}`);
   }
 }

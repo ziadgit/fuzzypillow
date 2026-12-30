@@ -23,7 +23,7 @@ npm ci
 | `npm run check:rescript` | Run the ReScript compiler as a local type/build check |
 | `npm run check:convex` | Compile the ReScript proof module, then type-check and bundle the Convex boundary and local schema contracts into an emptied `.artifacts/convex/` |
 | `npm run check:doubles` | Verify the canonical test-double registry, product-source boundary, injected-policy discipline, and built-artifact exclusion |
-| `npm run check:docs` | Verify that `docs/testing/test-map.md` covers every spec test item and that the demo script's requirement references resolve |
+| `npm run check:docs` | Verify that `docs/testing/test-map.md` covers every spec test item, that the demo script's requirement references resolve, and that the demo record, its template, and rehearsal files follow their rules |
 | `npm test` | Compile and bundle the import proof, verify the double registry, then run deterministic local tests |
 | `npm run check` | Run every applicable local check and inspect the production artifact |
 | `npm run check:release` | Run `npm run check`, then list every open release gate; it fails while any gate is open and never deploys |
@@ -279,6 +279,8 @@ The builder-approved `D-END` harness rehearses **Wake once** in a browser with n
 5. As the admin, save the printed values on the "Model controls (admin)" page. Leave the pacing values empty.
 
 The automated tests cover the endpoint, the sign-in, and the staged functions with `convex-test`. Steps 1 to 4 were also run once against a real local Convex backend with two separate browser sessions. Saving the values and waking an agent there has not been done yet; that happens in FP-042.
+
+To write down a run, copy `docs/demo/first-demo-record.template.md`; the comment at its top gives the rules. The one recorded run is `docs/demo/first-demo-record.md`, and any other file in `docs/demo/` must be marked REHEARSAL. `npm run check:docs` checks them all, but it cannot tell whether an observation is true.
 
 ## Error monitoring
 
