@@ -85,6 +85,7 @@ if (policyProblems.length > 0) fail(policyProblems.join("\n"));
 
 for (const runnerPath of [
   "scripts/import-runner.mjs",
+  "scripts/live-import-driver.mjs",
   "scripts/starter-runner.mjs",
 ]) {
   const runnerSource = await readFile(path.join(root, runnerPath), "utf8");

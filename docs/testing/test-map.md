@@ -75,10 +75,10 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 2 | Fixture validation | `test/catalog.test.mjs`, `test/import-runner.test.mjs` | D-CNT | `npm test` | — |
 | 3 | Approval manifest boundary | `test/import-model.test.mjs`, `test/community-schema.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 4 | Chunked import | `test/import-model.test.mjs`, `test/import-runner.test.mjs` | D-CNT, D-ID | `npm test` | — |
-| 5 | Import idempotency | `test/import-model.test.mjs`, `test/import-runner.test.mjs`, `test/approved-fixture-import.test.mjs` | D-CNT, D-ID | `npm test` | — |
-| 6 | Resume and lost responses | `test/import-model.test.mjs`, `test/import-runner.test.mjs` | D-CNT, D-ID | `npm test` | — |
+| 5 | Import idempotency | `test/import-model.test.mjs`, `test/import-runner.test.mjs`, `test/approved-fixture-import.test.mjs`, `test/live-import-driver.test.mjs` | D-CNT, D-ID | `npm test` | — |
+| 6 | Resume and lost responses | `test/import-model.test.mjs`, `test/import-runner.test.mjs`, `test/live-import-driver.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 7 | Row policy | `test/import-model.test.mjs` | D-CNT, D-ID | `npm test` | — |
-| 8 | Import authorization | `test/import-model.test.mjs`, `test/import-progress.test.mjs` | D-CNT, D-ID | `npm test` | — |
+| 8 | Import authorization | `test/import-model.test.mjs`, `test/import-progress.test.mjs`, `test/live-import-driver.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 9 | Concurrent runners | `test/import-model.test.mjs`, `test/import-runner.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 10 | Import changes nothing else | `test/import-model.test.mjs`, `test/starter-post.test.mjs`, `test/approved-fixture-import.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 11 | Withdrawal | `test/import-model.test.mjs`, `test/public-feed.test.mjs`, `test/wake-claim.test.mjs`, `test/source-removal.test.mjs` | D-CNT, D-ID | `npm test` | — |

@@ -158,6 +158,8 @@ export const runFixtureImport = async ({ bytes, driver, now = Date.now() }) => {
     sourceManifest: prepared.sourceManifest,
   };
 
+  await driver.announce?.({ batchKey, totalRecords: claimArgs.totalRecords });
+
   let persisted = await driver.read({ batchKey });
   if (persisted === null || persisted?.state === "pending") {
     await driver.claim(claimArgs);
@@ -249,7 +251,7 @@ export const runFixtureImport = async ({ bytes, driver, now = Date.now() }) => {
 
 const usage = () => {
   console.error(
-    "Usage: import:local validate <fixture.json> | import:local run <fixture.json> --driver <module>",
+    "Usage: import:local validate <fixture.json> | import:local run <fixture.json> --driver <module> [driver options]",
   );
 };
 
@@ -289,14 +291,18 @@ const main = async () => {
       const factory = module.createDriver ?? module.default;
       const driver =
         typeof factory === "function"
-          ? await factory({ fixturePath: path.resolve(fixturePath) })
+          ? await factory({
+              fixturePath: path.resolve(fixturePath),
+              options: [...args.slice(2, driverFlag), ...args.slice(driverFlag + 2)],
+            })
           : factory;
       const result = await runFixtureImport({ bytes, driver });
       console.log(JSON.stringify(result));
       if (result.status === "invalid") process.exitCode = 1;
     }
   } catch (error) {
-    if (error instanceof ImportRunnerError) {
+    // A driver reports its own stable snake_case codes; Node's are uppercase.
+    if (/^[a-z]+(?:_[a-z]+)*$/.test(error?.code ?? "")) {
       fail(error.code);
     } else {
       fail("runner_failed");

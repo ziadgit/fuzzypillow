@@ -205,6 +205,10 @@ assert(
     !/wakeBrowser:\w+Internal|wakeScheduler:/.test(browserBundle),
   "the shipped browser artifact must contain the real owner-wake transport and no internal wake function",
 );
+assert(
+  !browserBundle.includes("importOperator"),
+  "the shipped browser artifact must not reference the operator's import functions",
+);
 const allowedWorkOsReferences = new Set([
   "workosAuth:createHumanComment",
   "workosAuth:createWorkOsSignInAction",

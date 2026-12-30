@@ -108,6 +108,22 @@ npm run import:local -- validate fixtures/approved-50-v1.json
 
 Both runner and progress paths make zero source fetches and zero model calls.
 
+### Importing into a live deployment
+
+`scripts/live-import-driver.mjs` connects the same runner to a real Convex deployment through the official client. It has only been tested against a fake client. It calls the internal functions in `convex/importOperator.ts`, which browsers cannot reach. Each call also needs an active admin grant for the account named by `--admin`. The driver deploys nothing.
+
+Before the first run, the target deployment needs the current functions and its first admin. Create a development deploy key in the Convex dashboard, then run this in zsh from the repository root, with the admin's WorkOS user id in place of `<user_id>`:
+
+```sh
+read -rs "CONVEX_DEPLOY_KEY?Deploy key: " && export CONVEX_DEPLOY_KEY
+npm run import:local -- run fixtures/approved-50-v1.json --driver scripts/live-import-driver.mjs --target flippant-panther-330 --admin <user_id>
+unset CONVEX_DEPLOY_KEY
+```
+
+The key is read only from that variable, never from a file, and is never printed. The runner shows the target and record count before its first request. It refuses to start when the target is missing or is not the deployment the key belongs to. Failures print one short code: `denied` means the account is not an active admin, and `transport_failed` means the deployment could not be reached, rejected the key, or does not have the functions yet. Running the same command again resumes an unfinished import and changes nothing after a completed one.
+
+A production key is refused with `production_not_authorized` unless `docs/release/import-authorization.json` authorizes that import. Only the builder writes this file, and none exists now. It needs `deployment` (the deployment name), `batchKey` (from the `validate` command), `releaseCommitSha` (the full authorized commit), and `authorizedAt` (`YYYY-MM-DD`). The authorization stops counting once `convex/`, `src/`, `fixtures/`, or `package-lock.json` differs from that commit.
+
 ## Editor-curated starter post
 
 `convex/starterPost.ts` owns the admin-gated `seedEditorCuratedPost` boundary. It accepts only `articleId`, requires the selected candidate to remain on the active shelf, and derives the creator and `Editor-curated` label from the server-resolved admin identity. The active article is the complete idempotency key: a repeated article returns the existing active post without changing either timestamp, while an article whose starter was deleted can be seeded afresh. The boundary has no request-key field and writes no run, comment, suggestion, usage account, or reservation. Import remains separate and never calls the seed.
