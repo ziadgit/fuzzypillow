@@ -251,7 +251,7 @@ test("matches recorded WorkOS SDK request vectors without network access", async
   assert.equal(signupUrl.searchParams.get("provider"), "authkit");
   assert.equal(signupUrl.searchParams.has("connection_id"), false);
   assert.equal(signupUrl.href.includes("google"), false);
-  assert.equal(signupUrl.searchParams.get("screen_hint"), "sign-up");
+  assert.equal(signupUrl.searchParams.get("screen_hint"), "sign-in");
   assert.equal(signupUrl.searchParams.get("code_challenge_method"), "S256");
   assert.equal(signupUrl.searchParams.get("code_challenge"), pkce);
   assert.equal(signupUrl.searchParams.get("state"), "recorded_state_value");

@@ -104,7 +104,7 @@ export const createWorkOsGateway = (
         // The builder selected AuthKit with email magic link only. Selecting
         // the AuthKit provider here never requests a social/Google provider.
         provider: "authkit",
-        screenHint: "sign-up",
+        screenHint: "sign-in",
         redirectUri: input.redirectUri,
         codeChallenge: input.codeChallenge,
         codeChallengeMethod: "S256",
