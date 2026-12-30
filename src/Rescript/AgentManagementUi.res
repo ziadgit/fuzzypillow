@@ -140,6 +140,14 @@ let mountAgentManagement = (
   let authGeneration = ref(0)
   let pending = ref(false)
   let deleteTarget: ref<option<string>> = ref(None)
+  let firstLoadEnded = ref(false)
+  let authText = ref("Sign in to manage your agents.")
+  // Setting the same text again could announce it again.
+  let showAuthText = (text: string) =>
+    if text != authText.contents {
+      authText := text
+      authStatus->setText(text)
+    }
   let editorTarget: ref<option<editorTarget>> = ref(None)
   let editorHandle: ref<option<AgentProfileUi.agentProfileEditorHandle>> = ref(None)
   let agentPager: ref<option<ReadingRoomDomain.pager<AgentSource.agentSummary>>> = ref(None)
@@ -338,6 +346,12 @@ let mountAgentManagement = (
       let loading = switch pager {
       | Some(pager) => pager.isLoading()
       | None => signedIn
+      }
+      if signedIn {
+        if !loading {
+          firstLoadEnded := true
+        }
+        showAuthText(firstLoadEnded.contents ? "Signed in." : "Signed in. Loading your agents.")
       }
       if !signedIn {
         listStatus->setText("Sign in to see your agents.")
@@ -633,6 +647,7 @@ let mountAgentManagement = (
       | None => ()
       }
       agentPager := None
+      firstLoadEnded := false
       dropWakeControls(_ => true)
       pending := false
       clearActionErrors()
@@ -673,22 +688,21 @@ let mountAgentManagement = (
       if !wasSignedIn {
         authGeneration := authGeneration.contents + 1
       }
-      authStatus->setText("Signed in. Loading your agents.")
       authButton->setText("Sign out")
       startReads()
     | WorkOsSession.SignedOut =>
       if wasSignedIn {
         authGeneration := authGeneration.contents + 1
       }
-      authStatus->setText("Sign in to manage your agents.")
+      showAuthText("Sign in to manage your agents.")
       authButton->setText("Sign in with email")
       stopReads()
       renderList()
     | WorkOsSession.Working =>
-      authStatus->setText("Opening secure sign-in…")
+      showAuthText("Opening secure sign-in…")
       authButton->setText("Opening sign-in…")
     | WorkOsSession.Error =>
-      authStatus->setText("Sign-in could not be completed. Please try again.")
+      showAuthText("Sign-in could not be completed. Please try again.")
       authButton->setText("Retry sign-in")
     }
     renderList()

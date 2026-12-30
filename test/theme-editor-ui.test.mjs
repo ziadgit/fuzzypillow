@@ -715,6 +715,117 @@ test("defers admin reads until signed in and clears privileged state on sign-out
   }
 });
 
+test("says it is loading only until the first draft and history answer", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ThemeEditorUi.res.mjs");
+    const loading = "Signed in. Loading the admin theme editor.";
+    const signedOut = "Sign in with email to administer the theme.";
+    const denied = {
+      kind: "Denied",
+      code: "denied",
+      message: "Administrator access is required.",
+    };
+    const offline = {
+      kind: "NetworkError",
+      code: "network_error",
+      message: "The theme request could not be completed.",
+    };
+    const loadedHistory = { ok: true, value: { items: [], nextCursor: null } };
+    const emptyDraft = ({ onDraft }) => onDraft({ state: "empty" });
+    const cases = [
+      { name: "loaded", draft: emptyDraft, history: loadedHistory },
+      {
+        name: "history denied",
+        history: { ok: false, failure: denied },
+        message: /Administrator access is required/,
+      },
+      {
+        name: "draft denied",
+        draft: ({ onError }) => onError(denied),
+        message: /Administrator access is required/,
+      },
+      {
+        name: "history failed",
+        draft: emptyDraft,
+        history: { ok: false, failure: offline },
+        message: /The theme request could not be completed/,
+      },
+      {
+        name: "draft failed",
+        draft: ({ onError }) => onError(offline),
+        history: loadedHistory,
+        message: /The theme request could not be completed/,
+      },
+    ];
+    for (const { name, draft, history, message } of cases) {
+      const reading = createReadingServer();
+      reading.setAuthStatus("SignedOut");
+      const drafts = [];
+      const histories = [];
+      const source = {
+        ...createAdminServer().source,
+        subscribeDraft: (onDraft, onError) => {
+          drafts.push({ onDraft, onError });
+          return () => {};
+        },
+        listHistory: () => new Promise((resolve) => histories.push(resolve)),
+      };
+      const root = new FakeElement("main");
+      const handle = ui.mountThemeEditor(root, reading.source(), source);
+      const status = findByText(root, signedOut);
+      const texts = [];
+      Object.defineProperty(status, "textContent", {
+        get: () => status.ownText,
+        set: (value) => {
+          status.ownText = value;
+          texts.push(value);
+        },
+      });
+
+      reading.setAuthStatus("SignedIn");
+      reading.setAuthStatus("SignedIn");
+      await flushPromises();
+      assert.deepEqual(texts, [loading], name);
+      if (draft && history) {
+        draft(drafts.at(-1));
+        assert.deepEqual(texts, [loading], name);
+        histories.at(-1)(history);
+      } else if (draft) {
+        draft(drafts.at(-1));
+      } else {
+        histories.at(-1)(history);
+      }
+      await flushPromises();
+      assert.deepEqual(texts, [loading, "Signed in."], name);
+      if (message) {
+        assert.match(
+          findByAttribute(root, "data-role", "theme-errors").textContent,
+          message,
+          name,
+        );
+      }
+      emptyDraft(drafts.at(-1));
+      reading.setAuthStatus("SignedIn");
+      await flushPromises();
+      assert.deepEqual(texts, [loading, "Signed in."], name);
+
+      reading.setAuthStatus("SignedOut");
+      assert.equal(status.textContent, signedOut);
+      reading.setAuthStatus("SignedIn");
+      assert.equal(status.textContent, loading);
+      reading.setAuthStatus("SignedOut");
+      emptyDraft(drafts.at(-1));
+      histories.at(-1)(loadedHistory);
+      await flushPromises();
+      assert.equal(status.textContent, signedOut);
+      handle.destroy();
+    }
+  } finally {
+    restore();
+  }
+});
+
 test("applies history current state and its version floor atomically", async () => {
   const restore = installDom();
   try {

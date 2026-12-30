@@ -94,6 +94,18 @@ const findAll = (element, predicate, matches = []) => {
 const findByAttribute = (root, name, value) =>
   findAll(root, (element) => element.attributes[name] === value)[0] ?? null;
 const findById = (root, id) => findByAttribute(root, "id", id);
+/** Every text later written to an element, as a live region would announce it. */
+const recordTexts = (element) => {
+  const texts = [];
+  Object.defineProperty(element, "textContent", {
+    get: () => element.ownText,
+    set: (value) => {
+      element.ownText = value;
+      texts.push(value);
+    },
+  });
+  return texts;
+};
 const findAllByAttribute = (root, name, value) =>
   findAll(root, (element) => element.attributes[name] === value);
 const findButton = (root, role, agentId = undefined) =>
@@ -668,6 +680,74 @@ test("keeps keyboard focus while the agent list is rebuilt", async () => {
     assert.equal(agents.calls.delete.length, 1);
     assert.equal(document.activeElement.id, "agent-management-heading");
     handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("says it is loading only until the first agent list answers", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/AgentManagementUi.res.mjs");
+    const loading = "Signed in. Loading your agents.";
+    const page = { items: [], nextCursor: null };
+    const failure = (kind, code, message) => ({ kind, code, message });
+    const answers = {
+      loaded: ({ onPage }) => onPage(page),
+      denied: ({ onError }) =>
+        onError(failure("Denied", "denied", "You do not have access to these agents.")),
+      failed: ({ onError }) =>
+        onError(failure("NetworkError", "network_error", "The agent request could not be completed.")),
+    };
+    for (const [name, answer] of Object.entries(answers)) {
+      let notifyAuth;
+      const requests = [];
+      const reading = {
+        ...createReadingServer().source,
+        subscribeAuth: (onStatus) => {
+          notifyAuth = onStatus;
+          onStatus("SignedOut");
+          return () => {};
+        },
+      };
+      const source = {
+        ...createAgentServer().source,
+        subscribeAgents: (_cursor, onPage, onError) => {
+          requests.push({ onPage, onError });
+          return () => {};
+        },
+      };
+      const root = new FakeElement("main");
+      const handle = ui.mountAgentManagement(root, source, reading);
+      const status = findAllByAttribute(root, "role", "status")[0];
+      const texts = recordTexts(status);
+      assert.equal(status.textContent, "Sign in to manage your agents.");
+
+      notifyAuth("SignedIn");
+      notifyAuth("SignedIn");
+      assert.deepEqual(texts, [loading], name);
+      answer(requests.at(-1));
+      assert.deepEqual(texts, [loading, "Signed in."], name);
+      assert.equal(/could not be loaded/.test(
+        findAllByAttribute(root, "role", "status")[1].textContent,
+      ), name !== "loaded");
+
+      // Later loads and repeated sign-in notices say nothing new.
+      findButton(root, "agent-retry").click();
+      requests.at(-1).onPage(page);
+      notifyAuth("SignedIn");
+      assert.deepEqual(texts, [loading, "Signed in."], name);
+
+      notifyAuth("SignedOut");
+      requests.at(-1).onPage(page);
+      assert.equal(status.textContent, "Sign in to manage your agents.");
+      notifyAuth("SignedIn");
+      assert.equal(status.textContent, loading);
+      notifyAuth("SignedOut");
+      requests.at(-1).onPage(page);
+      assert.equal(status.textContent, "Sign in to manage your agents.");
+      handle.destroy();
+    }
   } finally {
     restore();
   }

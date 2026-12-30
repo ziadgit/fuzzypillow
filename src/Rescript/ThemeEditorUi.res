@@ -504,6 +504,27 @@ let mountThemeEditor = (
   let currentPendingId = ref(0)
   let currentAuth: ref<WorkOsSession.authStatus> = ref(WorkOsSession.SignedOut)
 
+  // The first load ends when the draft and the history have both answered.
+  let draftAnswered = ref(false)
+  let historyAnswered = ref(false)
+  let authText = ref("")
+  // Setting the same text again could announce it again.
+  let showAuthText = (text: string) =>
+    if text != authText.contents {
+      authText := text
+      authStatus->setText(text)
+    }
+  let showSignedIn = () =>
+    showAuthText(
+      draftAnswered.contents && historyAnswered.contents
+        ? "Signed in."
+        : "Signed in. Loading the admin theme editor.",
+    )
+  let forgetFirstLoad = () => {
+    draftAnswered := false
+    historyAnswered := false
+  }
+
   let isAdminSignedIn = () =>
     switch currentAuth.contents {
     | WorkOsSession.SignedIn => true
@@ -685,6 +706,9 @@ let mountThemeEditor = (
       adminGeneration := adminGeneration.contents + 1
       invalidatePending()
       clearPrivilegedState()
+      draftAnswered := true
+      historyAnswered := true
+      showSignedIn()
     }
     renderFailure(failure)
   }
@@ -744,6 +768,8 @@ let mountThemeEditor = (
           }
           actionStatus->setText("The theme history could not be read.")
         }
+        historyAnswered := true
+        showSignedIn()
         renderActions()
       }
     }
@@ -1017,6 +1043,8 @@ let mountThemeEditor = (
         }
       | _ => ()
       }
+      draftAnswered := true
+      showSignedIn()
       renderActions()
     }
   }
@@ -1026,6 +1054,10 @@ let mountThemeEditor = (
       handleOperationFailure(failure)
     } else {
       renderFailure(failure)
+      if isAdminSignedIn() {
+        draftAnswered := true
+        showSignedIn()
+      }
     }
     actionStatus->setText("Administrator access is required to load theme drafts.")
   }
@@ -1075,21 +1107,23 @@ let mountThemeEditor = (
       adminAccessDenied := false
       stopAdminReads()
       clearPrivilegedState()
-      authStatus->setText("Sign in with email to administer the theme.")
+      forgetFirstLoad()
+      showAuthText("Sign in with email to administer the theme.")
       authButton->setText("Sign in with email")
     | WorkOsSession.SignedIn =>
-      authStatus->setText("Signed in. Loading the admin theme editor.")
+      showSignedIn()
       authButton->setText("Sign out")
       startAdminReads()
     | WorkOsSession.Working =>
       adminAccessDenied := false
-      authStatus->setText("Opening secure sign-in…")
+      showAuthText("Opening secure sign-in…")
       authButton->setText("Opening sign-in…")
     | WorkOsSession.Error =>
       adminAccessDenied := false
       stopAdminReads()
       clearPrivilegedState()
-      authStatus->setText("Sign-in could not be completed. Please try again.")
+      forgetFirstLoad()
+      showAuthText("Sign-in could not be completed. Please try again.")
       authButton->setText("Retry sign-in")
     }
   }
