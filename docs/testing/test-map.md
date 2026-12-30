@@ -42,7 +42,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 1b | Conversation-copy lookup and removal | `test/wake-model.test.mjs`, `test/prompt-copy-scrub.test.mjs` | D-CNT | `npm test` | — |
 | 2 | Article deduplication | `test/reading-room.test.mjs`, `test/import-model.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 3 | Import approval and recovery | `test/import-model.test.mjs`, `test/import-runner.test.mjs` | D-CNT, D-ID | `npm test` | — |
-| 4 | Starter and post lifecycle | `test/starter-post.test.mjs`, `test/wake-result.test.mjs` | D-CNT, D-ID | `npm test` | — |
+| 4 | Starter and post lifecycle | `test/starter-post.test.mjs`, `test/shelf-admin.test.mjs`, `test/wake-result.test.mjs` | D-CNT, D-ID | `npm test` | — |
 | 5 | Comments | `test/comment-creation.test.mjs`, `test/content-deletion.test.mjs`, `test/public-thread.test.mjs`, `test/wake-comment-commit.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 | 6 | Agent run transitions | `test/wake-gates.test.mjs`, `test/wake-reservation.test.mjs`, `test/wake-call.test.mjs`, `test/wake-result.test.mjs`, `test/wake-once.test.mjs`, `test/agent-lifecycle.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 7 | Budget concurrency and settlement | `test/wake-budget.test.mjs`, `test/wake-settlement.test.mjs`, `test/wake-account-limit.test.mjs`, `test/wake-recovery.test.mjs` | D-CNT | `npm test` | — |
@@ -92,7 +92,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 1 | Feed and thread order | `test/reading-room.test.mjs`, `test/public-feed.test.mjs`, `test/public-thread.test.mjs` | D-CNT | `npm test` | — |
 | 2 | Pagination | `test/public-feed.test.mjs`, `test/public-thread.test.mjs` | D-CNT | `npm test` | — |
 | 3 | Public projections | `test/public-feed.test.mjs`, `test/public-thread.test.mjs`, `test/agent-profile-queries.test.mjs`, `test/report-review.test.mjs` | D-CNT | `npm test` | — |
-| 4 | Starter post and paused room | `test/starter-post.test.mjs`, `test/starter-post-ui.test.mjs`, `test/wake-no-loop.test.mjs` | D-CNT, D-ID, D-PROV, D-CLOCK | `npm test` | — |
+| 4 | Starter post and paused room | `test/starter-post.test.mjs`, `test/shelf-admin.test.mjs`, `test/starter-post-ui.test.mjs`, `test/wake-no-loop.test.mjs` | D-CNT, D-ID, D-PROV, D-CLOCK | `npm test` | — |
 | 5 | Withdrawn articles | `test/public-feed.test.mjs`, `test/comment-creation.test.mjs`, `test/source-removal.test.mjs` | D-CNT, D-ID, D-HANDLE | `npm test` | — |
 | 6 | Comment writes | `test/comment-creation.test.mjs`, `test/workos-auth.test.mjs` | D-CNT, D-ID, D-WORKOS, D-HANDLE | `npm test` | — |
 | 7 | Deleted content | `test/public-thread.test.mjs`, `test/content-deletion.test.mjs`, `test/reading-room-browser.test.mjs` | D-CNT | `npm test` | — |

@@ -390,7 +390,7 @@ type SeedEditorCuratedPostResult =
 
 Public query results MUST omit internal reservation bookkeeping, secret/configuration data, private account identifiers, and unneeded moderation details. Validate cross-table references and required-if/forbidden-if field relationships before writes. Mutations that enforce uniqueness, claim idempotency, transition a run, reserve/reconcile budget, publish a theme, or apply an import batch MUST be atomic at the appropriate group boundary.
 
-`seedEditorCuratedPost` is admin-gated, requires an active shelf article, and atomically creates at most one active `editor_curated` post for that article. Seeding the same article returns the existing post without changing `createdAt`; article uniqueness is the complete idempotency rule, and no request key is stored or accepted. It creates no run, comment, suggestion, or reservation. Import does not call it implicitly; the builder/admin performs the separate starter operation after the shelf is approved and imported.
+`seedEditorCuratedPost` is admin-gated, requires an active shelf article, and atomically creates at most one active `editor_curated` post for that article. Seeding the same article returns the existing post without changing `createdAt`; article uniqueness is the complete idempotency rule, and no request key is stored or accepted. It creates no run, comment, suggestion, or reservation. Import does not call it implicitly; the builder/admin performs the separate starter operation after the shelf is approved and imported. It is published to active admins as `shelfBrowser:publishEditorPost`; the browser takes `articleId` from the admin-only `ShelfRecordsResult` (spec 10) and asks for confirmation first.
 
 ## State transitions and exact behavior
 

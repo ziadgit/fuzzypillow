@@ -13,6 +13,11 @@ import {
   SourceRemovalError,
   type ShelfRecordsQueryCtx,
 } from "./sourceRemoval";
+import {
+  seedEditorCuratedPost,
+  StarterPostError,
+  type StarterPostMutationCtx,
+} from "./starterPost";
 import { workOsIdentityResolver } from "./workosIdentity";
 
 const withTransportErrors = async <Result>(
@@ -21,7 +26,11 @@ const withTransportErrors = async <Result>(
   try {
     return await operation();
   } catch (error) {
-    if (error instanceof ImportModelError || error instanceof SourceRemovalError) {
+    if (
+      error instanceof ImportModelError ||
+      error instanceof SourceRemovalError ||
+      error instanceof StarterPostError
+    ) {
       throw new ConvexError({ code: error.code, message: error.message });
     }
     throw error;
@@ -58,6 +67,27 @@ export const shelfRecords = queryGeneric({
         ctx as unknown as ShelfRecordsQueryCtx,
         workOsIdentityResolver,
         args,
+      ),
+    ),
+});
+
+/**
+ * Publish one active record as an editor-curated post. Repeating the call
+ * returns the same post unchanged.
+ */
+export const publishEditorPost = mutationGeneric({
+  args: v.object({ articleId: v.any() }),
+  returns: v.object({
+    state: v.union(v.literal("created"), v.literal("existing")),
+    postId: v.id("posts"),
+  }),
+  handler: async (ctx, args) =>
+    withTransportErrors(() =>
+      seedEditorCuratedPost(
+        ctx as unknown as StarterPostMutationCtx,
+        workOsIdentityResolver,
+        args,
+        Date.now(),
       ),
     ),
 });

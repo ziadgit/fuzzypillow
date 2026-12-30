@@ -21,6 +21,7 @@ let hasFocus = ReportReviewUi.hasFocus
 type shelfHandle = {destroy: unit => unit}
 
 type change =
+  | Publish
   | Withdraw
   | WithdrawSource
   | Remove
@@ -63,6 +64,7 @@ let failureMessage = (failure: ShelfSource.failure): string =>
   | SignedOut => "Sign in again to change the shelf."
   | Denied => "Only administrators can change the shelf."
   | NotFound => "That article could not be found. Nothing was changed."
+  | NotOnShelf => "That article is no longer on the shelf, so nothing was published."
   | TooManyRecords => "That source has too many articles to withdraw at once. Nothing was changed."
   | NetworkError => "We could not confirm that the change was saved. It is safe to try again."
   | CursorInvalid | Unknown => "The change could not be saved. Please try again."
@@ -141,9 +143,21 @@ let mountShelf = (
   let run = async (change: change, row: row, reason: string): bool => {
     let started = generation.contents
     setBusy(true)
-    outcome->setText(change == Remove ? "Removing the article…" : "Saving the change…")
+    outcome->setText(
+      switch change {
+      | Publish => "Publishing the post…"
+      | Remove => "Removing the article…"
+      | Withdraw | WithdrawSource => "Saving the change…"
+      },
+    )
     let {articleId, sourceName} = row.record
     let message = switch change {
+    | Publish =>
+      switch await source.publishEditorPost(articleId) {
+      | Ok({state: "existing"}) => "That article already has an Editor-curated post. Nothing was changed."
+      | Ok(_) => "The article was published in the Feed as an Editor-curated post."
+      | Error(failure) => failureMessage(failure)
+      }
     | Withdraw =>
       switch await source.withdraw({articleId, reason}) {
       | Ok({state: "existing"}) => "That article had already been withdrawn."
@@ -258,13 +272,21 @@ let mountShelf = (
       question->setText(prompt)
       confirm->setText(confirmLabel)
       reason->setValue("source_request")
-      setHidden(reasonField, change == Remove)
+      setHidden(reasonField, change == Remove || change == Publish)
       setHidden(choices, true)
       setHidden(confirmation, false)
       // Start on the safe choice so a repeated key press changes nothing.
       focus(cancel)
     }
 
+    let publish = addButton(choices, "Publish as Editor-curated post…", "shelf-publish", trigger =>
+      ask(
+        Publish,
+        trigger,
+        ~prompt="Publish this article in the Feed as an Editor-curated post? Everyone will see it.",
+        ~confirmLabel="Yes, publish post",
+      )
+    )
     let withdraw = addButton(choices, "Withdraw article…", "shelf-withdraw", trigger =>
       ask(
         Withdraw,
@@ -302,6 +324,7 @@ let mountShelf = (
       link->setText(next.title)
       state->setText(stateText(next.state))
       [
+        (publish, next.state == "active"),
         (withdraw, next.state == "active"),
         (withdrawSource, next.state == "active"),
         (removeButton, next.state == "active" || next.state == "withdrawn"),

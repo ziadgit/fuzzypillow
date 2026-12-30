@@ -17,6 +17,10 @@ type listArgs = {cursor?: string}
 type withdrawArgs = {articleId: string, reason: string}
 type withdrawSourceArgs = {sourceName: string, reason: string}
 type removeArgs = {articleId: string}
+type publishArgs = {articleId: string}
+
+/** `existing` is a confirmed no-op: the earlier post stands. */
+type publishResult = {state: string, postId: string}
 
 /** `existing` is a confirmed no-op: an earlier withdrawal stands. */
 type withdrawResult = {state: string}
@@ -34,12 +38,14 @@ type failure =
   | Denied
   | CursorInvalid
   | NotFound
+  | NotOnShelf
   | TooManyRecords
   | NetworkError
   | Unknown
 
 type shelfSource = {
   subscribeRecords: (option<string>, shelfPage => unit, failure => unit) => unsubscribe,
+  publishEditorPost: string => promise<result<publishResult, failure>>,
   withdraw: withdrawArgs => promise<result<withdrawResult, failure>>,
   withdrawSource: withdrawSourceArgs => promise<result<withdrawSourceResult, failure>>,
   removeForSource: string => promise<result<removalResult, failure>>,
@@ -61,6 +67,12 @@ external makeFunctionReference: string => functionReference = "makeFunctionRefer
   (shelfPage => unit),
   (convexError => unit),
 ) => unsubscribe = "onUpdate"
+
+@send external convexPublish: (
+  convexClient,
+  functionReference,
+  publishArgs,
+) => promise<publishResult> = "mutation"
 
 @send external convexWithdraw: (
   convexClient,
@@ -85,6 +97,7 @@ let failureFromConvexError = (error: convexError): failure =>
   | Some({code: "denied"}) => Denied
   | Some({code: "cursor_invalid"}) => CursorInvalid
   | Some({code: "article_not_found" | "invalid_article_id"}) => NotFound
+  | Some({code: "article_not_available"}) => NotOnShelf
   | Some({code: "withdraw_scan_exceeded"}) => TooManyRecords
   | Some(_) => Unknown
   | None => NetworkError
@@ -97,6 +110,7 @@ let failureCode = (failure: failure): string =>
   | Denied => "denied"
   | CursorInvalid => "cursor_invalid"
   | NotFound => "article_not_found"
+  | NotOnShelf => "article_not_available"
   | TooManyRecords => "withdraw_scan_exceeded"
   | NetworkError => "network_error"
   | Unknown => "unknown"
@@ -144,6 +158,7 @@ let makeConvexShelfSource = (
   ~subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,
 ): shelfSource => {
   let recordsReference = makeFunctionReference("shelfBrowser:shelfRecords")
+  let publishReference = makeFunctionReference("shelfBrowser:publishEditorPost")
   let withdrawReference = makeFunctionReference("shelfBrowser:withdraw")
   let withdrawSourceReference = makeFunctionReference("shelfBrowser:withdrawSource")
   let removeReference = makeFunctionReference("shelfBrowser:removeForSource")
@@ -160,6 +175,8 @@ let makeConvexShelfSource = (
         onPage,
         onError,
       ),
+    publishEditorPost: articleId =>
+      settle(convexPublish(client, publishReference, {articleId: articleId})),
     withdraw: args => settle(convexWithdraw(client, withdrawReference, args)),
     withdrawSource: args => settle(convexWithdrawSource(client, withdrawSourceReference, args)),
     removeForSource: articleId => {

@@ -128,7 +128,7 @@ A production key is refused with `production_not_authorized` unless `docs/releas
 
 `convex/starterPost.ts` owns the admin-gated `seedEditorCuratedPost` boundary. It accepts only `articleId`, requires the selected candidate to remain on the active shelf, and derives the creator and `Editor-curated` label from the server-resolved admin identity. The active article is the complete idempotency key: a repeated article returns the existing active post without changing either timestamp, while an article whose starter was deleted can be seeded afresh. The boundary has no request-key field and writes no run, comment, suggestion, usage account, or reservation. Import remains separate and never calls the seed.
 
-`scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. No live transport is included because `G-AUTH`/FP-008 must first choose how a real administrator reaches the Convex boundary. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The live Feed and Library surfaces are implemented in FP-014b; the live thread and authenticated comment surfaces are implemented in FP-016c.
+`scripts/starter-runner.mjs` is the local operator invocation. It sends one `articleId` to an injected driver and validates the server's `created`/`existing` result. It has no live transport; on a real deployment an admin publishes the post in the app, as described under “Shelf records”. The ReScript `EditorCuratedPost` renderer presents the starter as `Editor-curated`, keeps its source link and attribution, and treats all imported text as plain text. The live Feed and Library surfaces are implemented in FP-014b; the live thread and authenticated comment surfaces are implemented in FP-016c.
 
 ## Live public Feed and Library
 
@@ -187,6 +187,10 @@ An active admin also gets “Delete this post for everyone (admin)” and “Del
 `src/Rescript/ReportReviewUi.res` renders that queue. Every decision needs a one-line note of at most 500 characters, and deleting the target or requiring a new agent name also needs a second confirmation that starts on the safe choice. Each report keeps one mounted row, so live frames leave an unsent note, an open confirmation, and focus alone; when a focused report leaves the queue, focus moves to the next one. Sign-out or lost admin access removes every row and note, and a result that arrives afterwards is ignored. The queue does not say whether an agent wrote the reported content, so a rename the server refuses is explained and the report stays open.
 
 “Open reported post” and “Open reported comment” show the content in its live thread, read by post id through the public thread query, so the post need not be in the loaded Feed. The thread marks a reported comment once its page is loaded and otherwise says how to find it. “Back to reports” returns to the same report with its note and focus kept. The mark exists only in that admin's page: sign-out or lost admin access removes it and turns the way back into “Back to feed”.
+
+## Shelf records
+
+`publishEditorPost` in `convex/shelfBrowser.ts` lets an active admin publish one active shelf article in the Feed as an `Editor-curated` post, through “Publish as Editor-curated post…” in the “Shelf records (admin)” section. It asks for confirmation. Repeating it returns the same post with its date unchanged, so it is safe after a lost answer. A withdrawn or unknown article is refused, and nothing is written.
 
 ## Shelf withdrawal and source removal
 

@@ -31,7 +31,7 @@ const admin = "user_01recordedadmin";
 const revokedAdmin = "user_01recordedrevoked";
 const closedAdmin = "user_01recordedclosed";
 const reader = "user_01recordedreader";
-const mutations = ["withdraw", "withdrawSource", "removeForSource"];
+const mutations = ["publishEditorPost", "withdraw", "withdrawSource", "removeForSource"];
 
 /** Like a browser, a detached or hidden element can neither take nor keep focus. */
 class FakeElement {
@@ -364,6 +364,7 @@ afterEach(() => {
 test("publishes only the closed shelf surface", () => {
   const fields = {
     shelfRecords: ["cursor"],
+    publishEditorPost: ["articleId"],
     withdraw: ["articleId", "reason"],
     withdrawSource: ["reason", "sourceName"],
     removeForSource: ["articleId"],
@@ -389,6 +390,9 @@ test("authorizes each WorkOS principal before validating or writing", async () =
   const requests = [
     ["shelfRecords", {}],
     ["shelfRecords", { cursor: 7 }],
+    ["publishEditorPost", { articleId: ids.second }],
+    ["publishEditorPost", { articleId: "missing" }],
+    ["publishEditorPost", { articleId: 7 }],
     ["withdraw", { articleId: ids.first, reason: "editorial" }],
     ["withdraw", { articleId: 7, reason: 7 }],
     ["withdrawSource", { sourceName: "Synthetic Source", reason: "editorial" }],
@@ -412,6 +416,8 @@ test("authorizes each WorkOS principal before validating or writing", async () =
   for (const [name, args, code] of [
     ["shelfRecords", { cursor: 7 }, "cursor_invalid"],
     ["shelfRecords", { cursor: "shelf-v1:0000000000000001:missing" }, "cursor_invalid"],
+    ["publishEditorPost", { articleId: 7 }, "invalid_article_id"],
+    ["publishEditorPost", { articleId: "missing" }, "invalid_article_id"],
     ["withdraw", { articleId: "missing", reason: "editorial" }, "invalid_article_id"],
     ["withdraw", { articleId: ids.first, reason: "other" }, "invalid_withdrawal_reason"],
     ["withdrawSource", { sourceName: " ", reason: "editorial" }, "invalid_source_name"],
@@ -505,6 +511,7 @@ test("asks before every change, starts on the safe choice, and can be cancelled"
   const before = await snapshot(t);
   const client = await open(t, admin);
   for (const [role, question, hasReason] of [
+    ["shelf-publish", /in the Feed as an Editor-curated post\?/, false],
     ["shelf-withdraw", /Withdraw this article/, true],
     ["shelf-withdraw-source", /every article from Synthetic Source/, true],
     ["shelf-remove", /all its posts.*cannot be undone/, false],
@@ -584,6 +591,115 @@ test("withdraws one record, then the rest of its source, and keeps the posts", a
   );
 });
 
+test("publishes editor-curated posts that a second reader sees live", async () => {
+  const { t, ids } = await setup({ posts: 0 });
+  const visitor = await open(t, null);
+  const visitorDocument = globalThis.document;
+  const client = await open(t, admin);
+  const before = await snapshot(t);
+  client.press(ids.first, "shelf-publish");
+  client.press(ids.first, "shelf-confirm");
+  // A second press while the request runs sends nothing.
+  client.press(ids.first, "shelf-confirm");
+  assert.equal(client.outcome(), "Publishing the post…");
+  await settle();
+  assert.deepEqual(client.calls, [
+    { name: "shelfBrowser:publishEditorPost", args: { articleId: ids.first } },
+  ]);
+  assert.match(client.outcome(), /published in the Feed as an Editor-curated post/);
+  assert.equal(client.document.activeElement.id, `shelf-row-${ids.first}`);
+  const after = await snapshot(t);
+  assert.equal(after.posts.length, 1);
+  assert.equal(after.posts[0].createdBySubjectId, admin);
+  assert.deepEqual({ ...after, posts: [] }, before);
+
+  // Let the clock pass the first post's timestamp.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  client.press(ids.first, "shelf-publish");
+  client.press(ids.first, "shelf-confirm");
+  await settle();
+  assert.match(client.outcome(), /already has an Editor-curated post/);
+  assert.deepEqual(await snapshot(t), after);
+  assert.deepEqual(
+    await call(as(t, admin), "publishEditorPost", { articleId: ids.first }),
+    { state: "existing", postId: after.posts[0]._id },
+  );
+
+  client.press(ids.other, "shelf-publish");
+  client.press(ids.other, "shelf-confirm");
+  await settle();
+  globalThis.document = visitorDocument;
+  await visitor.sync();
+  for (const observer of [client, visitor]) {
+    const items = observer.handle.getFeedItems();
+    assert.deepEqual(
+      items.map((item) => [item.article.title, item.label]),
+      [
+        ["Article title 3", "Editor-curated"],
+        ["Article title 1", "Editor-curated"],
+      ],
+    );
+    assert.ok(items[0].createdAt > items[1].createdAt);
+    assert.ok(!JSON.stringify(items).includes(admin));
+    assert.ok(!JSON.stringify(items).includes(ids.first));
+  }
+});
+
+test("refuses to publish a record that left the shelf", async () => {
+  const { t, ids } = await setup({ posts: 0 });
+  const client = await open(t, admin);
+  client.press(ids.first, "shelf-publish");
+  await call(as(t, admin), "withdraw", { articleId: ids.first, reason: "editorial" });
+  const before = await snapshot(t);
+  client.press(ids.first, "shelf-confirm");
+  await settle();
+  assert.match(client.outcome(), /no longer on the shelf, so nothing was published/);
+  assert.deepEqual(await snapshot(t), before);
+  await client.sync();
+  assert.equal(client.control(ids.first, "shelf-publish").isVisible, false);
+});
+
+test("a lost publish answer is safe to repeat and creates one post", async () => {
+  const { t, ids } = await setup({ posts: 0 });
+  const client = await open(t, admin);
+  client.respond = async (forward) => {
+    await forward();
+    throw new Error("connection lost");
+  };
+  client.press(ids.first, "shelf-publish");
+  client.press(ids.first, "shelf-confirm");
+  await settle();
+  assert.match(client.outcome(), /could not confirm.*safe to try again/);
+  client.respond = (forward) => forward();
+  client.press(ids.first, "shelf-publish");
+  client.press(ids.first, "shelf-confirm");
+  await settle();
+  assert.match(client.outcome(), /already has an Editor-curated post/);
+  assert.equal((await snapshot(t)).posts.length, 1);
+});
+
+test("ignores a publish answer that arrives after sign-out or lost access", async () => {
+  for (const end of ["sign-out", "revocation"]) {
+    const { t, ids } = await setup({ posts: 0 });
+    const client = await open(t, admin);
+    let answer;
+    client.respond = () => new Promise((resolve) => (answer = resolve));
+    client.press(ids.first, "shelf-publish");
+    client.press(ids.first, "shelf-confirm");
+    if (end === "sign-out") {
+      client.setAuth("SignedOut");
+    } else {
+      await revoke(t);
+      await client.sync();
+    }
+    assert.equal(client.all("shelf-publish").length, 0, end);
+    answer({ state: "created", postId: "late" });
+    await settle();
+    assert.equal(client.outcome(), "", end);
+    assert.equal(client.all("shelf-row").length, 0, end);
+  }
+});
+
 test("repeats a removal until every post is gone", async () => {
   const { t, ids } = await setup({ posts: importLimits.MAX_WITHDRAW_SCAN + 2 });
   const client = await open(t, admin);
@@ -600,6 +716,7 @@ test("repeats a removal until every post is gone", async () => {
   assert.match(client.outcome(), /^Removal finished\. 502 posts removed now\./);
   assert.equal(client.handle.getFeedItems().length, 0);
   for (const role of [
+    "shelf-publish",
     "shelf-withdraw",
     "shelf-withdraw-source",
     "shelf-remove",

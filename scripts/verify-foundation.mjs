@@ -176,6 +176,7 @@ assert(
 assert(
   browserBundle.includes("shelfBrowser:shelfRecords") &&
     browserBundle.includes("shelfBrowser:removeForSource") &&
+    browserBundle.includes("shelfBrowser:publishEditorPost") &&
     !browserBundle.includes("withdrawalReason") &&
     !browserBundle.includes("sourceRemoval"),
   "the shipped browser artifact must contain the real shelf transport and no stored withdrawal field",
