@@ -108,7 +108,12 @@ let mountThreadView = (
   comments->setAttribute("aria-label", "Thread comments")
   let more = makeChild("button", "Load more comments")
   more->setAttribute("type", "button")
-  setHidden(more, true)
+  more->setAttribute("data-role", "thread-load-more")
+  let moreButton = LoadMoreButton.make(
+    more,
+    ~heading,
+    ~itemElementId=ThreadDeletionUi.commentRowId,
+  )
 
   let selectedPostId: ref<option<string>> = ref(None)
   let selectedPost: ref<option<ReadingRoomDomain.feedItem>> = ref(None)
@@ -191,6 +196,11 @@ let mountThreadView = (
   let pendingRequestKey: ref<option<string>> = ref(None)
   let submitting = ref(false)
   let currentAuth: ref<WorkOsSession.authStatus> = ref(WorkOsSession.SignedOut)
+
+  let commentIds = () =>
+    pager.contents->Option.mapOr([], current =>
+      current.items()->Array.map(comment => comment.commentId)
+    )
 
   let origin = ref(FromFeed)
   let reportText = ref("")
@@ -492,7 +502,11 @@ let mountThreadView = (
     | Some(current) => current.canLoadMore()
     | None => false
     }
-    setHidden(more, !canLoadMore || isUnavailable())
+    moreButton.show(
+      ~ids=commentIds(),
+      ~available=canLoadMore && !isUnavailable(),
+      ~pending=pager.contents->Option.mapOr(false, current => current.isPending()),
+    )
     renderReportStatus()
     syncForm()
     watchOwnContent()
@@ -608,8 +622,10 @@ let mountThreadView = (
   )
   more->addEventListener("click", _ =>
     switch pager.contents {
-    | Some(current) => current.loadMore()
-    | None => ()
+    | Some(current) if current.canLoadMore() =>
+      moreButton.requested(commentIds())
+      current.loadMore()
+    | _ => ()
     }
   )
   authButton->addEventListener("click", _ =>
@@ -650,6 +666,7 @@ let mountThreadView = (
       textarea->setValue("")
     }
     formStatus->setText("")
+    moreButton.reset()
     pager :=
       Some(
         ReadingRoomDomain.makePager(

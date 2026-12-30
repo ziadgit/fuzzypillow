@@ -196,7 +196,12 @@ let mountReadingRoom = (
   feedList->setAttribute("aria-label", "Chronological feed")
   let feedMore = makeChild("button", "Load more posts")
   feedMore->setAttribute("type", "button")
-  setHidden(feedMore, true)
+  feedMore->setAttribute("data-role", "feed-load-more")
+  let feedMoreButton = LoadMoreButton.make(
+    feedMore,
+    ~heading=feedHeading,
+    ~itemElementId=postId => `post-link-${postId}`,
+  )
   feedSection->appendChild(feedHeading)
   feedSection->appendChild(feedStatus)
   feedSection->appendChild(feedError)
@@ -536,7 +541,11 @@ let mountReadingRoom = (
     | Some(pager) => pager.canLoadMore()
     | None => false
     }
-    setHidden(feedMore, !canLoadMore)
+    feedMoreButton.show(
+      ~ids=feedItems->Array.map(item => item.postId),
+      ~available=canLoadMore,
+      ~pending=feedPager.contents->Option.mapOr(false, pager => pager.isPending()),
+    )
 
     let libraryItems = switch libraryPager.contents {
     | Some(pager) => pager.items()
@@ -625,8 +634,10 @@ let mountReadingRoom = (
 
   feedMore->addEventListener("click", _ =>
     switch feedPager.contents {
-    | Some(pager) => pager.loadMore()
-    | None => ()
+    | Some(pager) if pager.canLoadMore() =>
+      feedMoreButton.requested(pager.items()->Array.map(item => item.postId))
+      pager.loadMore()
+    | _ => ()
     }
   )
   retry->addEventListener("click", _ => {

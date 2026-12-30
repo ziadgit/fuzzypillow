@@ -921,3 +921,182 @@ test("adapts the installed Convex live client without network access or undefine
     meteredRequests: 0,
   });
 });
+
+/** As in a browser, an element that is detached or hidden cannot keep focus. */
+const trackFocus = (root) => {
+  const body = { tagName: "body", id: "" };
+  const isShown = (element, target) =>
+    element.attributes.hidden === undefined &&
+    (element === target || element.children.some((child) => isShown(child, target)));
+  let focused = null;
+  Object.defineProperty(globalThis.document, "activeElement", {
+    get: () => {
+      if (focused !== null && !isShown(root, focused)) focused = null;
+      return focused ?? body;
+    },
+    set: (element) => {
+      focused = element;
+    },
+  });
+};
+
+const pagedSurfaces = [
+  {
+    name: "Load more posts",
+    headingId: "feed-heading",
+    listLabel: "Chronological feed",
+    open: () => {},
+    item: (id) => feedItem(id, `Post ${id}`),
+    focusId: (id) => `post-link-post-${id}`,
+    publish: (server, cursor, result) => server.publishFeed(cursor, result),
+    fail: (server, cursor) => server.publishFeedError(cursor, "query_error"),
+    requests: (server) => server.feedSubscribers,
+    key: (cursor) => cursor,
+  },
+  {
+    name: "Load more comments",
+    headingId: "thread-heading",
+    listLabel: "Thread comments",
+    open: (server, root) => {
+      server.publishFeed(undefined, page([feedItem("1", "A threaded note")]));
+      findByText(root, "Open thread").click();
+    },
+    item: (id) => humanComment(id, `Remark ${id}`),
+    focusId: (id) => `comment-comment-${id}`,
+    publish: (server, cursor, result) => server.publishThread("post-1", cursor, result),
+    fail: (server, cursor) => server.publishThreadError("post-1", cursor, "query_error"),
+    requests: (server) => server.threadSubscribers,
+    key: (cursor) => `post-1:${cursor}`,
+  },
+];
+
+for (const surface of pagedSurfaces) {
+  const withFirstPage = async (run) => {
+    const restore = installDom();
+    try {
+      const server = createServer();
+      const { root } = await mount(server.source());
+      trackFocus(root);
+      surface.open(server, root);
+      const publish = (cursor, ids, next) =>
+        surface.publish(server, cursor, page(ids.map(surface.item), next));
+      const more = findByText(root, surface.name);
+      publish(undefined, ["1", "2"], "cursor-1");
+      await run({
+        server,
+        root,
+        more,
+        publish,
+        press: () => {
+          more.focus();
+          more.click();
+        },
+        focused: () => globalThis.document.activeElement,
+        requestCount: (cursor) =>
+          (surface.requests(server).get(surface.key(cursor)) ?? []).length,
+        rowCount: () =>
+          findAll(
+            root,
+            (element) => element.attributes["aria-label"] === surface.listLabel,
+          )[0].children.length,
+      });
+    } finally {
+      restore();
+    }
+  };
+
+  test(`${surface.name}: keeps focus while loading, then moves it to the first new item`, async () => {
+    await withFirstPage(({ more, publish, press, focused, requestCount, rowCount }) => {
+      assert.equal(more.attributes["aria-disabled"], "false");
+      press();
+      assert.equal(focused(), more, "the button keeps focus while the page loads");
+      assert.equal(more.attributes["aria-disabled"], "true");
+      more.click();
+      more.click();
+      assert.equal(requestCount("cursor-1"), 1);
+
+      publish("cursor-1", ["3", "4"], "cursor-2");
+      assert.equal(focused(), more, "the button stays while another page is available");
+      assert.equal(more.attributes["aria-disabled"], "false");
+      assert.equal(requestCount("cursor-2"), 0, "a repeated press asked for nothing more");
+
+      press();
+      publish("cursor-2", ["5", "6"]);
+      assert.equal(more.attributes.hidden, "");
+      assert.equal(focused().id, surface.focusId("5"));
+      assert.equal(rowCount(), 6);
+
+      publish("cursor-2", ["5", "6", "7"]);
+      assert.equal(focused().id, surface.focusId("5"), "a live frame keeps the new place");
+    });
+  });
+
+  test(`${surface.name}: a live change while loading does not change which item is new`, async () => {
+    await withFirstPage(({ more, publish, press, focused, rowCount }) => {
+      press();
+      publish(undefined, ["9", "1"], "cursor-9");
+      assert.equal(focused(), more);
+      publish("cursor-9", ["2", "3"]);
+      assert.equal(more.attributes.hidden, "");
+      assert.equal(focused().id, surface.focusId("3"));
+      assert.equal(rowCount(), 4);
+    });
+  });
+
+  test(`${surface.name}: an empty last page or a failure moves focus to the heading`, async () => {
+    await withFirstPage(({ more, publish, press, focused }) => {
+      press();
+      publish("cursor-1", [], "cursor-2");
+      assert.equal(focused(), more);
+      press();
+      publish("cursor-2", []);
+      assert.equal(more.attributes.hidden, "");
+      assert.equal(focused().id, surface.headingId);
+    });
+    await withFirstPage(({ server, more, press, focused }) => {
+      press();
+      surface.fail(server, "cursor-1");
+      assert.equal(more.attributes.hidden, "");
+      assert.equal(focused().id, surface.headingId);
+    });
+  });
+
+  test(`${surface.name}: never moves focus that is elsewhere`, async () => {
+    for (const finish of [
+      ({ publish }) => publish("cursor-1", ["3"]),
+      ({ publish }) => publish("cursor-1", []),
+      ({ server }) => surface.fail(server, "cursor-1"),
+    ]) {
+      await withFirstPage((view) => {
+        view.press();
+        const elsewhere = globalThis.document.getElementById(surface.focusId("1"));
+        elsewhere.focus();
+        finish(view);
+        assert.equal(view.more.attributes.hidden, "");
+        assert.equal(view.focused().id, surface.focusId("1"));
+      });
+    }
+  });
+}
+
+test("a thread opened after another does not show the last thread's load-more button", async () => {
+  const restore = installDom();
+  try {
+    const server = createServer();
+    const { root } = await mount(server.source());
+    trackFocus(root);
+    server.publishFeed(undefined, page([feedItem("1", "First"), feedItem("2", "Second")]));
+    const openThread = (id) =>
+      globalThis.document.getElementById(`thread-button-post-${id}`).click();
+    openThread("1");
+    server.publishThread("post-1", undefined, page([humanComment("1", "Remark")], "cursor-1"));
+    const more = findByText(root, "Load more comments");
+    assert.equal(more.attributes.hidden, undefined);
+    findByText(root, "Back to feed").click();
+    openThread("2");
+    assert.equal(more.attributes.hidden, "");
+    assert.equal(globalThis.document.activeElement.id, "thread-heading");
+  } finally {
+    restore();
+  }
+});

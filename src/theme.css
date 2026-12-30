@@ -68,7 +68,9 @@
 [data-role^="suggestion-"][aria-disabled="true"],
 [data-role^="deletion-"][aria-disabled="true"],
 [data-role^="rename-hold-"][aria-disabled="true"],
-[data-role^="mute-"][aria-disabled="true"] {
+[data-role^="mute-"][aria-disabled="true"],
+[data-role="feed-load-more"][aria-disabled="true"],
+[data-role="thread-load-more"][aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.55;
 }
