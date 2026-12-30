@@ -293,6 +293,16 @@ export const loadInputs = async () => {
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // `--next` prints the next eligible story's id, or exits non-zero when no
+  // story can be worked on. The build runner uses it to avoid paying for a
+  // model call that would only report that there is nothing to do.
+  if (process.argv[2] === "--next") {
+    const { stories } = parseBacklog((await loadInputs()).backlog);
+    const eligible = eligibleStories(stories);
+    if (eligible.length === 0) process.exit(1);
+    console.log(eligible[0].id);
+    process.exit(0);
+  }
   try {
     const packet = buildPacket({ ...(await loadInputs()), storyId: process.argv[2] });
     await mkdir(path.join(root, path.dirname(outputPath)), { recursive: true });

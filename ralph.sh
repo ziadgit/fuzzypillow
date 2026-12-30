@@ -133,6 +133,17 @@ while [[ "$MAX_ITERATIONS" == 0 ]] || (( ITER < MAX_ITERATIONS )); do
   else
     BACKLOG_HASH_BEFORE="$(shasum -a 256 "$FIX_PLAN" | awk '{print $1}')"
     CHECKED_STORIES_BEFORE="$(grep -cE '^- \[x\] ' "$FIX_PLAN" || true)"
+    # A story that is blocked or waiting on a dependency is not work, and
+    # finding that out costs a whole model call. Ask locally first.
+    if ! NEXT_STORY="$(node scripts/story-packet.mjs --next 2>/dev/null)"; then
+      echo "No eligible story is waiting in $FIX_PLAN; stopping without a model call." >&2
+      exit 3
+    fi
+    if [[ -z "$NEXT_STORY" ]]; then
+      echo "No eligible story is waiting in $FIX_PLAN; stopping without a model call." >&2
+      exit 3
+    fi
+    echo "Next story: $NEXT_STORY"
   fi
 
   if ! PROMPT_CONTENT="$(cat "$PROMPT_FILE")"; then
