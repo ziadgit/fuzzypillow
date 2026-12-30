@@ -9,6 +9,13 @@
   color: var(--b-accent);
 }
 
+[data-fuzzypillow-theme] h1,
+[data-fuzzypillow-theme] #feed-heading,
+[data-fuzzypillow-theme] [aria-labelledby="feed-heading"] h3,
+[data-fuzzypillow-theme] #library-heading {
+  font-family: var(--b-font-heading);
+}
+
 [data-fuzzypillow-theme] :focus-visible {
   outline: 2px solid var(--b-focus);
   outline-offset: 2px;

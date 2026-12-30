@@ -907,3 +907,161 @@ test("keeps keyboard focus through saving, publishing, discarding, and reverting
     restore();
   }
 });
+
+const fontRules = (css) =>
+  [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(
+    ([, selectors, body]) => {
+      const font = body.match(/font-family:\s*([^;]+);/)?.[1];
+      if (font === undefined) return [];
+      return selectors.split(",").map((selector) => ({ selector: selector.trim(), font }));
+    },
+  );
+
+const matchesCompound = (element, compound) => {
+  const parts = compound.match(/^[a-z][a-z0-9]*|#[\w-]+|\.[\w-]+|\[[\w-]+(?:="[^"]*")?\]/g) ?? [];
+  assert.equal(parts.join(""), compound, `unsupported selector: ${compound}`);
+  return parts.every((part) => {
+    if (part.startsWith("#")) return element.attributes.id === part.slice(1);
+    if (part.startsWith(".")) {
+      return (element.attributes.class ?? "").split(" ").includes(part.slice(1));
+    }
+    if (part.startsWith("[")) {
+      const [, name, value] = part.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
+      return value === undefined
+        ? element.attributes[name] !== undefined
+        : element.attributes[name] === value;
+    }
+    return element.tagName === part;
+  });
+};
+
+const matchesSelector = (path, selector) => {
+  const compounds = selector.split(/\s+/);
+  if (!matchesCompound(path.at(-1), compounds.pop())) return false;
+  let index = path.length - 2;
+  while (compounds.length > 0) {
+    while (index >= 0 && !matchesCompound(path[index], compounds.at(-1))) index -= 1;
+    if (index < 0) return false;
+    compounds.pop();
+    index -= 1;
+  }
+  return true;
+};
+
+const pathTo = (element, target) => {
+  if (element === target) return [element];
+  for (const child of element.children) {
+    const path = pathTo(child, target);
+    if (path !== null) return [element, ...path];
+  }
+  return null;
+};
+
+/** The font an element shows: its own rule or the nearest ancestor's, with variables resolved. */
+const shownFont = (rules, root, target) => {
+  const path = pathTo(root, target);
+  for (let end = path.length; end > 0; end -= 1) {
+    const fonts = new Set(
+      rules
+        .filter(({ selector }) => matchesSelector(path.slice(0, end), selector))
+        .map(({ font }) => font),
+    );
+    if (fonts.size === 0) continue;
+    assert.equal(fonts.size, 1, "an element must not have competing font rules");
+    const variable = [...fonts][0].match(/^var\((--[\w-]+)\)$/)[1];
+    return path
+      .slice(0, end)
+      .findLast((element) => element.properties[variable] !== undefined).properties[variable];
+  }
+  return undefined;
+};
+
+test("shows the published heading font on the main headings in both clients, as the preview does", async () => {
+  const restore = installDom();
+  try {
+    const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
+    const rules = fontRules(
+      await readFile(new URL("../src/theme.css", import.meta.url), "utf8"),
+    );
+    const themed = (heading) => {
+      const tokens = preset();
+      tokens.typography.heading = heading;
+      return tokens;
+    };
+    const reading = createReadingServer();
+    const source = () => ({
+      ...reading.source(),
+      subscribeFeed: (_cursor, onPage) => {
+        onPage({
+          items: [
+            {
+              postId: "post-1",
+              label: "Editor",
+              kind: "editor_curated",
+              article: {
+                articlePublicId: "article-1",
+                title: "Sample article",
+                domain: "sample.invalid",
+                sourceUrl: "https://sample.invalid/article",
+                sourceName: "Sample Notes",
+              },
+              createdAt: 1,
+            },
+          ],
+          nextCursor: null,
+        });
+        return () => {};
+      },
+    });
+    const admin = createAdminServer({
+      draftFrame: {
+        state: "saved",
+        draftTokens: themed("serif"),
+        draftUpdatedAt: 1,
+        draftUpdatedByHandle: "reader_fixture",
+      },
+    });
+    const roots = [new FakeElement("main"), new FakeElement("main")];
+    const handles = [
+      ui.mountReadingRoom(roots[0], source(), admin.source),
+      ui.mountReadingRoom(roots[1], source()),
+    ];
+    await flushPromises();
+
+    const preview = findByAttribute(roots[0], "data-theme-preview", "true");
+    const previewFonts = findAll(preview, ({ tagName }) => /^h\d$/.test(tagName)).map(
+      (heading) => shownFont(rules, roots[0], heading),
+    );
+    assert.equal(previewFonts.length, 3);
+
+    const headingFonts = (root) => {
+      const feed = findByAttribute(root, "aria-labelledby", "feed-heading");
+      return [
+        findAll(root, ({ tagName }) => tagName === "h1")[0],
+        findById(root, "feed-heading"),
+        findAll(feed, ({ tagName }) => tagName === "h3")[0],
+        findById(root, "library-heading"),
+      ].map((heading) => shownFont(rules, root, heading));
+    };
+    const serif = 'Georgia, "Iowan Old Style", serif';
+    const mono = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
+    assert.deepEqual(new Set(previewFonts), new Set([serif]));
+    // The last frame is a revert to the first version.
+    for (const [index, [heading, font]] of [["serif", serif], ["mono", mono], ["serif", serif]].entries()) {
+      reading.publishTheme({
+        state: "published",
+        versionNumber: index + 1,
+        tokens: themed(heading),
+        publishedAt: index + 1,
+      });
+      for (const root of roots) {
+        assert.deepEqual(headingFonts(root), [font, font, font, font]);
+        const tagline = findByText(root, "A slow reading room for the small web.");
+        assert.equal(shownFont(rules, root, tagline), "system-ui, sans-serif");
+      }
+    }
+    for (const handle of handles) handle.destroy();
+  } finally {
+    restore();
+  }
+});
