@@ -1,4 +1,5 @@
-// The import runner's driver for a real Convex deployment. It deploys nothing.
+// The import runner's driver for a real Convex deployment or the local rehearsal
+// backend. It deploys nothing.
 //
 // It must not import import-runner.mjs: the runner is still awaiting this module
 // when it loads it, so that import would never resolve.
@@ -14,12 +15,18 @@ export const authorizationPath = "docs/release/import-authorization.json";
 
 const deploymentName = /^[a-z]+-[a-z]+-\d+$/;
 const deployKey = /^(dev|prod):([a-z]+-[a-z]+-\d+)\|\S+$/;
+// The key `CONVEX_AGENT_MODE=anonymous npx convex dev` makes for its own backend.
+const localKey = /^anonymous-agent\|\S+$/;
+const localTarget = /^http:\/\/127\.0\.0\.1:([1-9]\d{0,4})$/;
 const workOsUserId = /^user_[A-Za-z0-9_-]+$/;
 const workOsIssuer = "https://api.workos.com/";
 
 const refuse = (code) => {
   throw Object.assign(new Error(code), { code });
 };
+
+/** Only the literal loopback address, because a name could resolve elsewhere. */
+const isLocalTarget = (target) => Number(localTarget.exec(target)?.[1] ?? Infinity) <= 65535;
 
 const readOptions = (args) => {
   const options = {};
@@ -66,11 +73,14 @@ export const createDriver = async ({
 } = {}) => {
   const { target, admin } = readOptions(args);
   if (target === undefined) refuse("target_missing");
-  if (!deploymentName.test(target)) refuse("target_invalid");
+  const local = isLocalTarget(target);
+  if (!local && !deploymentName.test(target)) refuse("target_invalid");
   if (!workOsUserId.test(admin ?? "")) refuse("admin_invalid");
   if (!key) refuse("deploy_key_missing");
-  const [, kind, keyDeployment] = deployKey.exec(key) ?? refuse("deploy_key_unsupported");
-  if (keyDeployment !== target) refuse("target_mismatch");
+  const hasLocalKey = localKey.test(key);
+  const [, kind, keyDeployment] =
+    deployKey.exec(key) ?? (hasLocalKey ? [] : refuse("deploy_key_unsupported"));
+  if (local ? !hasLocalKey : keyDeployment !== target) refuse("target_mismatch");
 
   let client;
   const call = async (type, name, callArgs) => {
@@ -93,12 +103,11 @@ export const createDriver = async ({
       ) {
         refuse("production_not_authorized");
       }
-      const url = `https://${target}.convex.cloud`;
-      show(
-        `Importing ${totalRecords} records (${batchKey}) into the ${
-          kind === "prod" ? "PRODUCTION" : "development"
-        } deployment ${target} at ${url}`,
-      );
+      const url = local ? target : `https://${target}.convex.cloud`;
+      const destination = local
+        ? "LOCAL backend"
+        : `${kind === "prod" ? "PRODUCTION" : "development"} deployment ${target}`;
+      show(`Importing ${totalRecords} records (${batchKey}) into the ${destination} at ${url}`);
       client = makeClient(url);
       client.setAdminAuth(key, { subject: admin, issuer: workOsIssuer });
     },

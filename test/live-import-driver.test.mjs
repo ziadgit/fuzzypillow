@@ -20,10 +20,13 @@ const target = "quiet-otter-123";
 const secret = "synthetic-key-material";
 const key = `dev:${target}|${secret}`;
 const productionKey = `prod:${target}|${secret}`;
+const localTarget = "http://127.0.0.1:3210";
+const localKey = `anonymous-agent|${secret}`;
 const admin = "user_01recordedadmin";
 const revokedAdmin = "user_01recordedrevoked";
 const reader = "user_01recordedreader";
 const options = ["--target", target, "--admin", admin];
+const localOptions = ["--target", localTarget, "--admin", admin];
 const modules = {
   "_generated/api.js": async () => ({}),
   "importOperator.js": async () => importOperator,
@@ -293,6 +296,84 @@ test("refuses production without a current authorization that names it", async (
   assert.match(shown[0], /PRODUCTION/);
 });
 
+test("imports into the local backend once and repeats as a completed-batch no-op", async () => {
+  const t = await setup();
+  const client = fakeClient(t, {
+    afterCall: (name, calls) => {
+      if (calls.length === 1) assert.equal(shown.length, 1, "the target is shown first");
+    },
+  });
+  const { driver, shown, urls } = await open(client, {
+    options: localOptions,
+    key: localKey,
+    readAuthorization: () => assert.fail("a local import needs no production authorization"),
+  });
+  const first = await runFixtureImport({ bytes, driver });
+  assert.equal(first.status, "completed");
+  assert.equal(first.progress.counts.insertedRecords, 50);
+  assert.deepEqual(urls, [localTarget]);
+  assert.equal(client.calls.adminKey, localKey);
+  assert.deepEqual(shown, [
+    `Importing 50 records (${batchKey}) into the LOCAL backend at ${localTarget}`,
+  ]);
+  assert.doesNotMatch(JSON.stringify([shown, first]), new RegExp(secret));
+
+  const again = await runFixtureImport({ bytes, driver });
+  assert.deepEqual(again.progress, first.progress);
+  assert.equal(chunksIn(client.calls), 5);
+  assert.equal((await rows(t, "candidateArticles")).length, 50);
+});
+
+test("accepts only a literal loopback address as a local target", async () => {
+  const makeClient = () => assert.fail("no client may be made");
+  for (const port of [1, 3210, 65535]) {
+    await open(null, {
+      makeClient,
+      key: localKey,
+      options: ["--target", `http://127.0.0.1:${port}`, "--admin", admin],
+    });
+  }
+  for (const address of [
+    "http://127.0.0.1",
+    "http://127.0.0.1:0",
+    "http://127.0.0.1:65536",
+    "http://127.0.0.1:3210/",
+    "http://127.0.0.1:3210/path",
+    "http://127.0.0.1:3210@example.com",
+    "http://127.0.0.1:3210\n",
+    "http://user@127.0.0.1:3210",
+    "http://127.0.0.1.example.com:3210",
+    "http://127.0.0.2:3210",
+    "http://0.0.0.0:3210",
+    "http://192.168.1.10:3210",
+    "http://localhost:3210",
+    "http://[::1]:3210",
+    "https://127.0.0.1:3210",
+    "http://example.com:3210",
+    `https://${target}.convex.cloud`,
+  ]) {
+    await refusesWith(
+      () => open(null, { makeClient, key: localKey, options: ["--target", address, "--admin", admin] }),
+      "target_invalid",
+    );
+  }
+});
+
+test("never pairs a cloud key with a local target or a local key with a cloud one", async () => {
+  const makeClient = () => assert.fail("no client may be made");
+  for (const [overrides, code] of [
+    [{ options: localOptions, key }, "target_mismatch"],
+    [{ options: localOptions, key: productionKey }, "target_mismatch"],
+    [{ options, key: localKey }, "target_mismatch"],
+    [{ options: localOptions, key: "" }, "deploy_key_missing"],
+    [{ options: localOptions, key: `${target}|${secret}` }, "deploy_key_unsupported"],
+    [{ options: localOptions, key: `preview:team:project|${secret}` }, "deploy_key_unsupported"],
+    [{ options: localOptions, key: "anonymous-agent|" }, "deploy_key_unsupported"],
+  ]) {
+    await refusesWith(() => open(null, { makeClient, ...overrides }), code);
+  }
+});
+
 test("the official client sends the key only to the named deployment and hides its errors", async () => {
   const requests = [];
   const { driver } = await open(null, {
@@ -333,6 +414,8 @@ test("the command line loads the driver and prints only the refusal code", () =>
     [["--admin", admin], key, "target_missing"],
     [["--target", "other-otter-456", "--admin", admin], key, "target_mismatch"],
     [options, productionKey, "production_not_authorized"],
+    [localOptions, key, "target_mismatch"],
+    [localOptions, undefined, "deploy_key_missing"],
   ]) {
     const result = run(extra, deployKey);
     assert.equal(result.status, 1, result.stderr);

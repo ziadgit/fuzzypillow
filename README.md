@@ -110,7 +110,7 @@ Both runner and progress paths make zero source fetches and zero model calls.
 
 ### Importing into a live deployment
 
-`scripts/live-import-driver.mjs` connects the same runner to a real Convex deployment through the official client. It has only been tested against a fake client. It calls the internal functions in `convex/importOperator.ts`, which browsers cannot reach. Each call also needs an active admin grant for the account named by `--admin`. The driver deploys nothing.
+`scripts/live-import-driver.mjs` connects the same runner to a real Convex deployment through the official client. It has been run against a real local backend, but not yet against a cloud deployment. It calls the internal functions in `convex/importOperator.ts`, which browsers cannot reach. Each call also needs an active admin grant for the account named by `--admin`. The driver deploys nothing.
 
 Before the first run, the target deployment needs the current functions and its first admin. Create a development deploy key in the Convex dashboard, then run this in zsh from the repository root, with the admin's WorkOS user id in place of `<user_id>`:
 
@@ -123,6 +123,17 @@ unset CONVEX_DEPLOY_KEY
 The key is read only from that variable, never from a file, and is never printed. The runner shows the target and record count before its first request. It refuses to start when the target is missing or is not the deployment the key belongs to. Failures print one short code: `denied` means the account is not an active admin, and `transport_failed` means the deployment could not be reached, rejected the key, or does not have the functions yet. Running the same command again resumes an unfinished import and changes nothing after a completed one.
 
 A production key is refused with `production_not_authorized` unless `docs/release/import-authorization.json` authorizes that import. Only the builder writes this file, and none exists now. It needs `deployment` (the deployment name), `batchKey` (from the `validate` command), `releaseCommitSha` (the full authorized commit), and `authorizedAt` (`YYYY-MM-DD`). The authorization stops counting once `convex/`, `src/`, `fixtures/`, or `package-lock.json` differs from that commit.
+
+### Importing into the local rehearsal
+
+The same driver imports into the local Convex backend of the [fake-wake rehearsal](#fake-wake-rehearsal). Do steps 1, 2, and 4 there first and leave both commands running. Then, from the repository root:
+
+```sh
+CONVEX_DEPLOY_KEY="$(node -p 'require("./.artifacts/fake-wake/.convex/local/default/config.json").adminKey')" \
+  npm run import:local -- run fixtures/approved-50-v1.json --driver scripts/live-import-driver.mjs --target http://127.0.0.1:3210 --admin user_rehearsal_admin
+```
+
+The command passes the local backend's own key without printing it. If Convex printed another port, use that one. A local target must be written as `http://127.0.0.1:<port>`; `localhost` and every other address are refused with `target_invalid`. Only the key of a backend started with `CONVEX_AGENT_MODE=anonymous` works there. A cloud key with a local target, or the local key with a cloud target, is refused with `target_mismatch` before any request.
 
 ## Editor-curated starter post
 
