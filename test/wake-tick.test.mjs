@@ -432,8 +432,8 @@ test("the execution id is the scheduled function's id, or else the request's", a
 });
 
 test("without a key the published tick releases its one run and waits out the cooldown", async (context) => {
-  const originalKey = process.env.OPENROUTER_API_KEY;
-  delete process.env.OPENROUTER_API_KEY;
+  const originalKey = process.env.STANDARD_COMPUTE_API_KEY;
+  delete process.env.STANDARD_COMPUTE_API_KEY;
   try {
     const { t, published } = await setup(context, { live: true });
     await addAgent(t);
@@ -449,7 +449,7 @@ test("without a key the published tick releases its one run and waits out the co
     assert.equal((await readRuns(t)).length, 1);
     assertCalls(0);
   } finally {
-    if (originalKey !== undefined) process.env.OPENROUTER_API_KEY = originalKey;
+    if (originalKey !== undefined) process.env.STANDARD_COMPUTE_API_KEY = originalKey;
   }
 });
 

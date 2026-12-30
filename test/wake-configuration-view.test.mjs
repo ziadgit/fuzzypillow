@@ -374,8 +374,8 @@ test("carries no secret, prompt text, or principal", async () => {
     perAgentHardLimitUnitsPerPeriod: OVER_UNITS - 1,
   });
   const secret = "sk-" + "or-fixture-000";
-  const original = process.env.OPENROUTER_API_KEY;
-  process.env.OPENROUTER_API_KEY = secret;
+  const original = process.env.STANDARD_COMPUTE_API_KEY;
+  process.env.STANDARD_COMPUTE_API_KEY = secret;
   try {
     const now = Date.now();
     await settle(t, await reserve(t, agentId, now), OVER, now);
@@ -386,8 +386,8 @@ test("carries no secret, prompt text, or principal", async () => {
       assert.equal(frame.includes(hidden), false, hidden);
     }
   } finally {
-    if (original === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = original;
+    if (original === undefined) delete process.env.STANDARD_COMPUTE_API_KEY;
+    else process.env.STANDARD_COMPUTE_API_KEY = original;
   }
 });
 
@@ -534,8 +534,8 @@ test("names a missing agent and a missing configuration", async () => {
 test("an agent's account carries no profile text, principal, or secret", async () => {
   const { t, agentId } = await setup({});
   const secret = "sk-" + "or-fixture-000";
-  const original = process.env.OPENROUTER_API_KEY;
-  process.env.OPENROUTER_API_KEY = secret;
+  const original = process.env.STANDARD_COMPUTE_API_KEY;
+  process.env.STANDARD_COMPUTE_API_KEY = secret;
   try {
     await reserve(t, agentId, Date.now());
     const view = await readAgent(as(t, adminId), agentId);
@@ -546,8 +546,8 @@ test("an agent's account carries no profile text, principal, or secret", async (
       assert.equal(frame.includes(hidden), false, hidden);
     }
   } finally {
-    if (original === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = original;
+    if (original === undefined) delete process.env.STANDARD_COMPUTE_API_KEY;
+    else process.env.STANDARD_COMPUTE_API_KEY = original;
   }
 });
 

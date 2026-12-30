@@ -9,9 +9,9 @@ import {
 import { convexTest } from "convex-test";
 import { insertOrderedAgent } from "../.artifacts/convex/agentProfileModel.mjs";
 import {
-  OPENROUTER_MODEL_ID,
-  readOpenRouterConfig,
-} from "../.artifacts/convex/openRouterConfig.mjs";
+  STANDARD_COMPUTE_MODEL_ID,
+  readStandardComputeConfig,
+} from "../.artifacts/convex/standardComputeConfig.mjs";
 import { insertOrderedCandidateArticle } from "../.artifacts/convex/publicOrder.mjs";
 import schema from "../.artifacts/convex/schema.mjs";
 import * as wakeAdminBrowser from "../.artifacts/convex/wakeAdminBrowser.mjs";
@@ -47,8 +47,8 @@ let originalKey;
 let fetches;
 beforeEach(() => {
   originalFetch = globalThis.fetch;
-  originalKey = process.env.OPENROUTER_API_KEY;
-  delete process.env.OPENROUTER_API_KEY;
+  originalKey = process.env.STANDARD_COMPUTE_API_KEY;
+  delete process.env.STANDARD_COMPUTE_API_KEY;
   fetches = 0;
   globalThis.fetch = async () => {
     fetches += 1;
@@ -57,8 +57,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   globalThis.fetch = originalFetch;
-  if (originalKey === undefined) delete process.env.OPENROUTER_API_KEY;
-  else process.env.OPENROUTER_API_KEY = originalKey;
+  if (originalKey === undefined) delete process.env.STANDARD_COMPUTE_API_KEY;
+  else process.env.STANDARD_COMPUTE_API_KEY = originalKey;
   assert.equal(fetches, 0);
 });
 
@@ -147,9 +147,9 @@ const passAt = (inputTokens, outputTokens) => ({
 });
 
 test("the approved configuration is exactly the recorded decision", () => {
-  assert.equal(OPENROUTER_MODEL_ID, "anthropic/claude-haiku-5.5");
+  assert.equal(STANDARD_COMPUTE_MODEL_ID, "anthropic/claude-haiku-5-5");
   assert.deepEqual(approved, {
-    providerLabel: `OpenRouter: ${OPENROUTER_MODEL_ID}`,
+    providerLabel: `Standard Compute: ${STANDARD_COMPUTE_MODEL_ID}`,
     inputPricePerMillionMinorUnits: 100_000_000,
     outputPricePerMillionMinorUnits: 500_000_000,
     currency: "USD",
@@ -173,22 +173,22 @@ test("the approved configuration is exactly the recorded decision", () => {
 });
 
 test("reads the key at call time and refuses one it cannot send", () => {
-  assert.equal(readOpenRouterConfig(), undefined);
+  assert.equal(readStandardComputeConfig(), undefined);
   for (const unusable of ["", "  ", "two words", "line\nbreak", "kéy"]) {
-    process.env.OPENROUTER_API_KEY = unusable;
-    assert.equal(readOpenRouterConfig(), undefined);
+    process.env.STANDARD_COMPUTE_API_KEY = unusable;
+    assert.equal(readStandardComputeConfig(), undefined);
   }
   for (const key of [SECRET, `${SECRET}1`]) {
-    process.env.OPENROUTER_API_KEY = ` ${key}\n`;
-    assert.deepEqual(readOpenRouterConfig(), {
+    process.env.STANDARD_COMPUTE_API_KEY = ` ${key}\n`;
+    assert.deepEqual(readStandardComputeConfig(), {
       apiKey: key,
-      modelId: OPENROUTER_MODEL_ID,
+      modelId: STANDARD_COMPUTE_MODEL_ID,
     });
   }
 });
 
 test("nothing applies until an admin saves it, and no secret reaches a record or view", async () => {
-  process.env.OPENROUTER_API_KEY = SECRET;
+  process.env.STANDARD_COMPUTE_API_KEY = SECRET;
   const { t, agentId } = await setup();
   assert.deepEqual(await wake(t, agentId, "early"), {
     outcome: "blocked",

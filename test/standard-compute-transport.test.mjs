@@ -15,7 +15,7 @@ const PRIVATE = "private vendor text";
 const request = { prompt: "A prompt.", maxOutputTokens: 128, timeoutMs: 1_000 };
 const usage = { prompt_tokens: 1_000, completion_tokens: 20 };
 const completion = (content, reported = usage) => ({
-  model: "anthropic/claude-haiku-5.5",
+  model: "anthropic/claude-haiku-5-5",
   choices: [{ message: { role: "assistant", content } }],
   usage: reported,
 });
@@ -35,11 +35,11 @@ const reply = (body, status = 200) => () =>
   });
 const generate = () => readLiveModelProvider().generateOnce(request);
 
-describe("OpenRouter transport", () => {
+describe("Standard Compute transport", () => {
   beforeEach(() => {
     originalFetch = globalThis.fetch;
-    originalKey = process.env.OPENROUTER_API_KEY;
-    process.env.OPENROUTER_API_KEY = SECRET;
+    originalKey = process.env.STANDARD_COMPUTE_API_KEY;
+    process.env.STANDARD_COMPUTE_API_KEY = SECRET;
     sent = [];
     answer = reply(completion(PASS));
     // Every request in this suite ends here, so none reaches the network.
@@ -58,8 +58,8 @@ describe("OpenRouter transport", () => {
   afterEach(() => {
     Object.assign(console, originalConsole);
     globalThis.fetch = originalFetch;
-    if (originalKey === undefined) delete process.env.OPENROUTER_API_KEY;
-    else process.env.OPENROUTER_API_KEY = originalKey;
+    if (originalKey === undefined) delete process.env.STANDARD_COMPUTE_API_KEY;
+    else process.env.STANDARD_COMPUTE_API_KEY = originalKey;
     assert.equal(JSON.stringify(logged).includes(SECRET), false);
     assert.equal(JSON.stringify(logged).includes(PRIVATE), false);
   });
@@ -74,7 +74,7 @@ describe("OpenRouter transport", () => {
     assert.equal(sent.length, 1);
     const [{ url, init }] = sent;
     const { body, signal, ...options } = init;
-    assert.equal(url, "https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(url, "https://api.stdcmpt.com/v1/chat/completions");
     assert.deepEqual(options, {
       method: "POST",
       headers: {
@@ -85,12 +85,10 @@ describe("OpenRouter transport", () => {
     });
     assert.equal(signal instanceof AbortSignal, true);
     assert.deepEqual(JSON.parse(body), {
-      model: "anthropic/claude-haiku-5.5",
+      model: "anthropic/claude-haiku-5-5",
       messages: [{ role: "user", content: request.prompt }],
       max_tokens: 128,
-      reasoning: { effort: "none" },
-      response_format: { type: "json_object" },
-      provider: { allow_fallbacks: false },
+      reasoning_effort: "none",
       stream: false,
     });
   });
@@ -134,12 +132,30 @@ describe("OpenRouter transport", () => {
     assert.equal(sent.length, cases.length);
   });
 
+  it("keeps the hold when the answer names another model, and accepts one that names none", async () => {
+    const { model, ...unnamed } = completion(PASS);
+    const others = [
+      "standardcompute",
+      "anthropic/claude-haiku-5.5",
+      `${model}-preview`,
+      "",
+      null,
+      5,
+    ];
+    expectCounterCounts({ modelCalls: others.length + 1 });
+    for (const other of others) {
+      answer = reply({ ...unnamed, model: other });
+      assert.deepEqual(await generate(), unknown("ambiguous_status"), String(other));
+    }
+    answer = reply(unnamed);
+    assert.equal((await generate()).kind, "ok");
+  });
+
   it("releases the hold only for a status that proves nothing ran", async () => {
     const refused = {
       400: "invalid_request",
       401: "authentication",
       402: "insufficient_credit",
-      404: "model_unavailable",
       429: "rate_limited",
     };
     const statuses = [
@@ -200,8 +216,8 @@ describe("OpenRouter transport", () => {
 
   it("sends nothing without a usable key", async () => {
     for (const key of [undefined, "", "two words", "line\nbreak", "kéy"]) {
-      if (key === undefined) delete process.env.OPENROUTER_API_KEY;
-      else process.env.OPENROUTER_API_KEY = key;
+      if (key === undefined) delete process.env.STANDARD_COMPUTE_API_KEY;
+      else process.env.STANDARD_COMPUTE_API_KEY = key;
       assert.equal(readLiveModelProvider().isCallable(), false);
       assert.deepEqual(await generate(), {
         kind: "definitive_failure",
@@ -216,7 +232,7 @@ describe("OpenRouter transport", () => {
     let reads = 0;
     process.env = new Proxy(env, {
       get(target, name) {
-        if (name === "OPENROUTER_API_KEY") reads += 1;
+        if (name === "STANDARD_COMPUTE_API_KEY") reads += 1;
         return target[name];
       },
     });
@@ -338,6 +354,14 @@ describe("OpenRouter transport", () => {
       const cases = [
         [reply(PRIVATE, 500), "usage_unknown", "unknown", [4_400, 0], "ambiguous_status_500"],
         [reply(PRIVATE, 403), "usage_unknown", "unknown", [4_400, 0], "ambiguous_status_403"],
+        [reply(PRIVATE, 404), "usage_unknown", "unknown", [4_400, 0], "ambiguous_status_404"],
+        [
+          reply({ ...completion(PASS), model: PRIVATE }),
+          "usage_unknown",
+          "unknown",
+          [4_400, 0],
+          "ambiguous_status",
+        ],
         [reply(PRIVATE, 401), "failed", "released", [0, 0], "authentication"],
         [reply(completion(PRIVATE)), "failed", "settled", [0, 1_020]],
       ];
@@ -354,8 +378,8 @@ describe("OpenRouter transport", () => {
 
     it("cancels the run and releases its hold when the key is missing or malformed", async () => {
       for (const key of [undefined, "two words"]) {
-        if (key === undefined) delete process.env.OPENROUTER_API_KEY;
-        else process.env.OPENROUTER_API_KEY = key;
+        if (key === undefined) delete process.env.STANDARD_COMPUTE_API_KEY;
+        else process.env.STANDARD_COMPUTE_API_KEY = key;
         const { run, hold, balances } = await wakeOnce();
         assert.equal(run.state, "cancelled");
         assert.equal(run.modelCallCount, 0);

@@ -129,7 +129,7 @@ const promptHelpers = new Set([
 // the assembler, and nothing is added to it on the way to the provider.
 const promptStatements = {
   "convex/modelProvider.ts": ["prompt: string;", "request.prompt.length > 0 &&"],
-  "convex/openRouterTransport.ts": ['messages: [{ role: "user", content: request.prompt }],'],
+  "convex/standardComputeTransport.ts": ['messages: [{ role: "user", content: request.prompt }],'],
   "convex/wakeBrowser.ts": ["prompt: v.string(),"],
   "convex/wakeOnce.ts": ["prompt: assembly.prompt,"],
   "convex/wakePrompt.ts": ["prompt: string;"],

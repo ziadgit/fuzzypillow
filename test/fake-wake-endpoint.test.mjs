@@ -164,7 +164,7 @@ describe("D-END local fake-provider endpoint", () => {
     originalFetch = globalThis.fetch;
     originalEnv = { ...process.env };
     process.env.CONVEX_CLOUD_URL = LOCAL;
-    process.env.OPENROUTER_API_KEY = SECRET;
+    process.env.STANDARD_COMPUTE_API_KEY = SECRET;
     fetched = [];
     globalThis.fetch = (url, init) => {
       fetched.push({ url: String(url), init });
@@ -173,7 +173,7 @@ describe("D-END local fake-provider endpoint", () => {
   });
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    for (const name of ["CONVEX_CLOUD_URL", "OPENROUTER_API_KEY"]) {
+    for (const name of ["CONVEX_CLOUD_URL", "STANDARD_COMPUTE_API_KEY"]) {
       if (originalEnv[name] === undefined) delete process.env[name];
       else process.env[name] = originalEnv[name];
     }

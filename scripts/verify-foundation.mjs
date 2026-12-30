@@ -243,7 +243,9 @@ assert(
   "the shipped browser artifact must not contain the WorkOS server boundary, secret configuration, an identity bypass, or a private principal field",
 );
 assert(
-  !browserBundle.includes("OPENROUTER_API_KEY") &&
+  !browserBundle.includes("STANDARD_COMPUTE_API_KEY") &&
+    !browserBundle.includes("api.stdcmpt.com") &&
+    !browserBundle.includes("OPENROUTER_API_KEY") &&
     !browserBundle.includes("openrouter.ai/api") &&
     !browserBundle.includes("anthropic/claude"),
   "the shipped browser artifact must not contain the model provider boundary",
@@ -335,6 +337,7 @@ const forbiddenArtifacts = [
   new RegExp("FUZZYPILLOW" + "_TEST_SECRET"),
   /CONVEX_DEPLOY(?:MENT|_KEY)/,
   /https?:\/\/(?:api\.openai\.com|api\.anthropic\.com)/,
+  /OPENROUTER_API_KEY|openrouter\.ai/i,
 ];
 const convexArtifactFiles = (await readdir(path.join(root, ".artifacts/convex")))
   .filter((file) => file.endsWith(".mjs"))

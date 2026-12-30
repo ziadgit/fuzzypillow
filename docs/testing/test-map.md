@@ -144,7 +144,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 2 | Candidate selection | `test/wake-claim.test.mjs` | D-CNT | `npm test` | — |
 | 3 | Claim snapshot | `test/wake-claim.test.mjs`, `test/wake-reservation.test.mjs` | D-CNT | `npm test` | — |
 | 4 | Prompt assembly | `test/wake-prompt.test.mjs`, `test/wake-reservation.test.mjs` | D-CNT | `npm test` | — |
-| 5 | Provider outcomes | `test/model-provider.test.mjs`, `test/openrouter-transport.test.mjs`, `test/provider-configuration.test.mjs` | D-CNT, D-PROV | `npm test` | — |
+| 5 | Provider outcomes | `test/model-provider.test.mjs`, `test/standard-compute-transport.test.mjs`, `test/provider-configuration.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 6 | Reservation arithmetic | `test/model-provider.test.mjs`, `test/wake-budget.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 7 | One call per run | `test/wake-call.test.mjs`, `test/wake-once.test.mjs` | D-CNT, D-PROV | `npm test` | — |
 | 8 | Output validation and commit | `test/wake-output.test.mjs`, `test/wake-result.test.mjs` | D-CNT | `npm test` | — |

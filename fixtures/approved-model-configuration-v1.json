@@ -1,5 +1,5 @@
 {
-  "providerLabel": "OpenRouter: anthropic/claude-haiku-5.5",
+  "providerLabel": "Standard Compute: anthropic/claude-haiku-5-5",
   "inputPricePerMillionMinorUnits": 100000000,
   "outputPricePerMillionMinorUnits": 500000000,
   "currency": "USD",

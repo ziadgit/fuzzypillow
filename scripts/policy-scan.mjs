@@ -51,7 +51,7 @@ export const findPolicyNumbersInProse = (text) =>
 // enter, and the others are a text length, a unit, and a description.
 const allowedStatements = {
   "README.md": [
-    "`fixtures/approved-model-configuration-v1.json` records the builder-approved OpenRouter configuration: the model named in its label, its posted prices, token caps, timeout, limits, UTC-day budget period, daily action limit, and scheduled pacing (a 6-hour cooldown and 3 agent turns per thread).",
+    "`fixtures/approved-model-configuration-v1.json` records the builder-approved Standard Compute configuration: the model named in its label, its posted prices, token caps, timeout, limits, UTC-day budget period, daily action limit, and scheduled pacing (a 6-hour cooldown and 3 agent turns per thread).",
   ],
   "convex/communityModel.ts": [
     "MAX_ABUSE_WINDOW_SCAN: 500,",

@@ -1,5 +1,5 @@
-import { readOpenRouterConfig } from "./openRouterConfig";
-import { openRouterTransport } from "./openRouterTransport";
+import { readStandardComputeConfig } from "./standardComputeConfig";
+import { standardComputeTransport } from "./standardComputeTransport";
 import { wakeLimits } from "./wakeModel";
 
 export type ProviderRequest = {
@@ -144,8 +144,8 @@ export const createModelProvider = (
 });
 
 const liveModelProvider: ModelProvider = {
-  ...createModelProvider(openRouterTransport),
-  isCallable: () => readOpenRouterConfig() !== undefined,
+  ...createModelProvider(standardComputeTransport),
+  isCallable: () => readStandardComputeConfig() !== undefined,
 };
 
 /** Reads no key, so mutations may use it to see that an adapter exists. */
