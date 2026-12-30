@@ -386,6 +386,41 @@ test("the only active admin is refused until another admin is granted", async ()
   await expectCode(request(t, other), "last_admin");
 });
 
+test("the published revocation refuses the only active admin", async () => {
+  const { gateway, provider } = workOs();
+  const t = makeTest(provider);
+  await setup(t);
+  const revoke = (caller, subjectId) =>
+    caller.mutation(makeFunctionReference("workosAuth:revokeWorkOsAdmin"), {
+      subjectId,
+    });
+  const before = await snapshot(t);
+  assert.deepEqual(await revoke(as(t, admin), admin), {
+    allowed: false,
+    code: "last_admin",
+    message:
+      "Another active admin is needed before this admin role can be removed.",
+  });
+  assert.deepEqual(await revoke(as(t, other), admin), {
+    allowed: false,
+    code: "denied",
+  });
+  assert.deepEqual(await snapshot(t), before);
+
+  await t.mutation((ctx) =>
+    ctx.db.insert("principalRoles", {
+      subjectId: other,
+      role: "admin",
+      state: "active",
+      grantSource: "admin_action",
+      grantedBy: admin,
+      createdAt: 2,
+    }),
+  );
+  assert.equal((await revoke(as(t, admin), admin)).state, "revoked");
+  assert.deepEqual(gateway.requests, []);
+});
+
 test("one browser request finishes a multi-chunk deletion with exact counts", async () => {
   const { gateway, provider } = workOs();
   const t = makeTest(provider);

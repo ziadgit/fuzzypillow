@@ -757,6 +757,145 @@ test("an admin scan that reaches its bound refuses", async () => {
   assert.deepEqual(await outcome(requestClosure(t, as(leaver))), {
     code: "last_admin",
   });
+  // Self-revocation shares the bound; revoking someone else never scans.
+  assert.deepEqual(await revokeAdmin(t, as(leaver), leaver), lastAdminRefusal);
+  assert.equal(
+    (await revokeAdmin(t, as(leaver), closedAdmins[0])).state,
+    "revoked",
+  );
+});
+
+const revokeAdmin = (t, resolver, subjectId) =>
+  t.mutation((ctx) => identity.revokeAdminRole(ctx, resolver, subjectId, now));
+
+const lastAdminRefusal = {
+  allowed: false,
+  code: "last_admin",
+  message:
+    "Another active admin is needed before this admin role can be removed.",
+};
+
+/** Admins who can still act: an active grant and no closure request. */
+const activeAdmins = async (t) => {
+  const { principalRoles, accountClosures } = await snapshot(t);
+  const closed = new Set(accountClosures.map(({ subjectId }) => subjectId));
+  return principalRoles
+    .filter(({ state, subjectId }) => state === "active" && !closed.has(subjectId))
+    .map(({ subjectId }) => subjectId);
+};
+
+test("the only active admin cannot revoke their own grant", async () => {
+  const t = makeTest();
+  await grantAdmins(t, leaver);
+  const before = await snapshot(t);
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    assert.deepEqual(
+      await revokeAdmin(t, as(leaver), leaver),
+      lastAdminRefusal,
+    );
+    assert.deepEqual(await snapshot(t), before);
+  }
+  // Callers who are not admins learn nothing about how many admins remain.
+  for (const [resolver, code] of [
+    [other, "denied"],
+    [anonymous, "unauthenticated"],
+    [as(leaver, "inactive"), "account_inactive"],
+  ]) {
+    assert.deepEqual(await revokeAdmin(t, resolver, leaver), {
+      allowed: false,
+      code,
+    });
+  }
+  assert.deepEqual(await snapshot(t), before);
+});
+
+test("either of two admins can be revoked, by themselves or the other", async () => {
+  for (const actor of ["subject:admin", leaver]) {
+    const t = makeTest();
+    await grantAdmins(t, leaver, "subject:admin");
+    const revoked = await revokeAdmin(t, as(actor), leaver);
+    assert.equal(revoked.allowed, true);
+    assert.equal(revoked.state, "revoked");
+    const row = (await snapshot(t)).principalRoles.find(
+      ({ subjectId }) => subjectId === leaver,
+    );
+    assert.equal(row.state, "revoked");
+    assert.equal(row.revokedAt, now);
+    assert.equal(row.revokedBy, actor);
+    assert.deepEqual(await activeAdmins(t), ["subject:admin"]);
+    assert.deepEqual(
+      await revokeAdmin(t, admin, "subject:admin"),
+      lastAdminRefusal,
+    );
+  }
+});
+
+test("concurrent revocations leave exactly one active admin", async () => {
+  for (const [targets, refusal] of [
+    [[leaver, "subject:admin"], "last_admin"],
+    [["subject:admin", leaver], "denied"],
+  ]) {
+    const t = makeTest();
+    await grantAdmins(t, leaver, "subject:admin");
+    const results = await Promise.all([
+      outcome(revokeAdmin(t, as(leaver), targets[0])),
+      outcome(revokeAdmin(t, admin, targets[1])),
+    ]);
+    assert.deepEqual(
+      results.map(({ code }) => code).sort(),
+      [refusal, undefined],
+    );
+    assert.equal((await activeAdmins(t)).length, 1);
+  }
+});
+
+test("a revocation racing a closure request leaves one active admin", async () => {
+  for (const target of ["subject:admin", leaver]) {
+    for (const closureFirst of [true, false]) {
+      const t = makeTest();
+      await grantAdmins(t, leaver, "subject:admin");
+      const closure = () => outcome(requestClosure(t, as(leaver)));
+      const revocation = () => outcome(revokeAdmin(t, admin, target));
+      const results = await Promise.all(
+        closureFirst ? [closure(), revocation()] : [revocation(), closure()],
+      );
+      const [closureResult, revocationResult] = closureFirst
+        ? results
+        : results.toReversed();
+      if (target === leaver) {
+        // Both remove the same admin, so both can succeed.
+        assert.equal(closureResult.code, undefined);
+        assert.equal(revocationResult.code, undefined);
+        assert.deepEqual(await activeAdmins(t), ["subject:admin"]);
+      } else {
+        assert.equal(closureResult.code, closureFirst ? undefined : "last_admin");
+        assert.equal(
+          revocationResult.code,
+          closureFirst ? "last_admin" : undefined,
+        );
+        assert.equal((await activeAdmins(t)).length, 1);
+      }
+    }
+  }
+});
+
+test("a closed admin's unrevoked grant does not allow a self-revocation", async () => {
+  const t = makeTest();
+  await grantAdmins(t, leaver, "subject:admin");
+  await requestClosure(t, as(leaver));
+  const before = await snapshot(t);
+  assert.ok(before.principalRoles.every(({ state }) => state === "active"));
+  assert.deepEqual(
+    await revokeAdmin(t, admin, "subject:admin"),
+    lastAdminRefusal,
+  );
+  assert.deepEqual(await snapshot(t), before);
+
+  // The closed admin's own grant can still be revoked, and a new admin lifts it.
+  assert.equal((await revokeAdmin(t, admin, leaver)).state, "revoked");
+  await grantAdmins(t, "subject:other");
+  assert.equal((await revokeAdmin(t, admin, "subject:admin")).state, "revoked");
+  assert.deepEqual(await activeAdmins(t), ["subject:other"]);
 });
 
 test("an inactive principal with a closure row still writes nothing", async () => {

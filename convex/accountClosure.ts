@@ -15,6 +15,7 @@ import {
   findActiveAdminGrant,
   hasClosure,
   identityLimits,
+  isLastActiveAdmin,
   requireAdmin,
   resolveIdentity,
   type DenialCode,
@@ -51,30 +52,6 @@ export class AccountClosureError extends ConvexError<{
     this.code = code;
   }
 }
-
-/**
- * Whether closing this principal would leave no active admin. A closed admin
- * keeps an active grant until the sweep revokes it, so those do not count. A
- * scan that reaches its bound without finding another admin counts as none.
- */
-const isLastActiveAdmin = async (
-  ctx: CommunityMutationCtx,
-  subjectId: string,
-): Promise<boolean> => {
-  const grants = await ctx.db
-    .query("principalRoles")
-    .withIndex("by_state_and_createdAt", (query) => query.eq("state", "active"))
-    .take(safetyLimits.MAX_ACTIVE_ADMIN_SCAN);
-  for (const grant of grants) {
-    if (
-      grant.subjectId !== subjectId &&
-      !(await hasClosure(ctx, grant.subjectId))
-    ) {
-      return false;
-    }
-  }
-  return (await findActiveAdminGrant(ctx, subjectId)) !== null;
-};
 
 /**
  * Record that the resolved principal asked to close their account. The row

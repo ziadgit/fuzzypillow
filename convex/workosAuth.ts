@@ -70,6 +70,15 @@ const roleStoreResult = v.union(
   v.object({ allowed: v.literal(false), code: denialCode }),
 );
 
+const adminRevocationResult = v.union(
+  roleStoreResult,
+  v.object({
+    allowed: v.literal(false),
+    code: v.literal("last_admin"),
+    message: v.string(),
+  }),
+);
+
 const adminReplacementResult = v.union(
   v.object({
     allowed: v.literal(true),
@@ -355,7 +364,7 @@ export const replaceWorkOsAdmin = actionGeneric({
 
 export const revokeWorkOsAdmin = mutationGeneric({
   args: { subjectId: v.string() },
-  returns: roleStoreResult,
+  returns: adminRevocationResult,
   handler: async (ctx, args) =>
     revokeAdminRole(
       ctx as unknown as IdentityMutationContext,

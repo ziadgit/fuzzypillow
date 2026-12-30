@@ -815,7 +815,10 @@ test("never lands a guarded admin write when revocation races authorization", as
         const revocation = harness.begin();
         const revoked = await revokeAdminRole(
           revocation.ctx,
-          adminResolver,
+          async () => ({
+            subjectId: "subject:second-admin",
+            accountState: "active",
+          }),
           "subject:admin",
           2,
         );

@@ -174,9 +174,18 @@ test("denies progress to non-admins and to a revoked admin on re-run", async () 
     ),
   );
 
-  await t.mutation(async (ctx) =>
-    revokeAdminRole(ctx, admin, "subject:progress-admin", 20),
-  );
+  const revoked = await t.mutation(async (ctx) => {
+    await ctx.db.insert("principalRoles", {
+      subjectId: "subject:progress-successor",
+      role: "admin",
+      state: "active",
+      grantSource: "admin_action",
+      grantedBy: "subject:progress-admin",
+      createdAt: 20,
+    });
+    return revokeAdminRole(ctx, admin, "subject:progress-admin", 20);
+  });
+  assert.equal(revoked.state, "revoked");
   await expectDenied(
     t.run(async (ctx) =>
       readAdminImportProgress(ctx, admin, { batchKey: claimed.batchKey }),

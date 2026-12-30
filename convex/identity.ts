@@ -4,6 +4,7 @@ import type {
   GenericQueryCtx,
 } from "convex/server";
 import { hasReservedToken } from "../lib/es6/src/Rescript/PresentationNames.res.mjs";
+import { safetyLimits } from "./communityModel";
 import schema from "./schema";
 
 export type IdentityDataModel = DataModelFromSchemaDefinition<typeof schema>;
@@ -104,6 +105,10 @@ export type RoleStoreResult =
       grantId: string;
     }
   | { allowed: false; code: DenialCode };
+
+export type AdminRevocationResult =
+  | RoleStoreResult
+  | { allowed: false; code: "last_admin"; message: string };
 
 export type AdminReplacementResult =
   | {
@@ -317,6 +322,30 @@ export const findActiveAdminGrant = async (
         .eq("state", "active"),
     )
     .unique();
+
+/**
+ * Whether removing this principal would leave no active admin. A closed admin
+ * keeps an active grant until the sweep revokes it, so those do not count. A
+ * scan that reaches its bound without finding another admin counts as none.
+ */
+export const isLastActiveAdmin = async (
+  ctx: IdentityReadContext,
+  subjectId: string,
+): Promise<boolean> => {
+  const grants = await ctx.db
+    .query("principalRoles")
+    .withIndex("by_state_and_createdAt", (query) => query.eq("state", "active"))
+    .take(safetyLimits.MAX_ACTIVE_ADMIN_SCAN);
+  for (const grant of grants) {
+    if (
+      grant.subjectId !== subjectId &&
+      !(await hasClosure(ctx, grant.subjectId))
+    ) {
+      return false;
+    }
+  }
+  return (await findActiveAdminGrant(ctx, subjectId)) !== null;
+};
 
 /**
  * A stable pseudonym for admin-only frames, so repeated activity is visible
@@ -545,12 +574,24 @@ export const revokeAdminRole = async (
   resolver: IdentityResolver,
   subjectId: string,
   now: number,
-): Promise<RoleStoreResult> => {
+): Promise<AdminRevocationResult> => {
   const actor = await requireAdmin(ctx, resolver);
   if (!actor.allowed) return actor;
   const grant = await findActiveAdminGrant(ctx, subjectId);
   if (grant === null || !Number.isSafeInteger(now) || now < 0) {
     return IDENTITY_DENIALS.denied;
+  }
+  // The caller is an active admin, so only their own revocation can leave none.
+  if (
+    subjectId === actor.subjectId &&
+    (await isLastActiveAdmin(ctx, subjectId))
+  ) {
+    return {
+      allowed: false,
+      code: "last_admin",
+      message:
+        "Another active admin is needed before this admin role can be removed.",
+    };
   }
   await ctx.db.patch("principalRoles", grant._id, {
     state: "revoked",
