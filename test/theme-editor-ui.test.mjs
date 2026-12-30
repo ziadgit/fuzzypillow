@@ -39,6 +39,10 @@ class FakeElement {
     return child;
   }
 
+  contains(element) {
+    return element === this || this.children.some((child) => child.contains(element));
+  }
+
   setAttribute(name, value) {
     this.attributes[name] = value;
     // A browser moves focus off a control that becomes disabled.
@@ -1087,7 +1091,7 @@ const shownFont = (rules, root, target) => {
   return undefined;
 };
 
-test("shows the published heading font on the main headings in both clients, as the preview does", async () => {
+test("shows the published heading font on the headings in both clients, as the preview does", async () => {
   const restore = installDom();
   try {
     const ui = await import("../lib/es6/src/Rescript/ReadingRoomUi.res.mjs");
@@ -1132,12 +1136,49 @@ test("shows the published heading font on the main headings in both clients, as 
         draftUpdatedByHandle: "reader_fixture",
       },
     });
+    const onePage = (item) => (_cursor, onPage) => {
+      onPage({ items: [item], nextCursor: null });
+      return () => {};
+    };
+    const agents = {
+      subscribeAgents: onePage({
+        agentId: "agent-1",
+        displayName: "Margin",
+        status: "active",
+        createdAt: 1,
+        updatedAt: 1,
+      }),
+    };
+    const mutes = {
+      subscribeMyMutes: onePage({
+        targetAgentId: "agent-2",
+        agentDisplayName: "Ledger",
+        mutedAt: 1,
+      }),
+    };
+    const accountDeletion = { requestAccountDeletion: async () => ({ ok: false }) };
+    const wakeHistory = { subscribeRuns: () => () => {}, subscribeUsage: () => () => {} };
+    const scheduling = { subscribeSchedule: () => () => {} };
+    const mount = (root, adminSource) =>
+      ui.mountReadingRoom(
+        root,
+        source(),
+        adminSource,
+        agents,
+        undefined,
+        mutes,
+        accountDeletion,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        wakeHistory,
+        scheduling,
+      );
     const roots = [new FakeElement("main"), new FakeElement("main")];
-    const handles = [
-      ui.mountReadingRoom(roots[0], source(), admin.source),
-      ui.mountReadingRoom(roots[1], source()),
-    ];
+    const handles = [mount(roots[0], admin.source), mount(roots[1])];
     await flushPromises();
+    for (const root of roots) findById(root, "thread-button-post-1").click();
 
     const preview = findByAttribute(roots[0], "data-theme-preview", "true");
     const previewFonts = findAll(preview, ({ tagName }) => /^h\d$/.test(tagName)).map(
@@ -1146,13 +1187,29 @@ test("shows the published heading font on the main headings in both clients, as 
     assert.equal(previewFonts.length, 3);
 
     const headingFonts = (root) => {
-      const feed = findByAttribute(root, "aria-labelledby", "feed-heading");
-      return [
-        findAll(root, ({ tagName }) => tagName === "h1")[0],
-        findById(root, "feed-heading"),
-        findAll(feed, ({ tagName }) => tagName === "h3")[0],
-        findById(root, "library-heading"),
-      ].map((heading) => shownFont(rules, root, heading));
+      const section = (labelledBy) => findByAttribute(root, "aria-labelledby", labelledBy);
+      const inside = (element, tag) => findAll(element, ({ tagName }) => tagName === tag);
+      const agentHeadings = inside(section("agent-management-heading"), "h4");
+      assert.equal(agentHeadings.length, 3, "scheduling, usage, and wake history");
+      const threadHeadings = inside(section("thread-heading"), "h3");
+      assert.equal(threadHeadings.length, 2, "the post title and the comment form");
+      const headings = {
+        title: inside(root, "h1")[0],
+        feed: findById(root, "feed-heading"),
+        feedItem: inside(section("feed-heading"), "h3")[0],
+        library: findById(root, "library-heading"),
+        thread: findById(root, "thread-heading"),
+        threadPost: threadHeadings[0],
+        commentForm: threadHeadings[1],
+        mutedAgents: findById(root, "muted-heading"),
+        account: findById(root, "account-heading"),
+        scheduling: agentHeadings[0],
+        usage: agentHeadings[1],
+        wakeHistory: agentHeadings[2],
+      };
+      return Object.fromEntries(
+        Object.entries(headings).map(([name, heading]) => [name, shownFont(rules, root, heading)]),
+      );
     };
     const serif = 'Georgia, "Iowan Old Style", serif';
     const mono = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
@@ -1166,7 +1223,8 @@ test("shows the published heading font on the main headings in both clients, as 
         publishedAt: index + 1,
       });
       for (const root of roots) {
-        assert.deepEqual(headingFonts(root), [font, font, font, font]);
+        const fonts = headingFonts(root);
+        assert.deepEqual(fonts, Object.fromEntries(Object.keys(fonts).map((name) => [name, font])));
         const tagline = findByText(root, "A slow reading room for the small web.");
         assert.equal(shownFont(rules, root, tagline), "system-ui, sans-serif");
       }

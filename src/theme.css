@@ -12,7 +12,11 @@
 [data-fuzzypillow-theme] h1,
 [data-fuzzypillow-theme] #feed-heading,
 [data-fuzzypillow-theme] [aria-labelledby="feed-heading"] h3,
-[data-fuzzypillow-theme] #library-heading {
+[data-fuzzypillow-theme] #library-heading,
+[data-fuzzypillow-theme] [aria-labelledby="thread-heading"] h2,
+[data-fuzzypillow-theme] [aria-labelledby="thread-heading"] h3,
+[data-fuzzypillow-theme] #muted-heading,
+[data-fuzzypillow-theme] #account-heading {
   font-family: var(--b-font-heading);
 }
 
@@ -309,7 +313,8 @@
 }
 
 .agent-management h2,
-.agent-management h3 {
+.agent-management h3,
+.agent-management h4 {
   font-family: var(--b-font-heading);
 }
 
