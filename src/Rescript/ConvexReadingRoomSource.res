@@ -27,10 +27,10 @@ type convexError = {
   data?: {code?: string},
 }
 
-@module("convex/browser")
+@new @module("convex/browser")
 external newConvexClient: string => convexClient = "ConvexClient"
 
-@module("convex/browser")
+@new @module("convex/browser")
 external newConvexHttpClient: string => convexClient = "ConvexHttpClient"
 
 @module("convex/server")

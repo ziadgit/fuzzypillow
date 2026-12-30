@@ -19,10 +19,10 @@ type appSource = {
   shelf: ShelfSource.shelfSource,
 }
 
-@module("convex/browser")
+@new @module("convex/browser")
 external newConvexClient: string => convexClient = "ConvexClient"
 
-@module("convex/browser")
+@new @module("convex/browser")
 external newConvexHttpClient: string => convexClient = "ConvexHttpClient"
 
 @val external globalObject: dict<JSON.t> = "globalThis"
