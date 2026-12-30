@@ -5,8 +5,8 @@ type emptyArgs = {}
 type policyFrame
 
 /** The only principal field a browser sends: the person an admin names. */
-type grantArgs = {@as("subjectId") userId: string}
-type grantResponse = {allowed: bool, state?: string, code?: string}
+type roleArgs = {@as("subjectId") userId: string}
+type roleResponse = {allowed: bool, state?: string, code?: string}
 
 type convexError = {
   data?: {code?: string},
@@ -20,12 +20,14 @@ type grantOutcome =
 type failure =
   | SignedOut
   | Denied
+  | LastAdmin
   | Unconfirmed
 
 type adminGrantSource = {
   /** `true` only while the server confirms that the reader is an active admin. */
   subscribeAccess: (bool => unit) => unsubscribe,
   grant: string => promise<result<grantOutcome, failure>>,
+  remove: string => promise<result<unit, failure>>,
 }
 
 @module("convex/server")
@@ -48,17 +50,24 @@ external makeFunctionReference: string => functionReference = "makeFunctionRefer
 @send external convexGrant: (
   convexClient,
   functionReference,
-  grantArgs,
-) => promise<grantResponse> = "action"
+  roleArgs,
+) => promise<roleResponse> = "action"
+
+@send external convexRemove: (
+  convexClient,
+  functionReference,
+  roleArgs,
+) => promise<roleResponse> = "mutation"
 
 let failureOfCode = (code: option<string>): failure =>
   switch code {
   | Some("unauthenticated") => SignedOut
   | Some("denied" | "account_inactive") => Denied
+  | Some("last_admin") => LastAdmin
   | _ => Unconfirmed
   }
 
-/** Browser transport for making one existing user an admin. */
+/** Browser transport for adding and removing one admin. */
 let makeConvexAdminGrantSource = (
   client: convexClient,
   ~subscribeAuth: (WorkOsSession.authStatus => unit) => unsubscribe,
@@ -67,6 +76,17 @@ let makeConvexAdminGrantSource = (
   // limits already keep it live, so it adds no new read.
   let accessReference = makeFunctionReference("abusePolicyBrowser:currentPolicy")
   let grantReference = makeFunctionReference("workosAuth:grantWorkOsAdmin")
+  let removeReference = makeFunctionReference("workosAuth:revokeWorkOsAdmin")
+  // The one place that names a person, which the artifact check counts.
+  let request = (send, reference, userId, outcomeOf) =>
+    promiseThen(
+      send(client, reference, {userId: userId}),
+      response =>
+        Promise.resolve(
+          response.allowed ? Ok(outcomeOf(response)) : Error(failureOfCode(response.code)),
+        ),
+      error => Promise.resolve(Error(failureOfCode(error.data->Option.flatMap(it => it.code)))),
+    )
   {
     subscribeAccess: onAccess =>
       PrivateSubscription.make(
@@ -81,17 +101,9 @@ let makeConvexAdminGrantSource = (
         _ => (),
       ),
     grant: userId =>
-      promiseThen(
-        convexGrant(client, grantReference, {userId: userId}),
-        response =>
-          Promise.resolve(
-            switch response {
-            | {allowed: true, state: "existing"} => Ok(AlreadyAdmin)
-            | {allowed: true} => Ok(Granted)
-            | {code: ?code} => Error(failureOfCode(code))
-            },
-          ),
-        error => Promise.resolve(Error(failureOfCode(error.data->Option.flatMap(it => it.code)))),
+      request(convexGrant, grantReference, userId, response =>
+        response.state == Some("existing") ? AlreadyAdmin : Granted
       ),
+    remove: userId => request(convexRemove, removeReference, userId, _ => ()),
   }
 }

@@ -106,7 +106,7 @@ const setup = async () => {
 };
 
 /** The whole reading room over the real published functions. */
-const openRoom = async (t, subject, initialAuth = "SignedIn") => {
+const openRoom = async (t, subject, initialAuth = "SignedIn", form = "admin-grant") => {
   const document = {
     focused: null,
     createElement: (tagName) => new FakeElement(tagName, document),
@@ -152,6 +152,10 @@ const openRoom = async (t, subject, initialAuth = "SignedIn") => {
       room.sent.push([getFunctionName(reference), args]);
       return room.respond(() => as(t, subject).action(reference, args));
     },
+    mutation(reference, args) {
+      room.sent.push([getFunctionName(reference), args]);
+      return room.respond(() => as(t, subject).mutation(reference, args));
+    },
   };
   const root = document.body.appendChild(document.createElement("main"));
   room.handle = mountReadingRoom(
@@ -162,13 +166,13 @@ const openRoom = async (t, subject, initialAuth = "SignedIn") => {
   );
   const role = (name) =>
     all(document.body).find(
-      (element) => element.attributes["data-role"] === `admin-grant-${name}`,
+      (element) => element.attributes["data-role"] === `${form}-${name}`,
     );
   Object.assign(room, {
     byId: document.getElementById,
-    section: () => document.getElementById("admin-grant-heading").parent,
-    input: () => document.getElementById("admin-grant-user"),
-    problem: () => document.getElementById("admin-grant-error").textContent,
+    section: () => document.getElementById(`${form}-heading`).parent,
+    input: () => document.getElementById(`${form}-user`),
+    problem: () => document.getElementById(`${form}-error`).textContent,
     status: () => role("status").textContent,
     open: () => role("open"),
     confirm: () => role("confirm"),
@@ -191,7 +195,7 @@ const openRoom = async (t, subject, initialAuth = "SignedIn") => {
       room.input().value = userId;
       room.open().click();
     },
-    grant: async (userId) => {
+    submit: async (userId) => {
       room.ask(userId);
       room.confirm().click();
       await settle();
@@ -262,7 +266,7 @@ grantTest("an admin makes one existing user an admin, and a repeat changes nothi
     [reader, "active", "admin_action", admin],
   );
 
-  await room.grant(reader);
+  await room.submit(reader);
   assert.equal(room.status(), `${reader} was already an admin. Nothing changed.`);
   assert.deepEqual(await grants(t), stored);
 
@@ -276,7 +280,7 @@ grantTest("every denial reads the same and writes nothing", async () => {
   const room = await openRoom(t, admin);
   const seen = new Set();
   const tryDenied = async (userId) => {
-    await room.grant(userId);
+    await room.submit(userId);
     assert.match(room.status(), denial);
     assert.ok(!room.status().includes(userId));
     seen.add(room.status());
@@ -331,7 +335,7 @@ grantTest("an unconfirmed request keeps the question open for a safe retry", asy
     await forward();
     throw new Error("socket closed");
   };
-  await room.grant(reader);
+  await room.submit(reader);
   for (const [error, expected] of [
     [null, /could not confirm.*safe to try again/],
     [{ data: { code: "surprise" } }, /could not confirm.*safe to try again/],
@@ -472,7 +476,7 @@ grantTest("the control is named, labeled, and wired into the app", async () => {
   assert.match(room.byId(group.attributes["aria-labelledby"]).textContent, /an admin\?$/);
   assert.match(
     room.byId(group.attributes["aria-describedby"]).textContent,
-    /everything you can do as an admin.*cannot undo this here/,
+    /everything you can do as an admin.*adding or removing admins/,
   );
   const buttons = all(room.section()).filter((element) => element.tagName === "button");
   assert.equal(new Set(buttons.map((button) => button.textContent)).size, 3);
@@ -485,4 +489,200 @@ grantTest("the control is named, labeled, and wired into the app", async () => {
   assert.match(await read("App"), /~adminGrantSource=Some\(source\.adminGrant\)/);
   assert.match(await read("AdminGrantSource"), /"workosAuth:grantWorkOsAdmin"/);
   assert.doesNotMatch(await read("AdminGrantUi"), /ubjectId|innerHTML|setTimeout|console/);
+});
+
+const removalDenial = /^No admin was removed\. The user ID may be wrong, or this person may no longer be an admin\./;
+const openRemoval = (t, subject, auth = "SignedIn") => openRoom(t, subject, auth, "admin-removal");
+const setupTwoAdmins = async () => {
+  const t = await setup();
+  await t.run((ctx) =>
+    ctx.db.insert("principalRoles", {
+      subjectId: reader,
+      role: "admin",
+      state: "active",
+      grantSource: "admin_action",
+      grantedBy: admin,
+      createdAt: 2,
+    }),
+  );
+  return t;
+};
+const states = async (t) => (await grants(t)).map((grant) => [grant.subjectId, grant.state]);
+
+grantTest("an admin removes another admin after confirming", async () => {
+  const t = await setupTwoAdmins();
+  const room = await openRemoval(t, admin);
+  room.ask(` ${reader} `);
+  assert.deepEqual(room.sent, []);
+  assert.equal(room.byId("admin-removal-question").textContent, `Remove ${reader} as an admin?`);
+  assert.equal(room.document.activeElement, room.cancel());
+  assert.equal(room.byId("admin-grant-user").isShown, true, "the other form is left alone");
+  room.cancel().click();
+  assert.equal(room.document.activeElement, room.open());
+  assert.deepEqual(room.sent, []);
+
+  await room.submit(reader);
+  assert.equal(room.status(), `${reader} is no longer an admin.`);
+  assert.deepEqual(room.sent, [["workosAuth:revokeWorkOsAdmin", { subjectId: reader }]]);
+  assert.equal(room.input().value, "");
+  assert.equal(room.document.activeElement, room.input());
+  assert.deepEqual(await states(t), [
+    [admin, "active"],
+    [reader, "revoked"],
+  ]);
+  await room.sync();
+  assert.ok(room.section().isShown);
+  assert.equal((await openRemoval(t, reader)).section().isShown, false);
+  assert.deepEqual(lookups, []);
+});
+
+grantTest("removing one's own role clears both controls, whichever answer comes first", async () => {
+  for (const frameFirst of [true, false]) {
+    const t = await setupTwoAdmins();
+    const room = await openRemoval(t, admin);
+    if (frameFirst) {
+      room.respond = async (forward) => {
+        const answer = await forward();
+        await room.sync();
+        return answer;
+      };
+    }
+    await room.submit(admin);
+    if (!frameFirst) await room.sync();
+    assert.deepEqual(await states(t), [
+      [admin, "revoked"],
+      [reader, "active"],
+    ]);
+    for (const form of ["admin-grant", "admin-removal"]) {
+      const section = room.byId(`${form}-heading`).parent;
+      assert.equal(section.isShown, false);
+      assert.ok(!section.textContent.includes(admin));
+      assert.equal(room.byId(`${form}-user`).value, "");
+    }
+    assert.equal(room.status(), "");
+    assert.equal(room.document.activeElement.id, "feed-heading");
+  }
+});
+
+grantTest("the last active admin is told to add another one first", async () => {
+  const t = await setup();
+  const before = await grants(t);
+  const room = await openRemoval(t, admin);
+  await room.submit(admin);
+  assert.match(room.status(), /^Another active admin is needed.*Add one first/);
+  assert.equal(room.document.activeElement, room.input());
+  assert.ok(room.section().isShown);
+  assert.deepEqual(await grants(t), before);
+});
+
+grantTest("every denied removal reads the same and writes nothing", async () => {
+  const t = await setup();
+  const room = await openRemoval(t, admin);
+  const seen = new Set();
+  const tryDenied = async (userId) => {
+    await room.submit(userId);
+    assert.match(room.status(), removalDenial);
+    assert.ok(!room.status().includes(userId));
+    assert.equal(room.input().value, userId);
+    assert.equal(room.document.activeElement, room.input());
+    seen.add(room.status());
+  };
+  for (const userId of [reader, closed, missing]) await tryDenied(userId);
+  await t.run(async (ctx) => {
+    const [grant] = await ctx.db.query("principalRoles").take(1);
+    await ctx.db.patch("principalRoles", grant._id, { state: "revoked", revokedAt: 2, revokedBy: admin });
+  });
+  const before = await grants(t);
+  await tryDenied(admin);
+  assert.equal(seen.size, 1);
+  assert.deepEqual(await grants(t), before);
+});
+
+grantTest("an unconfirmed removal can be retried safely", async () => {
+  const t = await setupTwoAdmins();
+  const room = await openRemoval(t, admin);
+  room.respond = async (forward) => {
+    await forward();
+    throw new Error("socket closed");
+  };
+  await room.submit(reader);
+  assert.match(room.status(), /could not confirm that this admin was removed.*safe to try again/);
+  assert.equal(room.document.activeElement, room.confirm());
+  room.respond = () => Promise.reject({ data: { code: "unauthenticated" } });
+  room.confirm().click();
+  await settle();
+  assert.equal(room.status(), "Sign in again to remove an admin.");
+  room.respond = (forward) => forward();
+  room.confirm().click();
+  await settle();
+  assert.match(room.status(), removalDenial);
+  assert.deepEqual(await states(t), [
+    [admin, "active"],
+    [reader, "revoked"],
+  ]);
+});
+
+grantTest("the removal control is hidden from others and ignores a late result", async () => {
+  const t = await setupTwoAdmins();
+  for (const [subject, auth] of [
+    [missing, "SignedIn"],
+    [closed, "SignedIn"],
+    [admin, "SignedOut"],
+    [admin, "Working"],
+  ]) {
+    assert.equal((await openRemoval(t, subject, auth)).section().isShown, false);
+  }
+  const room = await openRemoval(t, admin);
+  let finish;
+  room.respond = () => new Promise((resolve) => (finish = resolve));
+  const assertCleared = () => {
+    assert.equal(room.section().isShown, false);
+    assert.ok(!room.section().textContent.includes(reader));
+    assert.equal(room.input().value, "");
+    assert.equal(room.status(), "");
+  };
+  const loseAccess = [
+    async () => room.setAuth("SignedOut"),
+    async () => {
+      await t.run(async (ctx) => {
+        const [grant] = await ctx.db.query("principalRoles").take(1);
+        await ctx.db.patch("principalRoles", grant._id, { state: "revoked", revokedAt: 3, revokedBy: admin });
+      });
+      await room.sync();
+    },
+  ];
+  for (const lose of loseAccess) {
+    room.setAuth("SignedIn");
+    await room.sync();
+    room.ask(reader);
+    room.confirm().click();
+    room.confirm().click();
+    await lose();
+    assertCleared();
+    assert.equal(room.document.activeElement.id, "feed-heading");
+    finish({ allowed: true, state: "revoked" });
+    await settle();
+    assertCleared();
+  }
+  assert.equal(room.sent.length, 2, "a repeated press sends nothing more");
+});
+
+grantTest("the removal control is labeled and shares no ID with the grant control", async () => {
+  const room = await openRemoval(await setup(), admin);
+  const label = all(room.section()).find((element) => element.tagName === "label");
+  assert.equal(label.attributes.for, room.input().id);
+  assert.equal(label.textContent, "WorkOS user ID of the admin to remove");
+  for (const id of room.input().attributes["aria-describedby"].split(" ")) {
+    assert.ok(all(room.section()).includes(room.byId(id)), id);
+  }
+  room.ask("not an id");
+  assert.match(room.problem(), /^Enter a user ID/);
+  assert.equal(room.document.activeElement, room.input());
+  room.ask(reader);
+  const group = room.confirm().parent;
+  assert.equal(group.attributes.role, "group");
+  assert.match(room.byId(group.attributes["aria-labelledby"]).textContent, /^Remove .* as an admin\?$/);
+  assert.match(room.byId(group.attributes["aria-describedby"]).textContent, /lose admin access/);
+  const ids = all(room.document.body).map((element) => element.id).filter(Boolean);
+  assert.equal(new Set(ids).size, ids.length);
 });

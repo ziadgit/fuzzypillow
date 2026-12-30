@@ -22,8 +22,9 @@ const allowedBrowserWorkOsFunctions = new Set([
   "exchangeWorkOsSessionAction",
   "grantWorkOsAdmin",
   "refreshWorkOsSessionAction",
+  "revokeWorkOsAdmin",
 ]);
-// An admin names the person to make an admin, so that one request argument is
+// An admin names the person to add or remove as an admin, so that one request argument is
 // the only principal field a browser may send.
 const adminGrantSourceFile = "AdminGrantSource.res";
 const countPrincipalFields = (text) => text.split("subjectId").length - 1;
@@ -215,8 +216,9 @@ assert(
   "the shipped browser artifact must not reference the operator's import functions",
 );
 assert(
-  browserBundle.includes("workosAuth:grantWorkOsAdmin"),
-  "the shipped browser artifact must contain the real admin-grant transport",
+  browserBundle.includes("workosAuth:grantWorkOsAdmin") &&
+    browserBundle.includes("workosAuth:revokeWorkOsAdmin"),
+  "the shipped browser artifact must contain the real admin grant and removal transport",
 );
 const allowedWorkOsReferences = new Set([
   "workosAuth:createHumanComment",
@@ -224,6 +226,7 @@ const allowedWorkOsReferences = new Set([
   "workosAuth:exchangeWorkOsSessionAction",
   "workosAuth:grantWorkOsAdmin",
   "workosAuth:refreshWorkOsSessionAction",
+  "workosAuth:revokeWorkOsAdmin",
 ]);
 for (const reference of browserBundle.match(/workosAuth:[A-Za-z0-9_]+/g) ?? []) {
   assert(
