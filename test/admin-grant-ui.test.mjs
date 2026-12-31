@@ -53,6 +53,9 @@ class FakeElement {
     this.children.push(child);
     return child;
   }
+  contains(other) {
+    return other === this || this.children.some((child) => child.contains(other));
+  }
   setAttribute(name, value) {
     this.attributes[name] = value;
   }

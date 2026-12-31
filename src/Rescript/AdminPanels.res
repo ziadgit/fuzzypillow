@@ -18,27 +18,30 @@ type adminPanels = {
 }
 
 /**
- * Admin panels that stay hidden until the server has answered this viewer as an
- * active admin. Make this before mounting any panel content: its subscription
- * must hear of lost access first, while focus is still inside the panel.
+ * The administrator's group: admin panels and admin controls that stay hidden
+ * until the server has answered this viewer as an active admin. Make this before
+ * mounting any panel content: its subscription must hear of lost access first,
+ * while focus is still inside the group.
  */
 let make = (
-  root: BrowserDom.element,
+  group: BrowserDom.element,
   source: option<AdminGrantSource.adminGrantSource>,
   ~moveFocus: unit => unit,
   ~onGranted: unit => unit,
 ): adminPanels => {
   let panels: ref<array<BrowserDom.element>> = ref([])
   let isAdmin = ref(false)
+  group->WakeHistoryUi.setHidden(true)
   let holdsFocus = () =>
     switch document->activeElement->Nullable.toOption {
-    | Some(active) => panels.contents->Array.some(panel => panel->contains(active))
+    | Some(active) => group->contains(active)
     | None => false
     }
   let setAccess = allowed =>
     if allowed != isAdmin.contents {
       let hadFocus = !allowed && holdsFocus()
       isAdmin := allowed
+      group->WakeHistoryUi.setHidden(!allowed)
       panels.contents->Array.forEach(panel => panel->WakeHistoryUi.setHidden(!allowed))
       if hadFocus {
         moveFocus()
@@ -61,7 +64,7 @@ let make = (
       let host = document->createElement("div")
       details->appendChild(summary)
       details->appendChild(host)
-      root->appendChild(details)
+      group->appendChild(details)
       panels := Array.concat(panels.contents, [details])
       {details, summary, host}
     },

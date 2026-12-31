@@ -318,8 +318,14 @@ let mountReadingRoom = (
 
   let threadOpen = ref(false)
   let themeEditorHandle: ref<option<ThemeEditorUi.themeEditorHandle>> = ref(None)
+  let adminGroup = document->createElement("section")
+  adminGroup->setAttribute("class", "admin-group")
+  adminGroup->setAttribute("aria-labelledby", "admin-group-heading")
+  let adminHeading = makeChild("h2", "Administration")
+  adminHeading->setAttribute("id", "admin-group-heading")
+  adminGroup->appendChild(adminHeading)
   let adminPanels = AdminPanels.make(
-    root,
+    adminGroup,
     adminGrantSource,
     ~moveFocus=() => {
       // The feed is hidden while a thread is open.
@@ -382,7 +388,7 @@ let mountReadingRoom = (
   }
 
   let stopImportProgress = switch importProgressSource {
-  | Some(importProgress) => ImportProgress.mountImportProgress(root, importProgress).destroy
+  | Some(importProgress) => ImportProgress.mountImportProgress(adminGroup, importProgress).destroy
   | None => () => ()
   }
 
@@ -437,7 +443,7 @@ let mountReadingRoom = (
   let stopAdminGrant = switch adminGrantSource {
   | Some(adminGrant) =>
     let grantHost = document->createElement("div")
-    root->appendChild(grantHost)
+    adminGroup->appendChild(grantHost)
     AdminGrantUi.mountAdminGrant(grantHost, adminGrant, ~fallbackFocus=feedHeading).destroy
   | None => () => ()
   }
@@ -455,6 +461,7 @@ let mountReadingRoom = (
     ).destroy
   | None => () => ()
   }
+  root->appendChild(adminGroup)
 
   let connectionStatus = ref("connecting")
   let feedPager: ref<option<ReadingRoomDomain.pager<ReadingRoomDomain.feedItem>>> = ref(None)

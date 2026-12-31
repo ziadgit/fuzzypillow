@@ -189,6 +189,7 @@ const openRoom = async (t, subject, initialAuth = subject === null ? "SignedOut"
   );
   const summaries = () => all(root).filter((element) => element.tagName === "summary");
   const room = {
+    root,
     document,
     handle,
     live,
@@ -197,9 +198,12 @@ const openRoom = async (t, subject, initialAuth = subject === null ? "SignedOut"
       summaries()
         .filter((element) => element.isShown)
         .map((element) => element.textContent),
-    /** Everything on screen that names an admin or sits inside an admin panel. */
+    /** Everything on screen that names an admin or sits inside an admin panel or group. */
     shownAdminParts: () => {
-      const panels = summaries().map((element) => element.parent);
+      const panels = [
+        ...summaries().map((element) => element.parent),
+        ...all(root).filter((element) => element.attributes.class === "admin-group"),
+      ];
       return all(root).filter(
         (element) =>
           element.isShown &&
@@ -293,6 +297,39 @@ panelTest("an admin gets all seven panels, but only once the server has answered
   for (const title of panelTitles) {
     assert.equal(room.summary(title).parent.attributes.open, undefined, `${title} starts closed`);
   }
+});
+
+panelTest("an administrator's controls form one group at the end of the room, below the Library", async () => {
+  const room = await openRoom(await setup(), admin);
+  await room.sync();
+  const children = room.root.children;
+  const group = children.at(-1);
+  assert.equal(group.attributes.class, "admin-group");
+  assert.equal(group.children[0].textContent, "Administration");
+  const library = room.document.getElementById("library-heading").parent;
+  const readersColumn = children.slice(children.indexOf(library) + 1, -1);
+  assert.ok(readersColumn.length > 0, "the reader's sections sit between the Library and the group");
+  for (const title of panelTitles) {
+    const summary = room.summary(title);
+    assert.ok(group.contains(summary), `${title} sits in the admin group`);
+    assert.equal(
+      readersColumn.some((element) => element.contains(summary)),
+      false,
+      `${title} is not in the reader's column`,
+    );
+  }
+  assert.ok(group.contains(room.document.getElementById("import-progress-heading")));
+  assert.equal(children.filter((element) => element.attributes.class === "admin-group").length, 1);
+});
+
+panelTest("a reader's page carries no admin group, heading, or panel", async () => {
+  const room = await openRoom(await setup(), reader);
+  await room.sync();
+  const group = room.root.children.at(-1);
+  assert.equal(group.attributes.class, "admin-group");
+  assert.equal(group.isShown, false);
+  assert.equal(room.document.getElementById("admin-group-heading").isShown, false);
+  assert.deepEqual(room.shownAdminParts(), []);
 });
 
 panelTest("a failed check shows nothing, and a later one keeps the last answer", async () => {
