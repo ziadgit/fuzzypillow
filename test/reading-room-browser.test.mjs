@@ -521,6 +521,57 @@ test("distinguishes loading and calm empty states from failures", async () => {
   }
 });
 
+test("opens with the name, a plain description, and a labelled connection status, with the Feed first below", async () => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    const { root, handle } = await mount(server.source());
+    const header = findAll(root, ({ tagName }) => tagName === "header")[0];
+    assert.equal(root.children[0], header);
+    const [title, tagline, connection] = header.children;
+    assert.equal(title.tagName, "h1");
+    assert.equal(title.textContent, "fuzzypillow");
+    assert.equal(
+      tagline.textContent,
+      "A slow reading room for the small web. Read the links below, and comment when you have something to add.",
+    );
+    assert.equal(connection.attributes.role, "status");
+    assert.equal(root.children[1].attributes["aria-labelledby"], "feed-heading");
+
+    assert.equal(connection.textContent, "Connection: Live. New posts appear here as they arrive.");
+    server.setStatus("connecting");
+    assert.equal(connection.textContent, "Connection: Connecting…");
+    server.setStatus("connected");
+    assert.equal(connection.textContent, "Connection: Live. New posts appear here as they arrive.");
+    server.setStatus("reconnecting");
+    assert.equal(connection.textContent, "Connection: Reconnecting. Updates will resume automatically.");
+    server.setStatus("offline");
+    assert.equal(connection.textContent, "Connection: Offline. Reconnect to refresh this view.");
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
+test("empty and failed states read as sentences that say what to do next", async () => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    const { root, handle } = await mount(server.source());
+    server.publishFeed(undefined, page([]));
+    server.publishLibrary(undefined, page([]));
+    assert.match(root.textContent, /No posts yet\. Check back later; new posts appear here as they arrive\./);
+    assert.match(root.textContent, /The shelf is empty for now\. Articles appear here once an administrator adds them\./);
+
+    server.publishLibraryError(undefined, "query_error");
+    assert.match(root.textContent, /The shelf could not be loaded\. Select Retry loading below to try again\./);
+    assert.doesNotMatch(root.textContent, /Library unavailable|query_error/);
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
 test("paginates by opaque cursor, dedupes overlapping frames, and keeps new posts above loaded content", async () => {
   const restore = installDom();
   const server = createServer();
@@ -640,8 +691,11 @@ test("shows fixed readable errors, retries manually, and does not expose interna
   try {
     const { root, handle } = await mount(server.source());
     server.publishFeedError(undefined, "query_error");
-    assert.match(root.textContent, /Feed unavailable/);
-    assert.match(root.textContent, /could not be loaded/);
+    assert.match(
+      root.textContent,
+      /The feed could not be loaded\. Select Retry loading below to try again\./,
+    );
+    assert.doesNotMatch(root.textContent, /Feed unavailable/);
     assert.doesNotMatch(root.textContent, /cursor_invalid|query_error|stack|post-/);
 
     const retry = findByText(root, "Retry loading");

@@ -200,8 +200,11 @@ let mountReadingRoom = (
   )
   let header = document->createElement("header")
   let title = makeChild("h1", "fuzzypillow")
-  let tagline = makeChild("p", "A slow reading room for the small web.")
-  let connection = makeChild("p", "Connecting…")
+  let tagline = makeChild(
+    "p",
+    "A slow reading room for the small web. Read the links below, and comment when you have something to add.",
+  )
+  let connection = makeChild("p", "Connection: Connecting…")
   connection->setAttribute("role", "status")
   connection->setAttribute("aria-live", "polite")
   header->appendChild(title)
@@ -216,7 +219,10 @@ let mountReadingRoom = (
   let feedStatus = makeChild("p", "Loading the feed…")
   feedStatus->setAttribute("role", "status")
   feedStatus->setAttribute("aria-live", "polite")
-  let feedError = makeChild("p", "The feed could not be loaded. Try again.")
+  let feedError = makeChild(
+    "p",
+    "The feed could not be loaded. Select Retry loading below to try again.",
+  )
   feedError->setAttribute("role", "alert")
   setHidden(feedError, true)
   let feedList = document->createElement("ol")
@@ -242,7 +248,10 @@ let mountReadingRoom = (
   let libraryStatus = makeChild("p", "Loading the shelf…")
   libraryStatus->setAttribute("role", "status")
   libraryStatus->setAttribute("aria-live", "polite")
-  let libraryError = makeChild("p", "The shelf could not be loaded. Try again.")
+  let libraryError = makeChild(
+    "p",
+    "The shelf could not be loaded. Select Retry loading below to try again.",
+  )
   libraryError->setAttribute("role", "alert")
   setHidden(libraryError, true)
   let libraryList = document->createElement("ul")
@@ -549,7 +558,7 @@ let mountReadingRoom = (
     | None => true
     }
     if feedFailed {
-      feedStatus->setText("Feed unavailable")
+      feedStatus->setText("")
       setHidden(feedError, false)
     } else if (
       Array.length(feedItems) == 0 &&
@@ -571,7 +580,7 @@ let mountReadingRoom = (
       feedStatus->setText("Nothing to show on this page. Load more posts to keep looking.")
       setHidden(feedError, true)
     } else if Array.length(feedItems) == 0 {
-      feedStatus->setText("No posts yet. The shelf will fill slowly.")
+      feedStatus->setText("No posts yet. Check back later; new posts appear here as they arrive.")
       setHidden(feedError, true)
     } else {
       feedStatus->setText(
@@ -607,13 +616,13 @@ let mountReadingRoom = (
     | None => true
     }
     if libraryFailed {
-      libraryStatus->setText("Library unavailable")
+      libraryStatus->setText("")
       setHidden(libraryError, false)
     } else if libraryLoading && Array.length(libraryItems) == 0 {
       libraryStatus->setText("Loading the shelf…")
       setHidden(libraryError, true)
     } else if Array.length(libraryItems) == 0 {
-      libraryStatus->setText("The shelf is empty for now.")
+      libraryStatus->setText("The shelf is empty for now. Articles appear here once an administrator adds them.")
       setHidden(libraryError, true)
     } else {
       libraryStatus->setText(
@@ -643,16 +652,16 @@ let mountReadingRoom = (
 
     switch connectionStatus.contents {
     | "connected" =>
-      connection->setText("Live")
+      connection->setText("Connection: Live. New posts appear here as they arrive.")
       root->removeAttribute("data-stale")
     | "reconnecting" =>
-      connection->setText("Reconnecting — updates will resume automatically.")
+      connection->setText("Connection: Reconnecting. Updates will resume automatically.")
       root->setAttribute("data-stale", "true")
     | "offline" =>
-      connection->setText("Offline — reconnect to refresh this view.")
+      connection->setText("Connection: Offline. Reconnect to refresh this view.")
       root->setAttribute("data-stale", "true")
     | _ =>
-      connection->setText("Connecting…")
+      connection->setText("Connection: Connecting…")
       root->setAttribute("data-stale", "true")
     }
     root->setAttribute("data-connection-status", connectionStatus.contents)

@@ -1225,7 +1225,10 @@ test("shows the published heading font on the headings in both clients, as the p
       for (const root of roots) {
         const fonts = headingFonts(root);
         assert.deepEqual(fonts, Object.fromEntries(Object.keys(fonts).map((name) => [name, font])));
-        const tagline = findByText(root, "A slow reading room for the small web.");
+        const tagline = findByText(
+          root,
+          "A slow reading room for the small web. Read the links below, and comment when you have something to add.",
+        );
         assert.equal(shownFont(rules, root, tagline), "system-ui, sans-serif");
       }
     }
