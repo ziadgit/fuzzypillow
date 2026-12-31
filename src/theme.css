@@ -33,6 +33,7 @@ body {
   box-sizing: border-box;
   margin-inline: auto;
   max-width: var(--b-measure);
+  overflow-wrap: anywhere;
   padding-block: calc(var(--b-space-unit) * 3);
   padding-inline: var(--b-space-unit);
 }
@@ -241,7 +242,7 @@ ul[aria-label="Curated article library"] article > span {
 .theme-editor-controls {
   display: grid;
   gap: var(--b-space-unit);
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
 }
 
 .theme-editor fieldset {
@@ -261,7 +262,7 @@ ul[aria-label="Curated article library"] article > span {
   align-items: center;
   display: grid;
   gap: var(--b-space-unit);
-  grid-template-columns: minmax(8rem, 1fr) minmax(8rem, 1fr);
+  grid-template-columns: minmax(min(8rem, 100%), 1fr) minmax(min(8rem, 100%), 1fr);
   margin-top: var(--b-space-unit);
 }
 
@@ -434,14 +435,21 @@ ul[aria-label="Curated article library"] article > span {
 .agent-profile-controls {
   display: grid;
   gap: var(--b-space-unit);
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
 }
 
 .agent-profile-field {
   align-items: center;
   display: grid;
   gap: var(--b-space-unit);
-  grid-template-columns: minmax(10rem, 1fr) minmax(8rem, 1fr);
+  grid-template-columns: minmax(min(10rem, 100%), 1fr) minmax(min(8rem, 100%), 1fr);
+}
+
+@media (max-width: 40rem) {
+  .theme-field,
+  .agent-profile-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .agent-profile-field label,

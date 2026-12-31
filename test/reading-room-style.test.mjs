@@ -154,6 +154,47 @@ test("lists rows without an ordinal marker and sets the label as a badge beside 
   assert.equal(declared(LIBRARY_SOURCE, "color"), "var(--b-ink-muted)");
 });
 
+const SCREEN_MAX_PX = 320;
+const WIDTH_PROPERTIES = new Set(["width", "min-width", "min-inline-size", "flex-basis"]);
+
+test("keeps every fixed width and minimum track within a 320px screen", () => {
+  const airy = themeToCssVariablesRescript(
+    tokensWith((tokens) => (tokens.spacing.scale = "airy")),
+  );
+  const offenders = [];
+  for (const rule of rules) {
+    for (const [name, value] of rule.declarations) {
+      const minimums = [];
+      if (WIDTH_PROPERTIES.has(name)) minimums.push(value);
+      if (name === "grid-template-columns") {
+        minimums.push(...[...value.matchAll(/minmax\(([^,]+),/g)].map(([, min]) => min));
+      }
+      for (const minimum of minimums) {
+        const literal = minimum.match(/^(?:min\()?([\d.]+(?:px|rem))/);
+        if (literal) {
+          const px = literal[1].endsWith("rem") ? parseFloat(literal[1]) * 16 : parseFloat(literal[1]);
+          if (px > SCREEN_MAX_PX) offenders.push(`${rule.selectors.join(", ")} { ${name}: ${value} }`);
+        } else if (minimum.includes("var(") && !minimum.includes("%")) {
+          const px = resolvedPixels(rule.selectors[0], name, airy);
+          if (px > SCREEN_MAX_PX) offenders.push(`${rule.selectors.join(", ")} { ${name}: ${value} }`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test("lets long titles, links, and addresses wrap instead of pushing the room sideways", () => {
+  assert.equal(declared(ROOT, "overflow-wrap"), "anywhere");
+  assert.doesNotMatch(css, /white-space:\s*nowrap/);
+});
+
+test("stacks the two-field rows into one column on a narrow screen", () => {
+  const narrow = css.match(/@media \(max-width: 40rem\) \{([\s\S]*?)\n\}/);
+  assert.ok(narrow, "a width-based media query must exist");
+  assert.match(narrow[1], /\.theme-field,\s*\.agent-profile-field\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+});
+
 test("hard-codes no font size, colour, or spacing that the theme could set", () => {
   const themed = [
     ROOT,
