@@ -38,6 +38,14 @@ body {
   padding-inline: var(--b-space-unit);
 }
 
+#root[data-fuzzypillow-theme]::before {
+  background-color: var(--b-background);
+  content: "";
+  inset: 0;
+  position: fixed;
+  z-index: -1;
+}
+
 #root > header > h1 {
   font-size: var(--b-step-5);
 }

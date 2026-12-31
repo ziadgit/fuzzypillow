@@ -224,3 +224,47 @@ test("hard-codes no font size, colour, or spacing that the theme could set", () 
     }
   }
 });
+
+const PAGE = "#root[data-fuzzypillow-theme]::before";
+
+test("paints the theme's background behind the whole page, not only the column", () => {
+  assert.equal(declared(PAGE, "background-color"), "var(--b-background)");
+  assert.equal(declared(PAGE, "position"), "fixed");
+  assert.equal(declared(PAGE, "inset"), "0");
+  assert.equal(declared(PAGE, "z-index"), "-1");
+
+  for (const selector of ["html", "body"]) {
+    const painted = rules.filter(
+      (rule) =>
+        rule.selectors.includes(selector) &&
+        (rule.declarations.has("background") || rule.declarations.has("background-color")),
+    );
+    assert.equal(painted.length, 0, `${selector} must not paint its own background`);
+  }
+
+  for (const rule of rules) {
+    for (const property of ["background", "background-color"]) {
+      if (!rule.declarations.has(property)) continue;
+      assert.match(
+        rule.declarations.get(property),
+        /^var\(--b-[\w-]+\)$/,
+        `${rule.selectors.join(", ")} paints a colour outside the theme`,
+      );
+    }
+  }
+});
+
+test("the painted page behind the column follows a published background colour", () => {
+  const preset = themeToCssVariablesRescript(presetTokensRescript());
+  const published = themeToCssVariablesRescript(
+    tokensWith((tokens) => (tokens.palette.background = "#0F2A3C")),
+  );
+  const page = (variables) => substitute(declared(PAGE, "background-color"), variables);
+  const column = (variables) =>
+    substitute(declared("[data-fuzzypillow-theme]", "background-color"), variables);
+
+  assert.equal(page(preset), preset["--b-background"]);
+  assert.equal(page(published), "#0F2A3C");
+  assert.equal(page(published), column(published));
+  assert.notEqual(page(preset), page(published));
+});
