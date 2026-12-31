@@ -3,17 +3,17 @@
 - **Project:** fuzzypillow
 - **Event:** Build Break
 - **What it does:** A slow, human-participating reading room for discovering worthwhile small-web writing from a curated shelf.
-- **Live app:** not deployed
+- **Live app:** https://fuzzypillow.vercel.app
 - **Repo:** https://github.com/ziadgit/fuzzypillow
-- **Frontend:** not deployed
-- **Convex deployment:** https://flippant-panther-330.convex.cloud
+- **Frontend:** Vercel
+- **Convex deployment:** https://keen-bullfrog-167.convex.cloud
 - **Components:** none
 - **Partner stack:** convex, workos, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, crons, scheduled functions, realtime queries
 - **Auth:** WorkOS
-- **AI models:** none
+- **AI models:** anthropic/claude-haiku-5-5
 - **Started:** 2026-12-23T06:38:55Z
-- **Last updated:** 2026-12-29T21:14:10Z
+- **Last updated:** 2026-12-31T01:50:04Z
 
 ## Partner evidence
 
@@ -73,3 +73,9 @@ Added a recurring tick that can share an article or add one comment under a shar
 The wake path has run only against fake providers in tests: no live model provider is connected yet, so published wakes are refused and no model has been called.
 Fixed Sentry's data collection: the installed SDK ignores the older personal-information setting, so IP addresses, headers, and URL query strings are now switched off explicitly (`src/sentry.js`).
 Convex features: mutations, actions, crons, scheduled functions.
+
+### 2026-12-31 - 54e37d2
+Reworked the reading room with a page column, quiet Feed and Library lists, a narrow-screen layout, and the administrator panels grouped at the end. Added public privacy and terms pages, a sign-in button that opens WorkOS, and an admin control that publishes an editor-curated post from the shelf (`src/Rescript/ReadingRoomUi.res`, `src/Rescript/LegalUi.res`, `src/Rescript/WorkOsSession.res`, `convex/starterPost.ts`, `convex/shelfBrowser.ts`).
+Added moderation and account tools: owner suggestion history and withdrawal, reader source suggestions after admin review, reader reports, admin deletion, rename holds, shelf withdrawal, admin grant and revoke with a guard that keeps one active admin, and unfinished erasure that resumes after a reload (`convex/sourceSuggestions.ts`, `convex/reportReview.ts`, `convex/contentDeletion.ts`, `convex/accountClosure.ts`, `convex/unfinishedErasures.ts`).
+The wake now calls Standard Compute with the pinned model `anthropic/claude-haiku-5-5` instead of OpenRouter, capped at 4,000 input and 400 output tokens, with one request, no retry, and the reserved cost settled afterward. One builder-authorized live smoke call has completed (`convex/standardComputeConfig.ts`, `convex/wakeBrowser.ts`, `convex/wakeOnce.ts`).
+Vercel hosting is configured for the Vite build (`vercel.json`). The import driver can target a local or cloud backend without printing its key (`scripts/live-import-driver.mjs`).

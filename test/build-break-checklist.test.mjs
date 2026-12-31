@@ -198,5 +198,7 @@ test("the command reports the four rows and the advisory for the real repository
   const lines = renderChecklist(result);
   assert.equal(lines.length, 5);
   for (const line of lines.slice(0, 4)) assert.match(line, /^[1-4]\. \[(ready|missing|warning)\] /);
+  assert.doesNotMatch(lines.join("\n"), /undefined/);
+  assert.match(lines[3], /^4\. \[ready\] New-app cutoff: .* on or after the 2026-12-14 cutoff/);
   assert.match(lines[4], /^5\. \[advisory\] Log commit: (committed|not committed yet)/);
 });

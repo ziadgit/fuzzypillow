@@ -148,7 +148,7 @@ export const collectChecklist = async (root) => {
     readiness,
     proven,
     partners: installed.contract.partners,
-    cutoff: installed.contract.cutoff,
+    cutoff: installed.contract.logFormat.cutoff,
     logCommitted: isLogCommitted(root),
   });
 };
