@@ -25,6 +25,50 @@
   outline-offset: 2px;
 }
 
+body {
+  margin: 0;
+}
+
+#root[data-fuzzypillow-theme] {
+  box-sizing: border-box;
+  margin-inline: auto;
+  max-width: var(--b-measure);
+  padding-block: calc(var(--b-space-unit) * 3);
+  padding-inline: var(--b-space-unit);
+}
+
+#root > header > h1 {
+  font-size: var(--b-step-5);
+}
+
+#root > header > p {
+  font-size: var(--b-step-1);
+}
+
+#root > section > h2 {
+  font-size: var(--b-step-4);
+}
+
+#root > section {
+  margin-block-end: calc(var(--b-space-unit) * 4);
+}
+
+ol[aria-label="Chronological feed"] > li,
+ul[aria-label="Curated article library"] > li {
+  border-bottom: var(--b-border-w) solid var(--b-rule);
+  padding: var(--b-row-pad);
+}
+
+ol[aria-label="Chronological feed"] h3,
+ul[aria-label="Curated article library"] h3 {
+  font-size: var(--b-step-3);
+}
+
+ol[aria-label="Chronological feed"] article > span,
+ul[aria-label="Curated article library"] article > span {
+  font-size: var(--b-step-0);
+}
+
 [data-fuzzypillow-theme] .comment-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

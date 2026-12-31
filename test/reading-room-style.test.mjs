@@ -1,0 +1,161 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import {
+  presetTokens as presetTokensRescript,
+  themeToCssVariables as themeToCssVariablesRescript,
+} from "../lib/es6/src/Rescript/ThemeDomain.res.mjs";
+
+const css = await readFile(new URL("../src/theme.css", import.meta.url), "utf8");
+
+const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(
+  ([, selectors, body]) => ({
+    selectors: selectors.split(",").map((selector) => selector.trim()),
+    declarations: new Map(
+      [...body.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]),
+    ),
+  }),
+);
+
+const declared = (selector, property) => {
+  const found = rules.filter(
+    (rule) => rule.selectors.includes(selector) && rule.declarations.has(property),
+  );
+  assert.equal(found.length, 1, `${selector} must declare ${property} exactly once`);
+  return found[0].declarations.get(property);
+};
+
+const tokensWith = (change) => {
+  const tokens = structuredClone(presetTokensRescript());
+  change(tokens);
+  return tokens;
+};
+
+const substitute = (value, variables) =>
+  value.replace(/var\((--[\w-]+)\)/g, (_, name) => {
+    assert.ok(name in variables, `unknown variable ${name}`);
+    return variables[name];
+  });
+
+const pixels = (text) => {
+  const calc = text.match(/^calc\((.+) \* ([\d.]+)\)$/);
+  if (calc) return pixels(calc[1]) * Number(calc[2]);
+  const px = text.match(/^([\d.]+)px$/);
+  assert.ok(px, `unsupported length: ${text}`);
+  return Number(px[1]);
+};
+
+const resolvedPixels = (selector, property, variables) =>
+  pixels(substitute(declared(selector, property), variables));
+
+const ROOT = "#root[data-fuzzypillow-theme]";
+const TITLE = "#root > header > h1";
+const TAGLINE = "#root > header > p";
+const SECTION_HEADING = "#root > section > h2";
+const FEED_ENTRY_HEADING = 'ol[aria-label="Chronological feed"] h3';
+const LIBRARY_ENTRY_HEADING = 'ul[aria-label="Curated article library"] h3';
+const FEED_ENTRY_LABEL = 'ol[aria-label="Chronological feed"] article > span';
+const LIBRARY_ENTRY_LABEL = 'ul[aria-label="Curated article library"] article > span';
+const FEED_ROW = 'ol[aria-label="Chronological feed"] > li';
+const LIBRARY_ROW = 'ul[aria-label="Curated article library"] > li';
+const SECTION = "#root > section";
+
+test("gives the reading room a centred column that follows the published measure", () => {
+  assert.equal(declared(ROOT, "max-width"), "var(--b-measure)");
+  assert.equal(declared(ROOT, "margin-inline"), "auto");
+
+  const measures = ["narrow", "normal", "wide"].map((measure) =>
+    substitute(
+      declared(ROOT, "max-width"),
+      themeToCssVariablesRescript(tokensWith((tokens) => (tokens.spacing.measure = measure))),
+    ),
+  );
+  assert.deepEqual(measures, ["64ch", "72ch", "88ch"]);
+  assert.equal(new Set(measures).size, 3);
+});
+
+test("takes the page margin from the stylesheet and the gutter from the spacing unit", () => {
+  assert.equal(declared("body", "margin"), "0");
+
+  const compact = themeToCssVariablesRescript(
+    tokensWith((tokens) => (tokens.spacing.scale = "compact")),
+  );
+  const airy = themeToCssVariablesRescript(tokensWith((tokens) => (tokens.spacing.scale = "airy")));
+  assert.equal(resolvedPixels(ROOT, "padding-inline", compact), 4);
+  assert.equal(resolvedPixels(ROOT, "padding-inline", airy), 8);
+  assert.equal(resolvedPixels(ROOT, "padding-block", compact), 12);
+});
+
+test("sets title, tagline, headings, and entries from the published type scale", () => {
+  const preset = themeToCssVariablesRescript(presetTokensRescript());
+  const changed = themeToCssVariablesRescript(
+    tokensWith((tokens) => {
+      tokens.typography.scaleRatio = 1.333;
+      tokens.typography.baseFontSizePx = 18;
+    }),
+  );
+  const expectations = [
+    [TITLE, "--b-step-5"],
+    [TAGLINE, "--b-step-1"],
+    [SECTION_HEADING, "--b-step-4"],
+    [FEED_ENTRY_HEADING, "--b-step-3"],
+    [LIBRARY_ENTRY_HEADING, "--b-step-3"],
+    [FEED_ENTRY_LABEL, "--b-step-0"],
+    [LIBRARY_ENTRY_LABEL, "--b-step-0"],
+  ];
+  for (const [selector, variable] of expectations) {
+    const value = declared(selector, "font-size");
+    assert.equal(value, `var(${variable})`, `${selector} must use ${variable}`);
+    assert.equal(substitute(value, preset), preset[variable]);
+    assert.notEqual(substitute(value, preset), substitute(value, changed), selector);
+  }
+});
+
+test("takes row and section spacing from the density and spacing unit, not the browser", () => {
+  assert.equal(declared(FEED_ROW, "padding"), "var(--b-row-pad)");
+  assert.equal(declared(LIBRARY_ROW, "padding"), "var(--b-row-pad)");
+  assert.equal(declared(SECTION, "margin-block-end"), "calc(var(--b-space-unit) * 4)");
+
+  const normal = themeToCssVariablesRescript(presetTokensRescript());
+  assert.equal(resolvedPixels(FEED_ROW, "padding", normal), 18);
+  assert.equal(resolvedPixels(SECTION, "margin-block-end", normal), 24);
+
+  const compact = themeToCssVariablesRescript(
+    tokensWith((tokens) => {
+      tokens.spacing.scale = "compact";
+      tokens.density = "compact";
+    }),
+  );
+  assert.equal(resolvedPixels(FEED_ROW, "padding", compact), 8);
+  assert.equal(resolvedPixels(SECTION, "margin-block-end", compact), 16);
+});
+
+test("hard-codes no font size, colour, or spacing that the theme could set", () => {
+  const themed = [
+    ROOT,
+    "body",
+    TITLE,
+    TAGLINE,
+    SECTION_HEADING,
+    FEED_ENTRY_HEADING,
+    LIBRARY_ENTRY_HEADING,
+    FEED_ENTRY_LABEL,
+    LIBRARY_ENTRY_LABEL,
+    FEED_ROW,
+    LIBRARY_ROW,
+    SECTION,
+  ];
+  for (const selector of themed) {
+    const matching = rules.filter((rule) => rule.selectors.includes(selector));
+    assert.ok(matching.length > 0, `${selector} has no rule`);
+    for (const { declarations } of matching) {
+      for (const [name, value] of declarations) {
+        assert.doesNotMatch(
+          value,
+          /\d(?:\.\d+)?(?:px|rem|em|ch|%)\b|#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i,
+          `${selector} { ${name}: ${value} } hard-codes a value`,
+        );
+      }
+    }
+  }
+});
