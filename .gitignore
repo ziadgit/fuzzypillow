@@ -31,3 +31,11 @@ logs/
 .DS_Store
 Thumbs.db
 .gstack/
+
+# Agent tooling installed per machine, not product. `.agents/skills/buildbreak`
+# stays tracked because the release flow reads its references.
+.claude/
+.agents/skills/convex*/
+skills-lock.json
+CLAUDE.md
+AGENTS.md
