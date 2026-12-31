@@ -10,7 +10,7 @@ import { readBuildBreakContract } from "./build-break-contract.mjs";
 import { createGit, findNewEvidence, isProductFile } from "./build-log-update.mjs";
 import { checkBuildLog, logPath, readLogField } from "./build-log.mjs";
 import { checkPartnerProof } from "./partner-proof.mjs";
-import { checkReadinessRecord, parseReadinessRecord, readinessPath } from "./readiness-record.mjs";
+import { checkReadinessRecord, isDate, parseReadinessRecord, readinessPath } from "./readiness-record.mjs";
 
 const maxDetails = 5;
 const fixturePath = "fixtures/approved-50-v1.json";
@@ -48,6 +48,66 @@ const publicRemote = (remote) => {
   const match = /^(?:https:\/\/|git@|ssh:\/\/git@)(github\.com)[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(remote);
   return match ? `https://${match[1]}/${match[2]}` : null;
 };
+
+// The builder's dated confirmations live in the private record's builderSupplier
+// block. Each gate reads its own entry; the entry's facts must agree with this check.
+const builderConfirmations = [
+  {
+    id: "repository_visibility",
+    key: "repositoryVisibility",
+    factProblem: (entry, record, facts) =>
+      entry.value !== "public"
+        ? "the builder confirmed a value other than public"
+        : facts.remote === record.repository?.url
+          ? null
+          : "the public origin remote does not match the record's repository address",
+  },
+  {
+    id: "live_app",
+    key: "liveApp",
+    factProblem: (entry, record) =>
+      entry.url === record.candidate?.publicUrl ? null : "the confirmed address is not the authorized public address",
+  },
+  {
+    id: "partner_wiring",
+    key: "partnerWiring",
+    factProblem: (entry, record, facts) =>
+      facts.partnerProblems.length > 0
+        ? "the Build Break partner proof is incomplete"
+        : facts.proven.includes(record.buildBreak?.partner?.id)
+          ? null
+          : "the selected partner is not proven in the repository",
+  },
+];
+
+export const builderGates = (record, facts) => {
+  const supplier = isObject(record?.builderSupplier) ? record.builderSupplier : {};
+  const candidate = record?.candidate ?? {};
+  const authorizedOn = record?.authorization?.granted?.authorizationDate;
+  const mismatched = [];
+  const gates = builderConfirmations.map(({ id, key, factProblem }) => {
+    const unknown = (detail) => ({ id, status: "unknown", details: [detail] });
+    const entry = supplier[key];
+    if (!isObject(entry)) return unknown("the private readiness record holds no builder confirmation");
+    if (isText(entry.releaseCommit) && entry.releaseCommit !== candidate.releaseCommit) {
+      mismatched.push({ id, commit: entry.releaseCommit, expected: candidate.releaseCommit });
+      return { id, status: "fail", details: [`the builder confirmation names ${entry.releaseCommit}, not the candidate`] };
+    }
+    if (entry.status !== "pass") return unknown("the builder has not confirmed this as a pass");
+    if (!isText(entry.releaseCommit)) return unknown("the builder confirmation names no release commit");
+    if (!isDate(entry.confirmedOn)) return unknown("the builder confirmation is undated");
+    if (isDate(authorizedOn) && entry.confirmedOn < authorizedOn) {
+      return unknown(`the builder confirmation of ${entry.confirmedOn} predates the authorization of ${authorizedOn}`);
+    }
+    const problem = factProblem(entry, record, facts);
+    if (problem) return { id, status: "fail", details: [problem] };
+    return { id, status: "pass", details: [`builder confirmed on ${entry.confirmedOn} for ${entry.releaseCommit}`] };
+  });
+  return { gates, mismatched };
+};
+
+const isText = (value) => typeof value === "string" && value.trim() !== "";
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readBytes = (root, file) => {
   try {
@@ -163,9 +223,12 @@ export const readReleaseGates = async (root, runChecks = runLocalChecks) => {
   else if (approvedBy && approvedAt) add("privacy_terms", "pass", `${privacyPath} approved by ${approvedBy} on ${approvedAt}; /privacy and /terms are routed`);
   else add("privacy_terms", "unknown", `the approval block in ${privacyPath} is not complete`);
 
-  add("partner_wiring", "unknown", "only the builder can confirm that the production host sets the Sentry DSN, environment, and release");
-
   const recordText = await read(readinessPath);
+  const builder = builderGates(parseReadinessRecord(recordText ?? "").record, {
+    remote,
+    proven: partners.proven.map(({ id }) => id),
+    partnerProblems: partners.problems,
+  });
   if (recordText === null) {
     add("readiness_record", "fail", `missing: ${readinessPath} (the private record is not written)`);
     add("deployment_authorization", "fail", "not authorized: there is no readiness record");
@@ -190,7 +253,15 @@ export const readReleaseGates = async (root, runChecks = runLocalChecks) => {
       add("readiness_record", "fail", [`${readinessPath} is blocked`, ...open]);
     } else add("readiness_record", "pass", `${readinessPath} is valid: ${record.outcome}`);
 
-    if (record.problems.length > 0) {
+    if (builder.mismatched.length > 0) {
+      add(
+        "deployment_authorization",
+        "fail",
+        builder.mismatched.map(
+          ({ id, commit, expected }) => `authorization invalidated: the builder's ${id} confirmation names ${commit}, not ${expected}`,
+        ),
+      );
+    } else if (record.problems.length > 0) {
       add("deployment_authorization", "fail", "not authorized: the readiness record is invalid");
     } else if (record.authorization === "granted") {
       const candidate = parsed.candidate.releaseCommit;
@@ -211,8 +282,7 @@ export const readReleaseGates = async (root, runChecks = runLocalChecks) => {
       add("deployment_authorization", "fail", "authorization is invalidated and must be granted again for the new candidate");
     } else add("deployment_authorization", "fail", "not authorized: the builder has not granted it");
   }
-  add("repository_visibility", "unknown", "only the builder can confirm that the repository is public");
-  add("live_app", "unknown", "only the builder can confirm that the public address works");
+  for (const { id, status, details } of builder.gates) add(id, status, details);
   return gates;
 };
 

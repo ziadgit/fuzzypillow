@@ -46,7 +46,7 @@ const keyOf = (value) => (typeof value === "string" ? value : `${value?.path}|${
 const isRepoPath = (file) =>
   isText(file) && !path.isAbsolute(file) && !file.split("/").includes("..");
 
-const isDate = (value) => {
+export const isDate = (value) => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const time = Date.parse(`${value}T00:00:00Z`);
   return !Number.isNaN(time) && new Date(time).toISOString().startsWith(value);

@@ -208,7 +208,7 @@ const releaseInputs = async ({ write, commit }) => {
   return commit("release inputs", "2026-12-16T10:00:00Z");
 };
 
-const recordText = async (tree, { sha, publicUrl = "https://sample.vercel.app", invalidated = false }) => {
+const recordText = async (tree, { sha, publicUrl = "https://sample.vercel.app", invalidated = false, mutate = () => {} }) => {
   const { contract } = await readBuildBreakContract(tree);
   const candidate = {
     releaseCommit: sha,
@@ -259,8 +259,16 @@ const recordText = async (tree, { sha, publicUrl = "https://sample.vercel.app", 
     authorization,
     warnings: [],
   };
+  mutate(record);
   return `# Record\n\n\`\`\`json\n${JSON.stringify(record, null, 2)}\n\`\`\`\n`;
 };
+
+const confirmed = (sha) => ({
+  repositoryVisibility: { status: "pass", value: "public", confirmedOn: "2026-12-16", releaseCommit: sha },
+  liveApp: { status: "pass", url: "https://sample.vercel.app", confirmedOn: "2026-12-16", releaseCommit: sha },
+  partnerWiring: { status: "pass", confirmedOn: "2026-12-16", releaseCommit: sha },
+});
+const builderIds = ["partner_wiring", "live_app", "repository_visibility"];
 
 const gateMap = async (tree) =>
   Object.fromEntries((await readReleaseGates(tree, () => false)).map(({ id, status, details }) => [id, { status, details }]));
@@ -307,6 +315,78 @@ test("the private record must stay ignored and untracked", async () => {
     git(["commit", "-q", "-m", "track the record"]);
     assert.match((await gateMap(tree)).readiness_record.details.join("\n"), /is tracked by Git/);
   });
+});
+
+const gatesWith = (mutate) =>
+  withReleaseTree(async ({ tree, write, commit }) => {
+    const sha = await releaseInputs({ write, commit });
+    await write(readinessPath, await recordText(tree, { sha, mutate: (record) => mutate(record, sha) }));
+    return { sha, gates: await gateMap(tree) };
+  });
+
+test("the builder's dated confirmations pass for the candidate and the check's own facts", async () => {
+  const { sha, gates } = await gatesWith((record, candidate) => {
+    record.builderSupplier = confirmed(candidate);
+  });
+  for (const id of builderIds) assert.equal(gates[id].status, "pass", id);
+  assert.deepEqual(gates.live_app.details, [`builder confirmed on 2026-12-16 for ${sha}`]);
+});
+
+test("a confirmation that is missing, undated, stale, unconfirmed or unnamed stays unknown", async () => {
+  const cases = [
+    ["live_app", (record) => delete record.builderSupplier],
+    ["live_app", (record) => delete record.builderSupplier.liveApp.confirmedOn],
+    ["live_app", (record) => (record.builderSupplier.liveApp.confirmedOn = "2026-02-30")],
+    ["live_app", (record) => (record.builderSupplier.liveApp.confirmedOn = "2026-12-15")],
+    ["live_app", (record) => delete record.builderSupplier.liveApp.releaseCommit],
+    ["live_app", (record) => (record.builderSupplier.liveApp.status = "pending")],
+    ["repository_visibility", (record) => delete record.builderSupplier.repositoryVisibility],
+    ["partner_wiring", (record) => (record.builderSupplier.partnerWiring.confirmedOn = "2026-12-15")],
+  ];
+  for (const [id, mutate] of cases) {
+    const { gates } = await gatesWith((record, sha) => {
+      record.builderSupplier = confirmed(sha);
+      mutate(record, sha);
+    });
+    assert.equal(gates[id].status, "unknown", `${id}: ${gates[id].details}`);
+  }
+});
+
+test("a confirmation that contradicts the check fails its gate, and the gate never passes", async () => {
+  const cases = [
+    ["repository_visibility", (record) => (record.builderSupplier.repositoryVisibility.value = "private")],
+    ["live_app", (record) => (record.builderSupplier.liveApp.url = "https://other.example.org")],
+    ["partner_wiring", (record) => (record.buildBreak.partner.id = "unproven")],
+  ];
+  for (const [id, mutate] of cases) {
+    const { gates } = await gatesWith((record, sha) => {
+      record.builderSupplier = confirmed(sha);
+      mutate(record, sha);
+    });
+    assert.equal(gates[id].status, "fail", id);
+  }
+});
+
+test("a confirmation naming another commit fails its gate and invalidates the authorization", async () => {
+  const other = "b".repeat(40);
+  const { sha, gates } = await gatesWith((record, candidate) => {
+    record.builderSupplier = confirmed(candidate);
+    record.builderSupplier.liveApp.releaseCommit = other;
+  });
+  assert.equal(gates.live_app.status, "fail");
+  assert.deepEqual(gates.live_app.details, [`the builder confirmation names ${other}, not the candidate`]);
+  assert.equal(gates.deployment_authorization.status, "fail");
+  assert.deepEqual(gates.deployment_authorization.details, [
+    `authorization invalidated: the builder's live_app confirmation names ${other}, not ${sha}`,
+  ]);
+});
+
+test("the builder confirmation block stays in the ignored private record and is never committed", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const ignored = spawnSync("git", ["check-ignore", "-q", "--no-index", readinessPath], { cwd: root });
+  assert.equal(ignored.status, 0, "the private record must be git-ignored");
+  const tracked = spawnSync("git", ["log", "--all", "--oneline", "--", readinessPath], { cwd: root, encoding: "utf8" });
+  assert.equal(tracked.stdout.trim(), "", "the private record must never appear in history");
 });
 
 test("the real private record is ignored, untracked, and valid", async () => {
