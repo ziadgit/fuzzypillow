@@ -2,17 +2,19 @@
 // request, opens no `.env` file, and changes nothing in Git. A gate that needs
 // evidence this check cannot see is `unknown`, never `pass`.
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readBuildBreakContract } from "./build-break-contract.mjs";
-import { createGit, findNewEvidence } from "./build-log-update.mjs";
+import { createGit, findNewEvidence, isProductFile } from "./build-log-update.mjs";
 import { checkBuildLog, logPath, readLogField } from "./build-log.mjs";
 import { checkPartnerProof } from "./partner-proof.mjs";
+import { checkReadinessRecord, parseReadinessRecord, readinessPath } from "./readiness-record.mjs";
 
 const maxDetails = 5;
 const fixturePath = "fixtures/approved-50-v1.json";
-const readinessPath = "docs/release/build-break-readiness.md";
+const privacyPath = "docs/legal/privacy-terms-skeleton.md";
 const starterFiles = ["convex/starterPost.ts", "scripts/starter-runner.mjs"];
 const hostFiles = ["vercel.json", "netlify.toml"];
 
@@ -45,6 +47,14 @@ const describe = (item) =>
 const publicRemote = (remote) => {
   const match = /^(?:https:\/\/|git@|ssh:\/\/git@)(github\.com)[/:]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(remote);
   return match ? `https://${match[1]}/${match[2]}` : null;
+};
+
+const readBytes = (root, file) => {
+  try {
+    return readFileSync(path.join(root, file));
+  } catch {
+    return null;
+  }
 };
 
 const runLocalChecks = (root) =>
@@ -146,13 +156,61 @@ export const readReleaseGates = async (root, runChecks = runLocalChecks) => {
 
   const sources = await Promise.all(tracked.filter((file) => /^src\/.+\.(?:res|[jt]sx?)$/.test(file)).map(read));
   const noRoutes = ["/privacy", "/terms"].filter((route) => !sources.some((text) => text?.includes(`"${route}"`)));
+  const privacy = await read(privacyPath);
+  const approvedBy = /^\|\s*Approved by\s*\|\s*([^|]*?)\s*\|/m.exec(privacy ?? "")?.[1];
+  const approvedAt = /^\|\s*Approved at\s*\|\s*(\d{4}-\d{2}-\d{2})\s*\|/m.exec(privacy ?? "")?.[1];
   if (noRoutes.length > 0) add("privacy_terms", "fail", noRoutes.map((route) => `missing: the ${route} page`));
-  else add("privacy_terms", "unknown", "the builder's approval of the copy and contact route is not checked yet (FP-045)");
+  else if (approvedBy && approvedAt) add("privacy_terms", "pass", `${privacyPath} approved by ${approvedBy} on ${approvedAt}; /privacy and /terms are routed`);
+  else add("privacy_terms", "unknown", `the approval block in ${privacyPath} is not complete`);
 
   add("partner_wiring", "unknown", "only the builder can confirm that the production host sets the Sentry DSN, environment, and release");
-  if (await isFile(readinessPath)) add("readiness_record", "unknown", `${readinessPath} is not validated yet (FP-046)`);
-  else add("readiness_record", "fail", `missing: ${readinessPath} (FP-046)`);
-  add("deployment_authorization", "unknown", "only the builder can authorize this commit (FP-046)");
+
+  const recordText = await read(readinessPath);
+  if (recordText === null) {
+    add("readiness_record", "fail", `missing: ${readinessPath} (the private record is not written)`);
+    add("deployment_authorization", "fail", "not authorized: there is no readiness record");
+  } else {
+    const ignored = git("check-ignore", "-q", "--no-index", readinessPath) !== null;
+    const tracked = (git("ls-files", "--", readinessPath) ?? "").trim() !== "";
+    const parsed = parseReadinessRecord(recordText).record;
+    const record = checkReadinessRecord(recordText, {
+      installed: await readBuildBreakContract(root),
+      readBytes: (file) => readBytes(root, file),
+    });
+    const problems = [
+      ...(ignored ? [] : [`${readinessPath} is not ignored by Git`]),
+      ...(tracked ? [`${readinessPath} is tracked by Git`] : []),
+      ...record.problems.map(describe),
+    ];
+    if (problems.length > 0) add("readiness_record", "fail", problems);
+    else if (record.outcome === "blocked") {
+      const open = Object.entries(record.gates)
+        .filter(([gate, status]) => gate !== "buildBreak.eligibility.state" && !["pass", "warning"].includes(status))
+        .map(([gate, status]) => `${gate} is ${status}`);
+      add("readiness_record", "fail", [`${readinessPath} is blocked`, ...open]);
+    } else add("readiness_record", "pass", `${readinessPath} is valid: ${record.outcome}`);
+
+    if (record.problems.length > 0) {
+      add("deployment_authorization", "fail", "not authorized: the readiness record is invalid");
+    } else if (record.authorization === "granted") {
+      const candidate = parsed.candidate.releaseCommit;
+      const diff = git("diff", "--name-only", "--no-renames", candidate, "HEAD");
+      const isAncestor = git("merge-base", "--is-ancestor", candidate, "HEAD") !== null;
+      if (!isAncestor || diff === null) {
+        add("deployment_authorization", "fail", `the authorized commit ${candidate} is not an ancestor of HEAD`);
+      } else {
+        const changed = diff.split("\n").filter((file) => file && isProductFile(file));
+        if (changed.length > 0) {
+          add("deployment_authorization", "fail", [
+            `authorization invalidated: product files changed since ${candidate}`,
+            ...changed.map((file) => `changed: ${file}`),
+          ]);
+        } else add("deployment_authorization", "pass", `authorized commit ${candidate} is an ancestor of HEAD with no product change`);
+      }
+    } else if (record.authorization === "invalidated") {
+      add("deployment_authorization", "fail", "authorization is invalidated and must be granted again for the new candidate");
+    } else add("deployment_authorization", "fail", "not authorized: the builder has not granted it");
+  }
   add("repository_visibility", "unknown", "only the builder can confirm that the repository is public");
   add("live_app", "unknown", "only the builder can confirm that the public address works");
   return gates;

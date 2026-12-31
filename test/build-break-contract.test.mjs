@@ -278,7 +278,7 @@ const sources = [
 const options = {
   installed: {
     contract: {
-      cutoff: "2026-12-14",
+      logFormat: { cutoff: "2026-12-14" },
       partners: [
         { id: "sentry", name: "Sentry" },
         { id: "convex", name: "Convex" },
@@ -484,7 +484,9 @@ test("the authorization states follow the BR-05 table", () => {
   assert.equal(complete.outcome, "release_authorized");
 
   const blocked = granted(() => {}, "blocked");
-  assert.ok(codeList(blocked).includes("authorization_requires_ready"));
+  assert.deepEqual(blocked.problems, []);
+  assert.equal(blocked.authorization, "granted");
+  assert.equal(blocked.outcome, "blocked");
 
   const undated = granted((r) => { delete r.authorization.granted.publicUrl.date; });
   assert.ok(codeList(undated).includes("authorization_incomplete"));

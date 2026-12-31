@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
-import { logFormatPath, partnersPath, snapshotPath } from "../scripts/build-break-contract.mjs";
+import { fileURLToPath } from "node:url";
+import { logFormatPath, partnersPath, readBuildBreakContract, snapshotPath, snapshotRole } from "../scripts/build-break-contract.mjs";
 import { formatGates, isReleaseReady, reachableScripts, readReleaseGates } from "../scripts/check-release.mjs";
+import { readinessPath } from "../scripts/readiness-record.mjs";
 import { withReleaseTree } from "./release-tree.mjs";
 
 // These gates wait for later stories or for the builder.
 const external = [
+  "fail deployment_authorization",
   "fail readiness_record",
-  "unknown deployment_authorization",
   "unknown live_app",
   "unknown partner_wiring",
   "unknown privacy_terms",
@@ -44,10 +47,10 @@ test("a complete repository leaves open only the gates it cannot prove", async (
     assert.deepEqual(gates.find(({ id }) => id === "commit").details, [git(["rev-parse", "HEAD"])]);
     assert.deepEqual(await openIn(tree, false), ["fail local_checks", ...external].sort());
 
-    // An unvalidated record is not proof.
+    // An unvalidated record is not proof: it fails its own gate and authorizes nothing.
     await write("docs/release/build-break-readiness.md", "status: ready\n");
     commit("record", "2026-12-16T10:00:00Z");
-    assert.deepEqual(await openIn(tree), external.map((gate) => gate.replace("fail", "unknown")).sort());
+    assert.deepEqual(await openIn(tree), external);
   });
 });
 
@@ -185,4 +188,131 @@ test("both tools make no request and run only read-only Git commands", async () 
     assert.deepEqual([...used].filter((name) => !readOnly.includes(name)), []);
     assert.deepEqual([...new Set(commands.filter((line) => / remote /.test(line)))], ["git -c core.quotePath=false remote get-url origin"]);
   });
+});
+
+const sourceKeys = ["alpha-blog", "beta-notes"];
+const privacyPath = "docs/legal/privacy-terms-skeleton.md";
+const digestOf = (text) => createHash("sha256").update(text).digest("hex");
+const ignoreRules = ".env\n.env.*\n!.env.example\n.artifacts/\n";
+
+const releaseInputs = async ({ write, commit }) => {
+  await write(".gitignore", `${ignoreRules}${readinessPath}\n`);
+  await write(privacyPath, "| Approved by | Ziad H |\n| Approved at | 2026-12-30 |\n");
+  await write(
+    "fixtures/approved-50-v1.json",
+    JSON.stringify({
+      sources: sourceKeys.map((sourceKey) => ({ sourceKey, approved: true })),
+      articles: Array.from({ length: 50 }, (_, index) => index),
+    }),
+  );
+  return commit("release inputs", "2026-12-16T10:00:00Z");
+};
+
+const recordText = async (tree, { sha, publicUrl = "https://sample.vercel.app", invalidated = false }) => {
+  const { contract } = await readBuildBreakContract(tree);
+  const candidate = {
+    releaseCommit: sha,
+    publicUrl,
+    fixtureRevision: "fixture-v1-test",
+    providerBudgetVersion: "price:test",
+    partnerEvidence: { path: snapshotPath, sha256: digestOf(await readFile(path.join(tree, snapshotPath), "utf8")) },
+    privacyTextVersion: `${privacyPath} approved 2026-12-30`,
+  };
+  const dated = (value) => ({ value, date: "2026-12-16" });
+  const granted = {
+    environment: "production",
+    liveModelCall: "none",
+    authorizationDate: "2026-12-16",
+    releaseCommit: dated(sha),
+    publicUrl: dated("https://sample.vercel.app"),
+    fixtureRevision: dated(candidate.fixtureRevision),
+    providerBudgetVersion: dated(candidate.providerBudgetVersion),
+    partnerEvidence: dated({ ...candidate.partnerEvidence }),
+    privacyTextVersion: dated(candidate.privacyTextVersion),
+  };
+  const authorization = invalidated
+    ? { state: "invalidated", invalidatedAt: "2026-12-17", reason: "publicUrl changed" }
+    : { state: "granted", granted };
+  const record = {
+    status: "blocked",
+    productName: "sample",
+    candidate,
+    buildBreak: {
+      eligibility: { status: "pass", state: "eligible", cutoff: contract.logFormat.cutoff, earliestProductEvidenceAt: "2026-12-15T10:00:00Z" },
+      partner: { status: "pass", id: "sentry", purpose: "error reporting", proofKind: "runtime SDK import", evidencePaths: ["src/main.js"] },
+      contract: { status: "pass", path: snapshotPath, role: snapshotRole, sources: contract.sources },
+    },
+    repository: { status: "pass", url: "https://github.com/team/sample", confirmedOn: "2026-12-16" },
+    hosting: { status: "pass", host: "Vercel" },
+    auth: { status: "pass", decision: "email magic link", signupPolicy: "open", displayHandlePolicy: "bounded", accountClosure: "supported" },
+    privacyTerms: { status: "pass", approvedText: privacyPath, contactRoute: "privacy-contact@example.org" },
+    fixture: {
+      status: "pass",
+      manifestPath: "fixtures/approved-50-v1.json",
+      sources: sourceKeys.map((sourceKey) => ({ sourceKey, termsApproved: true, attributionApproved: true })),
+    },
+    modelBudget: { status: "pass", provider: "Test provider", model: "test-model" },
+    pacing: { status: "pass", policy: "no scheduled pacing" },
+    abuse: { status: "pass", policy: "per-owner limits" },
+    localCheck: { status: "unknown" },
+    productionSmoke: { status: "unknown" },
+    authorization,
+    warnings: [],
+  };
+  return `# Record\n\n\`\`\`json\n${JSON.stringify(record, null, 2)}\n\`\`\`\n`;
+};
+
+const gateMap = async (tree) =>
+  Object.fromEntries((await readReleaseGates(tree, () => false)).map(({ id, status, details }) => [id, { status, details }]));
+
+test("a granted record is valid, and goes stale when product code changes after the candidate", async () => {
+  await withReleaseTree(async ({ tree, write, commit }) => {
+    const sha = await releaseInputs({ write, commit });
+    await write(readinessPath, await recordText(tree, { sha }));
+
+    let gates = await gateMap(tree);
+    assert.equal(gates.privacy_terms.status, "pass");
+    assert.equal(gates.readiness_record.status, "fail");
+    assert.deepEqual(gates.readiness_record.details, [`${readinessPath} is blocked`, "localCheck is unknown", "productionSmoke is unknown"]);
+    assert.equal(gates.deployment_authorization.status, "pass");
+
+    await write("src/main.js", 'export const routes = ["/privacy", "/terms"];\nexport const changed = true;\n');
+    commit("product change", "2026-12-17T10:00:00Z");
+    gates = await gateMap(tree);
+    assert.equal(gates.deployment_authorization.status, "fail");
+    assert.ok(gates.deployment_authorization.details.includes("changed: src/main.js"));
+  });
+});
+
+test("a builder-recorded invalidation fails the authorization gate and authorizes nothing", async () => {
+  await withReleaseTree(async ({ tree, write, commit }) => {
+    const sha = await releaseInputs({ write, commit });
+    await write(readinessPath, await recordText(tree, { sha, invalidated: true }));
+    const gates = await gateMap(tree);
+    assert.equal(gates.deployment_authorization.status, "fail");
+    assert.match(gates.deployment_authorization.details.join("\n"), /invalidated/);
+    assert.equal(gates.readiness_record.status, "fail");
+  });
+});
+
+test("the private record must stay ignored and untracked", async () => {
+  await withReleaseTree(async ({ tree, write, commit, git }) => {
+    const sha = await releaseInputs({ write, commit });
+    await write(readinessPath, await recordText(tree, { sha }));
+    await write(".gitignore", ignoreRules);
+    assert.match((await gateMap(tree)).readiness_record.details.join("\n"), /is not ignored by Git/);
+
+    await write(".gitignore", `${ignoreRules}${readinessPath}\n`);
+    git(["add", "-f", readinessPath]);
+    git(["commit", "-q", "-m", "track the record"]);
+    assert.match((await gateMap(tree)).readiness_record.details.join("\n"), /is tracked by Git/);
+  });
+});
+
+test("the real private record is ignored, untracked, and valid", async () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const gates = await gateMap(root);
+  const details = gates.readiness_record.details.join("\n");
+  assert.doesNotMatch(details, /not ignored|tracked by Git|missing|malformed|invalid/);
+  assert.equal(gates.privacy_terms.status, "pass");
 });

@@ -208,12 +208,12 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 4 | Build log format | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
 | 5 | Build log updates | `test/build-log-update.test.mjs` | D-CNT | `npm test` | — |
 | 6 | Public redaction | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
-| 7 | Repository and secret checks | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046c |
+| 7 | Repository and secret checks | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | — |
 | 8 | Privacy and terms | `test/legal-pages.test.mjs` | D-CNT | `npm test` | — |
-| 9 | Production check composition | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `test/host-configuration.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046c |
-| 10 | Failure and rollback | `test/wake-result.test.mjs`, `test/sentry-wiring.test.mjs` | D-CNT | `npm test` | FP-046c |
+| 9 | Production check composition | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `test/host-configuration.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | — |
+| 10 | Failure and rollback | `test/wake-result.test.mjs`, `test/sentry-wiring.test.mjs` | D-CNT | `npm test` | — |
 | 11 | Build Break handoff | `test/build-break-checklist.test.mjs`, `scripts/build-break-checklist.mjs` | D-CNT | `npm test` | — |
-| 12 | Public smoke rehearsal | — | — | — | FP-046c |
+| 12 | Public smoke rehearsal | — | — | — | FP-052c |
 
 ## `specs/13-desktop-packaging.md`
 

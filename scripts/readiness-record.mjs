@@ -159,12 +159,13 @@ const validateRecord = (record, { installed, readBytes }) => {
     report("unknown_eligibility_state", "buildBreak.eligibility.state", "must be eligible or not_eligible");
   }
   if (contract) {
-    if (field("buildBreak.eligibility.cutoff") !== contract.cutoff) {
+    const cutoff = contract.logFormat?.cutoff;
+    if (field("buildBreak.eligibility.cutoff") !== cutoff) {
       report("cutoff_mismatch", "buildBreak.eligibility.cutoff", "does not match the installed event cutoff");
     }
-    if (isUtcTimestamp(earliest)) {
+    if (isUtcTimestamp(earliest) && cutoff) {
       const [expectedStatus, expectedState] =
-        earliest.slice(0, 10) >= contract.cutoff ? ["pass", "eligible"] : ["fail", "not_eligible"];
+        earliest.slice(0, 10) >= cutoff ? ["pass", "eligible"] : ["fail", "not_eligible"];
       if (eligibilityStatus !== expectedStatus || state !== expectedState) {
         report("eligibility_mismatch", "buildBreak.eligibility", "does not match the earliest product-evidence date");
       }
@@ -285,7 +286,6 @@ const validateRecord = (record, { installed, readBytes }) => {
     text("authorization.reason");
     authorization = "invalidated";
   } else if (auth.state === "granted") {
-    if (record.status !== "ready") report("authorization_requires_ready", "status", "a granted authorization needs a ready record");
     let complete = isObject(field("authorization.granted")) && text("authorization.granted.environment");
     complete = text("authorization.granted.liveModelCall") && complete;
     complete = date("authorization.granted.authorizationDate") && complete;

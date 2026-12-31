@@ -25,7 +25,7 @@ const partners = [
   { id: "workos", name: "WorkOS" },
   { id: "sentry", name: "Sentry" },
 ];
-const installed = { contract: { cutoff: "2026-12-14", partners, sources }, problems: [] };
+const installed = { contract: { logFormat: { cutoff: "2026-12-14" }, partners, sources }, problems: [] };
 const options = { installed, readBytes: (file) => files.get(file) ?? null };
 
 const recordFor = ({ earliest = "2026-12-15T09:00:00Z", repository = "pass", privateScore } = {}) => {

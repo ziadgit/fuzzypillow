@@ -18,6 +18,9 @@ convex/_generated/
 # Local Vercel project link (account and project ids)
 .vercel/
 
+# Private Build Break readiness record: never published (BR-07)
+docs/release/build-break-readiness.md
+
 # Secrets and local environment (never commit)
 .env
 .env.*

@@ -66,6 +66,10 @@ const allowedStatements = {
   ],
   "convex/wakeCost.ts": ["const TOKENS_PER_PRICED_BLOCK = BigInt(1_000_000);"],
   "convex/wakeModel.ts": ["MAX_PRICE_VERSION_CHARS: 128,"],
+  "docs/release/build-break-readiness.md": [
+    '    "providerBudgetVersion": "price:USD:1000000000:100000000:500000000",',
+    '      "providerBudgetVersion": { "value": "price:USD:1000000000:100000000:500000000", "date": "2026-12-30" },',
+  ],
 };
 
 // `files` maps a repository path to its text. An allowance that no longer
