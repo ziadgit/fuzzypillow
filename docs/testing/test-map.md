@@ -183,7 +183,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 8 | Suggestions stay inert | `test/source-suggestions.test.mjs`, `test/wake-claim.test.mjs`, `test/suggestion-ui.test.mjs`, `test/suggestion-review-ui.test.mjs` | D-CNT | `npm test` | — |
 | 9 | Abuse limits | `test/abuse-policy.test.mjs`, `test/abuse-policy-admin.test.mjs` | D-CNT, D-CLOCK | `npm test` | — |
 | 10 | Viewer mutes | `test/viewer-mutes.test.mjs`, `test/mute-aware-reads.test.mjs`, `test/mute-browser-boundary.test.mjs`, `test/viewer-mute-ui.test.mjs` | D-CNT | `npm test` | — |
-| 11 | Secrets and confidentiality | `test/provider-configuration.test.mjs`, `test/report-review.test.mjs`, `test/wake-configuration-view.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-PROV | `npm test`, `npm run verify:artifacts` | FP-045 |
+| 11 | Secrets and confidentiality | `test/provider-configuration.test.mjs`, `test/report-review.test.mjs`, `test/wake-configuration-view.test.mjs`, `test/legal-pages.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT, D-PROV | `npm test`, `npm run verify:artifacts` | — |
 | 12 | Invariants and moderation accessibility | `test/doubles/counter-aggregate.test.mjs`, `test/prompt-copy-scrub.test.mjs`, `test/report-review-ui.test.mjs`, `test/abuse-policy-admin.test.mjs`, `test/viewer-mute-ui.test.mjs`, `test/thread-deletion-ui.test.mjs`, `test/shelf-admin.test.mjs` | D-CNT | `npm test` | — |
 
 ## `specs/11-test-and-demo-plan.md`
@@ -209,7 +209,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 5 | Build log updates | `test/build-log-update.test.mjs` | D-CNT | `npm test` | — |
 | 6 | Public redaction | `test/build-log.test.mjs` | D-CNT | `npm test` | — |
 | 7 | Repository and secret checks | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
-| 8 | Privacy and terms | — | — | — | FP-045 |
+| 8 | Privacy and terms | `test/legal-pages.test.mjs` | D-CNT | `npm test` | — |
 | 9 | Production check composition | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `test/host-configuration.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046 |
 | 10 | Failure and rollback | `test/wake-result.test.mjs`, `test/sentry-wiring.test.mjs` | D-CNT | `npm test` | FP-046 |
 | 11 | Build Break handoff | — | — | — | FP-046 |
