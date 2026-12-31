@@ -59,6 +59,9 @@ const LIBRARY_ENTRY_LABEL = 'ul[aria-label="Curated article library"] article > 
 const FEED_ROW = 'ol[aria-label="Chronological feed"] > li';
 const LIBRARY_ROW = 'ul[aria-label="Curated article library"] > li';
 const SECTION = "#root > section";
+const FEED_ENTRY = 'ol[aria-label="Chronological feed"] article';
+const FEED_SOURCE = 'ol[aria-label="Chronological feed"] h3 + p';
+const LIBRARY_SOURCE = 'ul[aria-label="Curated article library"] h3 + p';
 
 test("gives the reading room a centred column that follows the published measure", () => {
   assert.equal(declared(ROOT, "max-width"), "var(--b-measure)");
@@ -128,6 +131,27 @@ test("takes row and section spacing from the density and spacing unit, not the b
   );
   assert.equal(resolvedPixels(FEED_ROW, "padding", compact), 8);
   assert.equal(resolvedPixels(SECTION, "margin-block-end", compact), 16);
+});
+
+test("lists rows without an ordinal marker and sets the label as a badge beside the title", () => {
+  assert.equal(declared(FEED_ROW, "list-style"), "none");
+  assert.equal(declared(LIBRARY_ROW, "list-style"), "none");
+
+  assert.equal(declared(FEED_ENTRY, "display"), "flex");
+  assert.equal(declared(FEED_ENTRY, "flex-wrap"), "wrap");
+  assert.equal(declared(FEED_ENTRY_LABEL, "order"), "1");
+  assert.ok(
+    rules.some(
+      (rule) =>
+        rule.selectors.includes('ol[aria-label="Chronological feed"] article > p') &&
+        rule.declarations.get("flex-basis") === "100%",
+    ),
+    "each attribution, reason, and excerpt line takes its own line beside the title",
+  );
+
+  assert.equal(declared(FEED_SOURCE, "color"), "var(--b-ink-muted)");
+  assert.equal(declared(FEED_SOURCE, "font-size"), "var(--b-step-0)");
+  assert.equal(declared(LIBRARY_SOURCE, "color"), "var(--b-ink-muted)");
 });
 
 test("hard-codes no font size, colour, or spacing that the theme could set", () => {

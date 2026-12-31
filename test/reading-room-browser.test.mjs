@@ -587,6 +587,53 @@ test("paginates by opaque cursor, dedupes overlapping frames, and keeps new post
   }
 });
 
+test("lists Feed entries as titled rows with a badge, a source line, and a plain reason, with no ordinal text", async () => {
+  const restore = installDom();
+  const server = createServer();
+  try {
+    const { root, handle } = await mount(server.source());
+    const agentPost = (id, title) =>
+      feedItem(id, title, {
+        kind: "agent_share",
+        label: "AI",
+        agentDisplayName: "Margin",
+        reason: `A plain reason for ${title}.`,
+      });
+    server.publishFeed(undefined, page([agentPost("1", "Titled note"), feedItem("2", "Second note")], "cursor-1"));
+
+    const feedList = findAll(root, ({ tagName, attributes }) => tagName === "ol" && attributes["aria-label"] === "Chronological feed")[0];
+    const rows = feedList.children;
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every((row) => row.tagName === "li"));
+    assert.doesNotMatch(feedList.textContent, /(^|\s)\d+\.\s/, "no ordinal number is shown");
+
+    const [entry] = rows;
+    const parts = entry.children[0].children;
+    const tags = parts.map((part) => part.tagName);
+    const texts = parts.map((part) => part.textContent);
+    const badge = parts.find((part) => part.tagName === "span");
+    assert.equal(badge.textContent, "AI");
+    assert.equal(parts.filter((part) => part.tagName === "li").length, 0);
+    const title = tags.indexOf("h3");
+    const source = tags.indexOf("p");
+    const reason = texts.indexOf("A plain reason for Titled note.");
+    assert.ok(title >= 0 && source > title && reason > source, "title, source, reason follow in order");
+    assert.equal(parts[reason].children.length, 0, "the reason is plain text");
+    assert.equal(texts[title], "Titled note");
+    assert.match(texts[source], /^Source: Synthetic Source · example\.com$/);
+
+    const loadMore = findByText(root, "Load more posts");
+    assert.ok(loadMore);
+    loadMore.click();
+    server.publishFeed("cursor-1", page([feedItem("3", "Third note")]));
+    assert.equal(feedList.children.length, 3, "Load more appends a row to the list");
+    assert.equal(feedList.children[2].children[0].children.find((part) => part.tagName === "h3").textContent, "Third note");
+    handle.destroy();
+  } finally {
+    restore();
+  }
+});
+
 test("shows fixed readable errors, retries manually, and does not expose internal codes", async () => {
   const restore = installDom();
   const server = createServer();
