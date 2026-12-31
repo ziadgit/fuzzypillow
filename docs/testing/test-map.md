@@ -212,7 +212,7 @@ Two limits: the clean install in spec 01 item 1 is run by hand (`npm ci && npm r
 | 8 | Privacy and terms | `test/legal-pages.test.mjs` | D-CNT | `npm test` | — |
 | 9 | Production check composition | `test/foundation.test.mjs`, `test/check-release.test.mjs`, `test/host-configuration.test.mjs`, `scripts/verify-foundation.mjs` | D-CNT | `npm test`, `npm run verify:artifacts` | FP-046c |
 | 10 | Failure and rollback | `test/wake-result.test.mjs`, `test/sentry-wiring.test.mjs` | D-CNT | `npm test` | FP-046c |
-| 11 | Build Break handoff | — | — | — | FP-046b |
+| 11 | Build Break handoff | `test/build-break-checklist.test.mjs`, `scripts/build-break-checklist.mjs` | D-CNT | `npm test` | — |
 | 12 | Public smoke rehearsal | — | — | — | FP-046c |
 
 ## `specs/13-desktop-packaging.md`
